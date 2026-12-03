@@ -224,5 +224,12 @@
   "now": "maintenant",
   "Details and graphs": "Détails et graphiques",
   "Update to the newer image": "Mettre à jour vers l’image plus récente",
-  "Remove": "Retirer"
+  "Remove": "Retirer",
+  "Installs": "Installations",
+  "Clear finished": "Effacer les terminées",
+  "Waiting": "En attente",
+  "Installed": "Installée",
+  "Failed": "Échec",
+  "Remove from the queue": "Retirer de la file d'attente",
+  "{name} could not be installed: {error}": "Impossible d'installer {name} : {error}"
 }

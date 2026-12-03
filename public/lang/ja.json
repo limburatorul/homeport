@@ -224,5 +224,12 @@
   "now": "現在",
   "Details and graphs": "詳細とグラフ",
   "Update to the newer image": "新しいイメージに更新",
-  "Remove": "削除"
+  "Remove": "削除",
+  "Installs": "インストール",
+  "Clear finished": "完了したものを消去",
+  "Waiting": "待機中",
+  "Installed": "インストール済み",
+  "Failed": "失敗",
+  "Remove from the queue": "キューから削除",
+  "{name} could not be installed: {error}": "{name} をインストールできませんでした: {error}"
 }

@@ -280,7 +280,7 @@ function pull(ref) {
           if (!l.trim()) continue;
           let e;
           try { e = JSON.parse(l); } catch { continue; }
-          if (e.error) failed = e.error;
+          if (e.error || e.message) failed = e.error || e.message; // an error status sends {message} in this same stream
           const d = e.progressDetail || {};
           if (e.id && e.status === 'Downloading' && d.total) layers.set(e.id, [d.current || 0, d.total]);
           if (e.id && /Download complete|Pull complete|Already exists/.test(e.status || '') && layers.has(e.id)) layers.set(e.id, [layers.get(e.id)[1], layers.get(e.id)[1]]);
@@ -292,7 +292,7 @@ function pull(ref) {
         if (res.statusCode >= 400) {
           let msg = buf;
           try { msg = JSON.parse(buf).message; } catch {}
-          return finish(httpError(res.statusCode === 404 ? 404 : 502, msg || `Docker error ${res.statusCode}`));
+          return finish(httpError(res.statusCode === 404 ? 404 : 502, msg || failed || `Docker error ${res.statusCode}`));
         }
         finish(failed ? httpError(502, failed) : null);
       });
@@ -662,6 +662,61 @@ function compose(args) {
   });
 }
 
+// Installs wait in a queue and run one at a time in the background, so the page can be closed meanwhile;
+// the page polls /api/jobs. ponytail: kept in memory, so restarting Homeport forgets the queue.
+const jobs = [];
+let jobSeq = 0, jobsRunning = false;
+function addJob(b) {
+  const { kind, body, tile } = b || {};
+  if (kind !== 'stack' && kind !== 'container' || !body || typeof body !== 'object') throw httpError(400, 'Invalid install');
+  if (kind === 'container') installSpec(body); // a bad form is refused now, not later in the queue
+  const name = String(kind === 'stack' ? body.name : body.name || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
+  const job = { id: String(++jobSeq), kind, name, state: 'queued', body, tile: tile && typeof tile === 'object' ? tile : null };
+  jobs.push(job);
+  runJobs();
+  return job;
+}
+async function runJobs() {
+  if (jobsRunning) return;
+  jobsRunning = true;
+  for (let j; (j = jobs.find(j => j.state === 'queued'));) {
+    j.state = 'running';
+    try {
+      j.result = j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
+      j.state = 'done';
+      addTile(j);
+    } catch (e) { j.state = 'failed'; j.error = e.message; }
+    delete j.body; // it can hold passwords in its options; nothing needs it now
+    await resample().catch(() => {});
+  }
+  jobsRunning = false;
+}
+// The tile the page asked for, once the address is known: its own on the network, or the server's with the port it got.
+function addTile(j) {
+  const t = j.tile, r = j.result || {};
+  if (!t || typeof t.name !== 'string' || !t.name.trim()) return;
+  let url = typeof t.url === 'string' ? t.url : '';
+  if (!url) {
+    const port = /^\d{1,5}$/.test(t.port) ? (r.moved || {})[t.port] || t.port : null;
+    const host = typeof t.host === 'string' && /^[\w.:-]{1,253}$/.test(t.host) ? (t.host.includes(':') ? `[${t.host}]` : t.host) : null;
+    url = r.ip ? `http://${r.ip}${r.port ? ':' + r.port : ''}` : port && host ? `http://${host}:${port}` : '';
+  }
+  if (!url) return;
+  const app = { name: t.name.trim().slice(0, 100), url };
+  if (typeof t.icon === 'string' && t.icon) app.icon = t.icon;
+  if (typeof t.description === 'string' && t.description) app.description = t.description.slice(0, 200);
+  const cfg = readConfig(), next = { ...cfg, apps: [...cfg.apps, app] };
+  if (valid(next)) { writeConfig(next); j.url = url; }
+}
+function jobView(j) {
+  const v = { id: j.id, name: j.name, state: j.state, error: j.error, url: j.url, moved: !!j.result && Object.keys(j.result.moved || {}).length > 0 };
+  if (j.state === 'running') {
+    v.done = v.total = 0;
+    for (const p of pulls.values()) { v.done += p.done; v.total += p.total; }
+  }
+  return v;
+}
+
 async function installStack(b) {
   if (!b || typeof b.name !== 'string' || !STACK.test(b.name)) throw httpError(400, 'Invalid stack name. Use lowercase letters, digits, dash, underscore');
   if (typeof b.compose !== 'string' || !b.compose.trim() || b.compose.length > 200000) throw httpError(400, 'Invalid compose file');
@@ -718,22 +773,22 @@ async function handle(req, res) {
     const id = new URL(req.url, 'http://x').searchParams.get('id');
     return send(200, { now: Date.now(), ...(id ? { rows: hist.ct.get(id) || [] } : { host: hist.host, total: hist.total, memTotal: os.totalmem() }) });
   }
-  if (req.method === 'POST' && url === '/api/containers') {
+  if (get && url === '/api/jobs') return send(200, jobs.map(jobView));
+  if (req.method === 'POST' && url === '/api/jobs') {
     requireAdmin(req);
-    const r = await install(await readJson(req));
-    await resample();
-    return send(200, r);
+    return send(200, jobView(addJob(await readJson(req))));
+  }
+  const jb = url.match(/^\/api\/jobs(?:\/(\d+))?$/);
+  if (jb && req.method === 'DELETE') {
+    requireAdmin(req);
+    // one waiting or finished install, or every finished one; a running one can't be stopped halfway
+    for (let i = jobs.length - 1; i >= 0; i--) if (jobs[i].state !== 'running' && (jb[1] ? jobs[i].id === jb[1] : jobs[i].state !== 'queued')) jobs.splice(i, 1);
+    return send(200, jobs.map(jobView));
   }
   if (get && url === '/api/pulls') return send(200, Object.fromEntries(pulls));
   if (req.method === 'POST' && url === '/api/image-info') {
     requireAdmin(req);
     return send(200, await imageInfo((await readJson(req)).image));
-  }
-  if (req.method === 'POST' && url === '/api/stacks') {
-    requireAdmin(req);
-    const r = await installStack(await readJson(req));
-    await resample();
-    return send(200, r);
   }
   if (get && url === '/api/networks') return send(200, await networks());
   if (get && url === '/api/lan-guess') {

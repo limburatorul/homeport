@@ -224,5 +224,12 @@
   "now": "ahora",
   "Details and graphs": "Detalles y gráficos",
   "Update to the newer image": "Actualizar a la imagen más reciente",
-  "Remove": "Quitar"
+  "Remove": "Quitar",
+  "Installs": "Instalaciones",
+  "Clear finished": "Quitar las terminadas",
+  "Waiting": "En espera",
+  "Installed": "Instalada",
+  "Failed": "Error",
+  "Remove from the queue": "Quitar de la cola",
+  "{name} could not be installed: {error}": "No se pudo instalar {name}: {error}"
 }

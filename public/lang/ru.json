@@ -224,5 +224,12 @@
   "now": "сейчас",
   "Details and graphs": "Подробности и графики",
   "Update to the newer image": "Обновить до более нового образа",
-  "Remove": "Удалить"
+  "Remove": "Удалить",
+  "Installs": "Установки",
+  "Clear finished": "Убрать завершённые",
+  "Waiting": "Ожидает",
+  "Installed": "Установлено",
+  "Failed": "Ошибка",
+  "Remove from the queue": "Убрать из очереди",
+  "{name} could not be installed: {error}": "Не удалось установить {name}: {error}"
 }

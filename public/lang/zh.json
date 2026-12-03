@@ -224,5 +224,12 @@
   "now": "现在",
   "Details and graphs": "详细信息和图表",
   "Update to the newer image": "更新到较新的镜像",
-  "Remove": "删除"
+  "Remove": "删除",
+  "Installs": "安装",
+  "Clear finished": "清除已完成",
+  "Waiting": "等待中",
+  "Installed": "已安装",
+  "Failed": "失败",
+  "Remove from the queue": "从队列中移除",
+  "{name} could not be installed: {error}": "无法安装 {name}：{error}"
 }

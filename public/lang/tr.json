@@ -224,5 +224,12 @@
   "now": "şimdi",
   "Details and graphs": "Ayrıntılar ve grafikler",
   "Update to the newer image": "Yeni görüntüye güncelleştir",
-  "Remove": "Kaldır"
+  "Remove": "Kaldır",
+  "Installs": "Yüklemeler",
+  "Clear finished": "Bitenleri temizle",
+  "Waiting": "Bekliyor",
+  "Installed": "Yüklendi",
+  "Failed": "Başarısız",
+  "Remove from the queue": "Kuyruktan kaldır",
+  "{name} could not be installed: {error}": "{name} yüklenemedi: {error}"
 }

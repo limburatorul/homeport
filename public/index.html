@@ -136,6 +136,18 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .acts .btn.open { width: auto; padding: 0 14px; background: var(--accent); color: #0b0d17; border-color: transparent; text-decoration: none; font-weight: 650; }
 .ct .warn { grid-column: 1 / -1; margin: -6px 0 0; padding: 8px 12px; border-radius: 12px; background: rgba(127,29,29,.45); border: 1px solid rgba(248,113,113,.4); font-size: 13px; }
 .ct.bad { border-color: rgba(248,113,113,.55); }
+#jobs { position: fixed; right: 18px; bottom: 18px; z-index: 40; width: min(340px, calc(100vw - 36px)); padding: 12px 14px; border-radius: 16px; }
+#jobs header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+#jobs h2 { margin: 0; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); }
+#jobs header .link { font-size: 12px; color: var(--muted); }
+#jobList { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 40vh; overflow: auto; }
+#jobList .jt { display: flex; align-items: center; gap: 8px; }
+#jobList .jt div { flex: 1; min-width: 0; display: grid; }
+#jobList b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+#jobList small { color: var(--muted); font-size: 12px; }
+#jobList .btn.icon { width: 28px; height: 28px; }
+#jobList progress { width: 100%; height: 6px; margin-top: 4px; accent-color: #8b9cff; }
+#jobList .err { margin: 6px 0 0; font-size: 12px; padding: 6px 8px; }
 .link { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .ct .charts > .btn { grid-column: 1 / -1; justify-self: start; }
 .ct .tech { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
@@ -300,6 +312,10 @@ dialog footer .spacer { flex: 1; }
   </section>
 </main>
 
+<section id="jobs" class="glass" hidden aria-labelledby="jobsT">
+  <header><h2 id="jobsT">Installs</h2><button type="button" class="link" id="jobsClear">Clear finished</button></header>
+  <ul id="jobList"></ul>
+</section>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <dialog id="appDlg" aria-labelledby="appDlgT">
@@ -372,7 +388,6 @@ dialog footer .spacer { flex: 1; }
     </select></label>
     <label class="check" id="autoLabel" hidden><input type="checkbox" name="auto">Keep it up to date by itself (checked every night around 4)</label>
     <label class="check" id="tileLabel"><input type="checkbox" name="tile" checked>Add a tile for the first port to the dashboard</label>
-    <small class="hint" id="instProgress" role="status" aria-live="polite"></small>
     </fieldset>
     <div class="row">
       <label>Network<select name="network"><option value="bridge">Bridge (default)</option></select></label>
@@ -1349,18 +1364,50 @@ appForm.addEventListener('submit', async e => {
       catch (x) { if (x.message === 'Cancelled') throw x; throw new Error(T('Homeport could not read your network\'s settings. Use Customize… and choose the network there.')); }
       if (f.ip.value.trim()) body.ip = f.ip.value.trim();
     }
-    const r = await withProgress(dockerApi('POST', 'api/stacks', body), status, T('Downloading and starting {name}. This can take a few minutes; you can leave this open.', { name: a.name }));
-    const port = a.port && ((r.moved || {})[a.port] || a.port);
-    const url = r.ip ? `http://${r.ip}${r.port ? ':' + r.port : ''}` : port ? `http://${location.hostname}:${port}` : '';
-    if (url) { cfg.apps.push({ name: a.name, url, icon: a.icon, ...(a.tagline ? { description: a.tagline.slice(0, 200) } : {}) }); await save(); }
-    $('#appDlgS').close();
-    toast(T('{name} is installed.', { name: a.name }) + (url ? ' ' + T('Its tile is on the Apps page; it opens at {url}', { url }) : '') + (Object.keys(r.moved || {}).length ? ' ' + T('(a port it wanted was busy, so it got a free one).') : ''), true);
-    pollContainers();
+    await dockerApi('POST', 'api/jobs', { kind: 'stack', body, tile: { name: a.name, icon: a.icon, description: a.tagline || '', port: a.port || '', host: location.hostname } });
+    $('#appDlgS').close(); pollJobs();
   } catch (x) {
     if (x.message !== 'Cancelled') { err.textContent = x.message; err.hidden = false; }
   }
   status.textContent = ''; busy(false);
 });
+/* installs: queued on the server, run one at a time; this panel shows them and says when each one ends */
+let jobTimer = null;
+const jobSeen = {};
+async function pollJobs() {
+  clearTimeout(jobTimer);
+  let list;
+  try { list = await (await fetch('api/jobs')).json(); } catch { jobTimer = setTimeout(pollJobs, 5000); return; }
+  $('#jobs').hidden = !list.length;
+  $('#jobList').replaceChildren(...list.map(j => {
+    const li = document.createElement('li');
+    li.innerHTML = '<div class="jt"><div><b></b><small></small></div><button type="button" class="btn icon">✕</button></div><progress max="1"></progress>';
+    li.querySelector('b').textContent = j.name;
+    li.querySelector('small').textContent = j.state === 'queued' ? T('Waiting') : j.state === 'done' ? T('Installed') : j.state === 'failed' ? T('Failed')
+      : j.total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(j.done / j.total * 100), done: size(j.done), total: size(j.total) }) : T('Installing…');
+    const bar = li.querySelector('progress'), x = li.querySelector('button');
+    if (j.state === 'running' && !j.total) bar.removeAttribute('value'); // still starting: a moving bar
+    else bar.value = j.state === 'running' ? j.done / j.total : j.state === 'done' ? 1 : 0;
+    bar.setAttribute('aria-label', j.name);
+    if (j.state === 'failed') { const e = document.createElement('p'); e.className = 'err'; e.textContent = j.error; bar.replaceWith(e); }
+    x.hidden = j.state === 'running';
+    x.title = T(j.state === 'queued' ? 'Remove from the queue' : 'Close'); x.setAttribute('aria-label', x.title);
+    x.onclick = async () => { try { await dockerApi('DELETE', `api/jobs/${j.id}`); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
+    // a change seen while this page was open is said out loud once
+    const was = jobSeen[j.id];
+    jobSeen[j.id] = j.state;
+    if (was && was !== j.state && j.state === 'done') {
+      toast(T('{name} is installed.', { name: j.name }) + (j.url ? ' ' + T('Its tile is on the Apps page; it opens at {url}', { url: j.url }) : '') + (j.moved ? ' ' + T('(a port it wanted was busy, so it got a free one).') : ''), true);
+      load(); pollContainers();
+    }
+    if (was && was !== j.state && j.state === 'failed') toast(T('{name} could not be installed: {error}', { name: j.name, error: j.error.split('\n')[0] }));
+    return li;
+  }));
+  if (list.some(j => j.state === 'queued' || j.state === 'running')) jobTimer = setTimeout(pollJobs, 1000);
+}
+$('#jobsClear').onclick = async () => { try { await dockerApi('DELETE', 'api/jobs'); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
+pollJobs();
+
 // Shows the download of whatever is being pulled while `work` runs: "Downloading 45% (120 MB of 260 MB)".
 async function withProgress(work, el, label) {
   el.textContent = label;
@@ -1407,19 +1454,18 @@ instForm.addEventListener('submit', async e => {
       if (f.auto.checked !== before) { autoNames = (await dockerApi('PUT', `api/containers/${editId}/auto`, { on: f.auto.checked })).names; }
       await dockerApi('PUT', `api/containers/${editId}/settings`, body);
     }
-    const r = editId ? null : await withProgress(dockerApi('POST', stack ? 'api/stacks' : 'api/containers', body), $('#instProgress'), T('Downloading and starting. This can take a few minutes.'));
-    if (stack && storeApp && (storeApp.port || (r && r.ip))) {
-      // with an address of its own, the app answers there on its own (container-side) port
-      const url = r && r.ip ? `http://${r.ip}${r.port ? ':' + r.port : ''}` : `http://${location.hostname}:${storeApp.port}`;
-      cfg.apps.push({ name: storeApp.name, url, icon: storeApp.icon });
-      await save();
-    }
-    if (!stack && !editId && f.tile.checked && (body.ports.length || body.ip)) {
-      // On the LAN network the container answers on its own address and its own (container-side) port.
-      const [hostPort, ctPort] = (body.ports[0] || '').split('/')[0].split(':');
-      const url = body.ip ? `http://${body.ip}${ctPort ? ':' + ctPort : ''}` : `http://${location.hostname}:${hostPort}`;
-      cfg.apps.push({ name: body.name || body.image.split('/').pop().split(/[:@]/)[0], url });
-      await save();
+    if (!editId) {
+      let tile;
+      // a store app's tile gets its address once the server knows it (its own on the network, or a moved port)
+      if (stack && storeApp) tile = { name: storeApp.name, icon: storeApp.icon, port: storeApp.port || '', host: location.hostname };
+      if (!stack && f.tile.checked && (body.ports.length || body.ip)) {
+        // On the LAN network the container answers on its own address and its own (container-side) port.
+        const [hostPort, ctPort] = (body.ports[0] || '').split('/')[0].split(':');
+        const url = body.ip ? `http://${body.ip}${ctPort ? ':' + ctPort : ''}` : `http://${location.hostname}:${hostPort}`;
+        tile = { name: body.name || body.image.split('/').pop().split(/[:@]/)[0], url };
+      }
+      await dockerApi('POST', 'api/jobs', { kind: stack ? 'stack' : 'container', body, tile });
+      pollJobs();
     }
     $('#instDlg').close(); instForm.reset(); pollContainers();
   } catch (ex) { if (ex.message !== 'Cancelled') { err.textContent = ex.message; err.hidden = false; } }
