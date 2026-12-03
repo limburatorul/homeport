@@ -809,6 +809,11 @@ async function handle(req, res) {
   }
 
   if (get && (url === '/' || url === '/index.html')) return send(200, fs.readFileSync(INDEX), 'text/html; charset=utf-8');
+  const lang = url.match(/^\/lang\/([a-z]{2}(?:-Hant)?)\.json$/);
+  if (get && lang) {
+    const file = path.join(path.dirname(INDEX), 'lang', lang[1] + '.json');
+    return fs.existsSync(file) ? send(200, fs.readFileSync(file), 'application/json; charset=utf-8') : send(404, { error: 'Not found' });
+  }
   if (get && url === '/api/config') return send(200, readConfig());
   if (get && url === '/api/stats') return send(200, stats());
   if (get && url === '/api/status') {

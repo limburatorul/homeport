@@ -63,4 +63,21 @@ const tarred = Buffer.concat([...tarEntry('homeport-backup.json', Buffer.from('{
 const back = untar(tarred);
 assert.equal(back['homeport-backup.json'].toString(), '{"a":1}');
 assert.equal(back['data/0.tar'].length, 700);
+
+// language files: every value keeps its key's {placeholders}; count keys (TN's plural English) give the language's number of forms
+const fs = require('node:fs');
+const page = fs.readFileSync(__dirname + '/public/index.html', 'utf8');
+const counted = [...page.matchAll(/\bTN\([^,]+,\s*'(?:[^'\\]|\\.)*',\s*'((?:[^'\\]|\\.)*)'/g)].map(m => m[1].replace(/\\'/g, "'"));
+const FORMS = { de: 2, es: 2, fr: 2, it: 2, ja: 1, zh: 1, 'zh-Hant': 1, tr: 1, pl: 3, ru: 3 };
+const holes = s => [...s.matchAll(/\{\w+\}/g)].map(m => m[0]).sort().join();
+for (const code of Object.keys(FORMS)) {
+  const words = JSON.parse(fs.readFileSync(`${__dirname}/public/lang/${code}.json`, 'utf8'));
+  assert(words._language, code);
+  for (const [k, v] of Object.entries(words)) {
+    if (k === '_language') continue;
+    const forms = v.split('|');
+    assert.equal(forms.length, counted.includes(k) ? FORMS[code] : 1, `${code}: ${k}`);
+    for (const f of forms) assert.equal(holes(f), holes(k), `${code}: ${k}`);
+  }
+}
 console.log('ok');

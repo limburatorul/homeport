@@ -440,6 +440,7 @@ dialog footer .spacer { flex: 1; }
     <h2 id="setDlgT">Settings</h2>
     <label>Dashboard name<input name="title" required maxlength="100"></label>
     <label>Wallpaper URL<input name="wallpaper" type="url" pattern="https?://\S+" placeholder="Empty = built-in gradient"></label>
+    <label>Language<select id="langSel"></select></label>
     <footer>
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Cancel</button>
@@ -448,8 +449,57 @@ dialog footer .spacer { flex: 1; }
   </form>
 </dialog>
 
-<script>
+<script type="module">
 const $ = s => document.querySelector(s);
+
+// Languages: the English text is the key; lang/<code>.json gives the words, and anything missing stays English.
+// Follows the browser's language, or the one picked in Settings (kept in this browser only).
+const LANGS = { en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', it: 'Italiano', ja: '日本語', pl: 'Polski', ru: 'Русский', tr: 'Türkçe', zh: '简体中文', 'zh-Hant': '繁體中文' };
+function pickLang() {
+  const set = localStorage.getItem('lang');
+  if (LANGS[set]) return set;
+  for (const l of navigator.languages || [navigator.language]) {
+    const [b, ...rest] = l.split('-');
+    if (b === 'zh') return /Hant|TW|HK|MO/i.test(rest.join('-')) ? 'zh-Hant' : 'zh';
+    if (LANGS[b]) return b;
+  }
+  return 'en';
+}
+const LANG = pickLang(), LOCALE = LANG === 'zh' ? 'zh-CN' : LANG === 'zh-Hant' ? 'zh-TW' : LANG;
+const L = LANG === 'en' ? {} : await fetch(`lang/${LANG}.json`).then(r => r.ok ? r.json() : {}, () => ({}));
+// the text's language, so Chinese is drawn with Chinese glyph shapes and not Japanese ones
+document.documentElement.lang = LOCALE;
+const fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] : m);
+const T = (en, v = {}) => fill(L[en] || en, v);
+// A count with its noun: TN(3, '{n} port', '{n} ports'). The plural English is the key; a translation gives
+// its forms split by |, in the order one|few|many (one form for ja, zh, tr; two for de, es, fr, it; three for ru, pl).
+const PLURAL = new Intl.PluralRules(LOCALE);
+function TN(n, one, many, v = {}) {
+  const f = L[many] ? L[many].split('|') : [one, many];
+  const i = L[many] ? ({ one: 0, two: 1, few: 1, many: 2 }[PLURAL.select(n)] ?? f.length - 1) : n === 1 ? 0 : 1;
+  return fill(f[Math.min(i, f.length - 1)], { ...v, n });
+}
+// Text and labels written in the page itself (and in rows built from HTML) are translated where they stand.
+function translate(root) {
+  if (LANG === 'en') return root;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) {
+    const k = n.nodeValue.trim().replace(/\s+/g, ' ');
+    if (L[k]) n.nodeValue = n.nodeValue.match(/^\s*/)[0] + L[k] + n.nodeValue.match(/\s*$/)[0];
+  }
+  for (const el of [root, ...root.querySelectorAll('*')]) {
+    for (const a of ['title', 'placeholder', 'aria-label']) { const v = el.getAttribute(a); if (v && L[v]) el.setAttribute(a, L[v]); }
+  }
+  return root;
+}
+translate(document.body);
+// Docker's "Up 3 hours" in the page's language ("Less than a second", "About a minute", "3 hours"…)
+function since(s) {
+  const m = s.match(/^(\d+|Less than a|About an?) (second|minute|hour|day|week|month|year)s?$/i);
+  if (!m) return s;
+  return new Intl.NumberFormat(LOCALE, { style: 'unit', unit: m[2].toLowerCase(), unitDisplay: 'long' }).format(/^\d/.test(m[1]) ? +m[1] : 1);
+}
+
 const groupsEl = $('#groups');
 const ICONS = 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png';
 const PALETTE = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6'];
@@ -476,7 +526,7 @@ function tileEl(a, i) {
   const img = el.querySelector('img');
   img.onerror = () => { const l = document.createElement('span'); l.className = 'letter'; l.textContent = (a.name[0] || '?').toUpperCase(); img.replaceWith(l); };
   img.src = iconSrc(a);
-  el.querySelector('b').textContent = a.name || 'New app';
+  el.querySelector('b').textContent = a.name || T('New app');
   el.querySelector('small').textContent = a.description || host(a.url || '');
   return el;
 }
@@ -484,7 +534,7 @@ function tileEl(a, i) {
 function addTile(group) {
   const b = document.createElement('button');
   b.className = 'tile add'; b.dataset.group = group;
-  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add app';
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>' + T('Add app');
   return b;
 }
 
@@ -508,7 +558,7 @@ function render() {
   groupsEl.replaceChildren();
   for (const [g, idx] of groups) {
     const sec = document.createElement('section'); sec.className = 'group';
-    const h = document.createElement('h2'); h.textContent = g;
+    const h = document.createElement('h2'); h.textContent = g === 'Apps' ? T('Apps') : g;
     const grid = document.createElement('div'); grid.className = 'grid'; grid.dataset.group = g;
     idx.forEach(i => grid.append(tileEl(cfg.apps[i], i)));
     if (editing) grid.append(addTile(g));
@@ -516,7 +566,7 @@ function render() {
   }
   if (!groups.size) {
     const e = document.createElement('p'); e.className = 'empty glass';
-    e.textContent = q ? 'No app matches. Press Enter to search the web.' : 'No apps yet. Click Edit to add your first one.';
+    e.textContent = q ? T('No app matches. Press Enter to search the web.') : T('No apps yet. Click Edit to add your first one.');
     groupsEl.append(e);
   }
   renderStatus();
@@ -531,19 +581,19 @@ function renderStatus() {
     if (s === undefined) return;
     t.querySelector('.dot').className = 'dot ' + (s === null ? 'down' : 'up');
     t.querySelector('.status').textContent = s === null ? ', offline' : ', online';
-    t.title = s === null ? 'Offline' : `Online · ${s} ms`;
+    t.title = s === null ? T('Offline') : T('Online · {ms} ms', { ms: s });
   });
 }
 
 async function load() {
   const r = await fetch('api/config');
-  if (!r.ok) return toast('Could not load config: ' + (await r.json()).error);
+  if (!r.ok) return toast(T('Could not load config: {error}', { error: (await r.json()).error }));
   cfg = await r.json(); render();
 }
 
 async function save() {
   try { await dockerApi('PUT', 'api/config', cfg); }
-  catch (err) { toast('Not saved' + (err.message === 'Cancelled' ? '' : ': ' + err.message)); return load(); }
+  catch (err) { toast(err.message === 'Cancelled' ? T('Not saved') : T('Not saved: {error}', { error: err.message })); return load(); }
   render(); pollStatus();
 }
 
@@ -561,8 +611,8 @@ async function pollStats() {
     const s = await (await fetch('api/stats')).json();
     const set = setRing;
     set('cpu', s.cpu * 100, `${s.cores} cores`);
-    set('mem', s.memUsed / s.memTotal * 100, size(s.memUsed)); $('#memS').textContent = 'of ' + size(s.memTotal);
-    set('disk', s.diskUsed / s.diskTotal * 100, size(s.diskUsed)); $('#diskS').textContent = 'of ' + size(s.diskTotal);
+    set('mem', s.memUsed / s.memTotal * 100, size(s.memUsed)); $('#memS').textContent = T('of {size}', { size: size(s.memTotal) });
+    set('disk', s.diskUsed / s.diskTotal * 100, size(s.diskUsed)); $('#diskS').textContent = T('of {size}', { size: size(s.diskTotal) });
     const d = Math.floor(s.uptime / 86400), h = Math.floor(s.uptime % 86400 / 3600), m = Math.floor(s.uptime % 3600 / 60);
     $('#upT').textContent = d ? `${d}d ${h}h` : `${h}h ${m}m`;
   } catch {}
@@ -570,9 +620,9 @@ async function pollStats() {
 
 function tick() {
   const now = new Date(), hr = now.getHours();
-  $('#clock').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  $('#date').textContent = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
-  $('#greet').textContent = hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+  $('#clock').textContent = now.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  $('#date').textContent = now.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' });
+  $('#greet').textContent = T(hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening');
 }
 
 /* app dialog */
@@ -585,7 +635,7 @@ function openApp(i, group) {
   form.dataset.i = i ?? '';
   for (const k of ['name', 'url', 'icon', 'group', 'description']) form.elements[k].value = a[k] || '';
   form.elements.color.value = colorFor(a);
-  $('#appDlgT').textContent = i === null ? 'Add app' : 'Edit app';
+  $('#appDlgT').textContent = T(i === null ? 'Add app' : 'Edit app');
   $('#delBtn').hidden = i === null;
   $('#groupList').replaceChildren(...[...new Set(cfg.apps.map(x => x.group).filter(Boolean))].map(g => new Option(g)));
   updatePreview();
@@ -601,12 +651,15 @@ form.addEventListener('submit', async e => {
 });
 $('#delBtn').onclick = async () => {
   const i = +form.dataset.i;
-  if (!confirm(`Delete ${cfg.apps[i].name}?`)) return;
+  if (!confirm(T('Delete {name}?', { name: cfg.apps[i].name }))) return;
   cfg.apps.splice(i, 1); $('#appDlg').close(); await save();
 };
 
 /* settings dialog */
-const setForm = $('#setForm');
+const setForm = $('#setForm'), langSel = $('#langSel');
+langSel.replaceChildren(new Option(T('Automatic (like this browser)'), ''), ...Object.entries(LANGS).map(([c, n]) => Object.assign(new Option(n, c), { lang: c === 'zh' ? 'zh-CN' : c === 'zh-Hant' ? 'zh-TW' : c })));
+langSel.value = LANGS[localStorage.getItem('lang')] ? localStorage.getItem('lang') : '';
+langSel.onchange = () => { localStorage.setItem('lang', langSel.value); location.reload(); };
 $('#setBtn').onclick = () => { setForm.elements.title.value = cfg.title; setForm.elements.wallpaper.value = cfg.wallpaper; $('#setDlg').showModal(); };
 setForm.addEventListener('submit', async e => {
   e.preventDefault();
@@ -698,7 +751,7 @@ function ctRow(id) {
     <div class="m"><small>Net in / out</small><span class="net"></span></div>
     <div class="acts"><a class="btn open" target="_blank" rel="noopener noreferrer" hidden>Open</a><button class="btn" data-act="toggle"></button><button class="btn" data-act="restart" aria-label="Restart" title="Restart">${svg('restart')}</button><button class="btn" data-act="settings" aria-label="Settings" title="Settings">${svg('settings')}</button><button class="btn" data-act="logs" aria-label="Logs" title="Logs">${svg('logs')}</button><button class="btn" data-act="charts" aria-label="Details and graphs" title="Details and graphs" aria-expanded="false">${svg('charts')}</button><button class="btn primary" data-act="update" aria-label="Update to the newer image" title="Update to the newer image" hidden>${svg('update')}</button><button class="btn danger" data-act="remove" aria-label="Remove" title="Remove">${svg('remove')}</button><button class="btn danger" data-act="unstack" hidden>${svg('stack')}</button></div>
     <p class="warn" hidden><span></span> <button type="button" class="link" data-act="logs">See why</button></p>`;
-  return el;
+  return translate(el);
 }
 
 let autoNames = [];
@@ -706,7 +759,7 @@ async function loadAuto() {
   try {
     const a = await (await fetch('api/auto')).json();
     autoNames = a.names;
-    for (const r of a.last.filter(r => !r.ok && Date.now() - r.t < 864e5)) toast(`${r.name} could not update itself last night: ${r.message.split('\n')[0]}`);
+    for (const r of a.last.filter(r => !r.ok && Date.now() - r.t < 864e5)) toast(T('{name} could not update itself last night: {error}', { name: r.name, error: r.message.split('\n')[0] }));
   } catch {}
 }
 loadAuto();
@@ -714,19 +767,19 @@ loadAuto();
 // A container's state in words, and whether something is wrong with it.
 function plainState(c) {
   const s = c.status || '', up = s.match(/^Up (.+?)(?: \(|$)/);
-  if (c.state === 'restarting') return ['Keeps crashing and restarting', 'It starts, stops with an error, and Docker starts it again.'];
+  if (c.state === 'restarting') return [T('Keeps crashing and restarting'), T('It starts, stops with an error, and Docker starts it again.')];
   if (c.state === 'running') {
-    if (/unhealthy/.test(s)) return ['Running, but not answering as it should', 'Its own health check fails.'];
-    if (/health: starting/.test(s)) return ['Starting…'];
-    return ['Running' + (up ? ' for ' + up[1][0].toLowerCase() + up[1].slice(1) : '')];
+    if (/unhealthy/.test(s)) return [T('Running, but not answering as it should'), T('Its own health check fails.')];
+    if (/health: starting/.test(s)) return [T('Starting…')];
+    return [up ? T('Running for {time}', { time: since(up[1]) }) : T('Running')];
   }
   if (c.state === 'exited') {
     const code = +((s.match(/Exited \((\d+)\)/) || [])[1] || 0);
     // 0 is a normal end; 137 and 143 are a stop asked for (killed or terminated)
-    return code && code !== 137 && code !== 143 ? [`Stopped after an error (code ${code})`, 'It stopped by itself with an error.'] : ['Stopped'];
+    return code && code !== 137 && code !== 143 ? [T('Stopped after an error (code {code})', { code }), T('It stopped by itself with an error.')] : [T('Stopped')];
   }
-  if (c.state === 'paused') return ['Paused'];
-  if (c.state === 'created') return ['Not started yet'];
+  if (c.state === 'paused') return [T('Paused')];
+  if (c.state === 'created') return [T('Not started yet')];
   return [c.state];
 }
 
@@ -748,17 +801,17 @@ function renderContainers(list) {
     if (w) {
       const host = w.ip || location.hostname, h = host.includes(':') ? `[${host}]` : host;
       a.href = `${w.https ? 'https' : 'http'}://${h}${w.port ? ':' + w.port : ''}/`;
-      a.title = 'Open ' + a.href;
+      a.title = T('Open {address}', { address: a.href });
     } else { a.removeAttribute('href'); a.removeAttribute('title'); }
     const [words, problem] = plainState(c);
-    el.querySelector('.state').textContent = words + (autoNames.includes(c.name) ? ' · updates itself' : '');
+    el.querySelector('.state').textContent = words + (autoNames.includes(c.name) ? ' · ' + T('updates itself') : '');
     el.classList.toggle('bad', !!problem);
     const warn = el.querySelector('.warn');
     warn.hidden = !problem; if (problem) warn.querySelector('span').textContent = problem;
     const open = el.querySelector('.open');
     open.hidden = !a.href; if (a.href) open.href = a.href;
-    el.title = `${c.image}` + (c.stack ? ` · part of ${c.stack}` : '');
-    if (el.panel) el.querySelector('.tech').textContent = `Image ${c.image} · ${c.status}` + (c.stack ? ` · stack ${c.stack}` : '') + ` · id ${c.id.slice(0, 12)}`;
+    el.title = `${c.image}` + (c.stack ? ' · ' + T('part of {stack}', { stack: c.stack }) : '');
+    if (el.panel) el.querySelector('.tech').textContent = T('Image {image}', { image: c.image }) + ` · ${c.status}` + (c.stack ? ' · ' + T('stack {stack}', { stack: c.stack }) : '') + ` · id ${c.id.slice(0, 12)}`;
     const [mc, mm] = el.querySelectorAll('.meter i');
     mc.style.width = (has ? Math.min(100, c.cpu) : 0) + '%';
     mm.style.width = (has && c.memLimit ? Math.min(100, c.mem / c.memLimit * 100) : 0) + '%';
@@ -767,16 +820,16 @@ function renderContainers(list) {
     el.querySelector('.net').textContent = has ? `${size(c.rx)} / ${size(c.tx)}` : '–';
     el.querySelector('[data-act=update]').hidden = !needsUpdate(c);
     const u = el.querySelector('[data-act=unstack]');
-    u.hidden = !c.stack; u.title = `Remove the whole stack ${c.stack}`; u.setAttribute('aria-label', u.title);
+    u.hidden = !c.stack; u.title = T('Remove the whole stack {stack}', { stack: c.stack }); u.setAttribute('aria-label', u.title);
     const t = el.querySelector('[data-act=toggle]'), k = on ? 'stop' : 'start';
-    if (t.dataset.k !== k) { t.dataset.k = k; t.innerHTML = svg(k); t.title = k === 'stop' ? 'Stop' : 'Start'; t.setAttribute('aria-label', t.title); }
+    if (t.dataset.k !== k) { t.dataset.k = k; t.innerHTML = svg(k); t.title = T(k === 'stop' ? 'Stop' : 'Start'); t.setAttribute('aria-label', t.title); }
   });
   [...ctList.children].forEach(el => cts.has(el.dataset.id) || el.remove());
   setRing('ctCpu', cpu, cpu.toFixed(1) + '%');
-  setRing('ctMem', limit ? mem / limit * 100 : 0, size(mem)); $('#ctMemS').textContent = limit ? 'of ' + size(limit) : '';
+  setRing('ctMem', limit ? mem / limit * 100 : 0, size(mem)); $('#ctMemS').textContent = limit ? T('of {size}', { size: size(limit) }) : '';
   $('#ctRunT').textContent = `${run} / ${list.length}`;
   const n = list.filter(needsUpdate).length, all = $('#updAll');
-  all.hidden = !n; all.textContent = `Update all (${n})`;
+  all.hidden = !n; all.textContent = T('Update all ({n})', { n });
 }
 
 /* history charts */
@@ -786,14 +839,14 @@ function chartEl(title, color) {
   const f = document.createElement('figure');
   f.className = 'chart'; f.style.setProperty('--c', color);
   f.innerHTML = '<figcaption><span></span><b>–</b></figcaption><svg viewBox="0 0 300 64" preserveAspectRatio="none" role="img"><path class="a"/><path class="l"/><line class="x" y1="0" y2="64" hidden/></svg><div class="axis"><span>1 h ago</span><span class="pk"></span><span>now</span></div>';
-  f.querySelector('span').textContent = title;
+  translate(f); f.querySelector('span').textContent = T(title);
   const s = f.querySelector('svg'), x = f.querySelector('.x'), b = f.querySelector('b');
   s.addEventListener('pointermove', e => {
     if (!f.data || !f.data.pts.length) return;
     const r = s.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * 300;
     const p = f.data.pts.reduce((a, c) => Math.abs(c.x - at) < Math.abs(a.x - at) ? c : a);
     x.setAttribute('x1', p.x); x.setAttribute('x2', p.x); x.removeAttribute('hidden');
-    b.textContent = `${f.data.fmt(p.v)} · ${new Date(p.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+    b.textContent = `${f.data.fmt(p.v)} · ${new Date(p.t).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
   });
   s.addEventListener('pointerleave', () => { x.setAttribute('hidden', ''); if (f.data) b.textContent = f.data.now; });
   return f;
@@ -811,8 +864,8 @@ function drawChart(f, rows, col, fmt, top, t1) {
   const now = pts.length ? fmt(pts.at(-1).v) : '–';
   f.data = { pts, fmt, now };
   if (f.querySelector('.x').hasAttribute('hidden')) f.querySelector('b').textContent = now;
-  f.querySelector('.pk').textContent = pts.length ? 'peak ' + fmt(peak) : 'no data yet';
-  f.querySelector('svg').setAttribute('aria-label', `${f.querySelector('span').textContent}, last hour. Now ${now}, peak ${fmt(peak)}.`);
+  f.querySelector('.pk').textContent = pts.length ? T('peak {value}', { value: fmt(peak) }) : T('no data yet');
+  f.querySelector('svg').setAttribute('aria-label', T('{title}, last hour. Now {now}, peak {peak}.', { title: f.querySelector('span').textContent, now, peak: fmt(peak) }));
 }
 
 const hostCharts = {
@@ -847,15 +900,15 @@ const needsUpdate = c => upd[c.image] === true && !updated.has(c.id);
 
 $('#updBtn').onclick = async e => {
   const b = e.currentTarget;
-  b.disabled = true; b.textContent = 'Checking…';
+  b.disabled = true; b.textContent = T('Checking…');
   try {
     const r = await fetch('api/updates'), j = await r.json();
     if (!r.ok) throw new Error(j.error);
     upd = j; updated.clear(); renderContainers([...cts.values()]);
     const n = [...cts.values()].filter(needsUpdate).length, unknown = Object.values(j).filter(v => v === null).length;
-    toast((n ? `${n} container${n > 1 ? 's have' : ' has'} a newer image.` : 'Everything checked is up to date.') + (unknown ? ` ${unknown} image${unknown > 1 ? 's' : ''} could not be checked.` : ''), true);
+    toast((n ? TN(n, '{n} container has a newer image.', '{n} containers have a newer image.') : T('Everything checked is up to date.')) + (unknown ? ' ' + TN(unknown, '{n} image could not be checked.', '{n} images could not be checked.') : ''), true);
   } catch (err) { toast(err.message); }
-  b.disabled = false; b.textContent = 'Check for updates';
+  b.disabled = false; b.textContent = T('Check for updates');
 };
 
 async function updateOne(c) {
@@ -866,7 +919,7 @@ async function updateOne(c) {
 
 $('#updAll').onclick = async e => {
   const todo = [...cts.values()].filter(needsUpdate);
-  if (!confirm(`Update ${todo.length} container${todo.length > 1 ? 's' : ''}? Each one is recreated with the newer image and restarts.`)) return;
+  if (!confirm(TN(todo.length, 'Update {n} container? It is recreated with the newer image and restarts.', 'Update {n} containers? Each one is recreated with the newer image and restarts.'))) return;
   e.currentTarget.disabled = true;
   for (const c of todo) {
     try { await updateOne(c); } catch (err) { if (err.message === 'Cancelled') break; toast(`${c.name}: ${err.message}`); }
@@ -885,7 +938,7 @@ function showLog() {
 async function loadLog() {
   if (logBusy) return;
   logBusy = true;
-  try { logText = (await dockerApi('GET', `api/containers/${logId}/logs`)).text || 'No log output yet.'; showLog(); }
+  try { logText = (await dockerApi('GET', `api/containers/${logId}/logs`)).text || T('No log output yet.'); showLog(); }
   catch (err) { if (err.message === 'Cancelled') $('#logDlg').close(); else { logText = err.message; showLog(); } }
   logBusy = false;
 }
@@ -900,7 +953,7 @@ async function pollContainers() {
     const r = await fetch('api/containers'), j = await r.json();
     if (!r.ok) throw new Error(j.error);
     renderContainers(j);
-    msg.hidden = j.length > 0; msg.textContent = 'No containers yet. Install your first one.';
+    msg.hidden = j.length > 0; msg.textContent = T('No containers yet. Install your first one.');
   } catch (e) { ctList.replaceChildren(); msg.textContent = e.message; msg.hidden = false; }
   await pollHistory();
   ctBusy = false;
@@ -927,12 +980,12 @@ ctList.addEventListener('click', async e => {
     return;
   }
   if (act === 'logs') {
-    logId = c.id; logText = 'Loading…'; $('#logDlgT').textContent = `Logs · ${c.name}`; $('#logQ').value = '';
+    logId = c.id; logText = T('Loading…'); $('#logDlgT').textContent = T('Logs · {name}', { name: c.name }); $('#logQ').value = '';
     $('#logDlg').showModal(); showLog(); loadLog(); logTimer = setInterval(loadLog, 3000);
     return;
   }
   if (act === 'backup') {
-    btn.disabled = true; btn.textContent = 'Making the backup…';
+    btn.disabled = true; btn.textContent = T('Making the backup…');
     try {
       let r;
       for (;;) {
@@ -947,9 +1000,9 @@ ctList.addEventListener('click', async e => {
       a.href = URL.createObjectURL(await r.blob());
       a.download = `${c.name}-backup-${new Date().toISOString().slice(0, 10)}.tar`;
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
-      toast(`Backup of ${c.name} saved to your downloads.`, true);
+      toast(T('Backup of {name} saved to your downloads.', { name: c.name }), true);
     } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
-    btn.disabled = false; btn.textContent = 'Download a backup';
+    btn.disabled = false; btn.textContent = T('Download a backup');
     return;
   }
   if (act === 'charts') {
@@ -959,9 +1012,9 @@ ctList.addEventListener('click', async e => {
       const box = document.createElement('div'); box.className = 'charts';
       const tech = document.createElement('p'); tech.className = 'tech';
       const bk = document.createElement('button'); bk.type = 'button'; bk.className = 'btn'; bk.dataset.act = 'backup';
-      bk.textContent = 'Download a backup'; bk.title = 'Its settings and files in one file. It is stopped for a moment while copied.';
+      bk.textContent = T('Download a backup'); bk.title = T('Its settings and files in one file. It is stopped for a moment while copied.');
       const c = cts.get(row.dataset.id);
-      tech.textContent = `Image ${c.image} · ${c.status}` + (c.stack ? ` · stack ${c.stack}` : '') + ` · id ${c.id.slice(0, 12)}`;
+      tech.textContent = T('Image {image}', { image: c.image }) + ` · ${c.status}` + (c.stack ? ' · ' + T('stack {stack}', { stack: c.stack }) : '') + ` · id ${c.id.slice(0, 12)}`;
       box.append(tech, bk, ...row.panel); row.append(box);
       pollHistory();
     }
@@ -969,14 +1022,14 @@ ctList.addEventListener('click', async e => {
     return;
   }
   if (act === 'update') {
-    if (!confirm(`Update ${c.name}? It is recreated with the newer image and restarts. Its settings and volumes are kept.`)) return;
+    if (!confirm(T('Update {name}? It is recreated with the newer image and restarts. Its settings and volumes are kept.', { name: c.name }))) return;
     btn.disabled = true;
-    try { await updateOne(c); toast(`${c.name} updated.`, true); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+    try { await updateOne(c); toast(T('{name} updated.', { name: c.name }), true); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
     btn.disabled = false;
     return pollContainers();
   }
-  if (act === 'remove' && !confirm(`Remove ${c.name}? The container is deleted. Its volumes and folders are kept.`)) return;
-  if (act === 'unstack' && !confirm(`Remove the whole stack ${c.stack}? All its containers and networks are deleted. Volumes and folders are kept.`)) return;
+  if (act === 'remove' && !confirm(T('Remove {name}? The container is deleted. Its volumes and folders are kept.', { name: c.name }))) return;
+  if (act === 'unstack' && !confirm(T('Remove the whole stack {stack}? All its containers and networks are deleted. Volumes and folders are kept.', { stack: c.stack }))) return;
   btn.disabled = true;
   try {
     if (act === 'unstack') await dockerApi('DELETE', `api/stacks/${encodeURIComponent(c.stack)}`);
@@ -1002,11 +1055,11 @@ $('#restoreFile').onchange = async e => {
   e.target.value = '';
   if (!file) return;
   const b = $('#restoreBtn');
-  b.disabled = true; b.textContent = 'Restoring…';
+  b.disabled = true; b.textContent = T('Restoring…');
   try {
     let r;
     for (;;) {
-      r = await withProgress(fetch('api/restore', { method: 'POST', headers: { 'Content-Type': 'application/x-tar', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: file }), b, 'Restoring…');
+      r = await withProgress(fetch('api/restore', { method: 'POST', headers: { 'Content-Type': 'application/x-tar', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: file }), b, T('Restoring…'));
       if (r.status !== 401) break;
       const p = await askPassword(pw !== '');
       if (p === null) throw new Error('Cancelled');
@@ -1014,10 +1067,10 @@ $('#restoreFile').onchange = async e => {
     }
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
-    toast(`${j.name} is back, with its settings and files.`, true);
+    toast(T('{name} is back, with its settings and files.', { name: j.name }), true);
     pollContainers();
   } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
-  b.disabled = false; b.textContent = 'Restore…';
+  b.disabled = false; b.textContent = T('Restore…');
 };
 
 /* networks */
@@ -1027,14 +1080,14 @@ const isLan = n => n && (n.driver === 'macvlan' || n.driver === 'ipvlan');
 async function loadNetworks(selected = 'bridge') {
   try { nets = await (await fetch('api/networks')).json(); if (!Array.isArray(nets)) nets = []; } catch { nets = []; }
   if (!nets.some(n => n.name === 'bridge')) nets.unshift({ name: 'bridge', driver: 'bridge', subnet: '' });
-  const label = n => n.name === 'bridge' ? 'Bridge (default)' : n.name === 'host' ? 'Host (the server\'s own network)'
-    : isLan(n) ? `${n.name}: own address in ${n.subnet || 'my network'}` : `${n.name}: custom network ${n.subnet}`;
+  const label = n => n.name === 'bridge' ? T('Bridge (default)') : n.name === 'host' ? T('Host (the server\'s own network)')
+    : isLan(n) ? T('{name}: own address in {subnet}', { name: n.name, subnet: n.subnet || T('my network') }) : T('{name}: custom network {subnet}', { name: n.name, subnet: n.subnet });
   const sel = instForm.elements.network;
   const stack = !$('#instStack').disabled;
   // A stack keeps its own network; it can only get an address on yours added. Host doesn't apply to a stack.
   const shown = nets.filter(n => !stack || n.name === 'bridge' || isLan(n));
-  sel.replaceChildren(...shown.map(n => new Option(stack && n.name === 'bridge' ? 'The stack\'s own network (default)' : label(n), n.name)));
-  if (!nets.some(isLan)) sel.add(new Option('My network: its own address (set up now)…', NEWLAN));
+  sel.replaceChildren(...shown.map(n => new Option(stack && n.name === 'bridge' ? T('The stack\'s own network (default)') : label(n), n.name)));
+  if (!nets.some(isLan)) sel.add(new Option(T('My network: its own address (set up now)…'), NEWLAN));
   if (!nets.some(n => n.name === selected)) sel.add(new Option(selected, selected));
   sel.value = selected;
   $('#lanBtn').hidden = nets.some(isLan);
@@ -1056,7 +1109,7 @@ async function ensureLan() {
 }
 async function setUpLan() {
   const sel = instForm.elements.network;
-  sel.disabled = true; $('#netHint').textContent = 'Setting up your network…';
+  sel.disabled = true; $('#netHint').textContent = T('Setting up your network…');
   try {
     const name = await ensureLan();
     sel.disabled = false; await loadNetworks(name);
@@ -1072,11 +1125,11 @@ function showNet() {
   const stack = !$('#instStack').disabled;
   const n = nets.find(x => x.name === instForm.elements.network.value), fixed = n && n.name !== 'bridge' && n.driver !== 'host';
   $('#ipLabel').hidden = !fixed; instForm.elements.ip.disabled = !fixed;
-  $('#netHint').textContent = !n ? '' : stack ? (isLan(n) ? `The app gets its own address in ${n.subnet} as well, beside the stack's network. Pick a free one outside your router's automatic range, or leave it empty and Docker picks one. Other devices can reach it; the server itself cannot.` : 'Reached through the server\'s address and the ports in the file.')
-    : n.name === 'bridge' ? 'Reached through the server\'s address and the ports above.'
-    : n.driver === 'host' ? 'Uses the server\'s network directly. The ports above are ignored.'
-    : isLan(n) ? `Appears on your network as its own device. Pick a free address in ${n.subnet} outside your router's automatic range, or leave it empty and Docker picks one. The ports above are ignored. Other devices can reach it; the server itself cannot.`
-    : 'A private Docker network. The ports above still apply.';
+  $('#netHint').textContent = !n ? '' : stack ? (isLan(n) ? T('The app gets its own address in {subnet} as well, beside the stack\'s network. Pick a free one outside your router\'s automatic range, or leave it empty and Docker picks one. Other devices can reach it; the server itself cannot.', { subnet: n.subnet }) : T('Reached through the server\'s address and the ports in the file.'))
+    : n.name === 'bridge' ? T('Reached through the server\'s address and the ports above.')
+    : n.driver === 'host' ? T('Uses the server\'s network directly. The ports above are ignored.')
+    : isLan(n) ? T('Appears on your network as its own device. Pick a free address in {subnet} outside your router\'s automatic range, or leave it empty and Docker picks one. The ports above are ignored. Other devices can reach it; the server itself cannot.', { subnet: n.subnet })
+    : T('A private Docker network. The ports above still apply.');
 }
 instForm.elements.network.addEventListener('change', showNet);
 
@@ -1091,11 +1144,11 @@ for (const p of PAIRS) {
   const ta = instForm.elements[p.name], box = document.createElement('div');
   box.className = 'pairs';
   box.innerHTML = '<div class="ptitle"></div><small class="hint"></small><div class="phead" aria-hidden="true"><span></span><span></span><span></span><span></span></div><div class="prows"></div><button type="button" class="btn"></button>';
-  box.querySelector('.ptitle').textContent = p.title; box.querySelector('.hint').textContent = p.help;
+  box.querySelector('.ptitle').textContent = T(p.title); box.querySelector('.hint').textContent = T(p.help);
   const head = box.querySelectorAll('.phead span');
-  head[0].textContent = p.l; head[1].textContent = p.sep === '=' ? '=' : '→'; head[2].textContent = p.r;
+  head[0].textContent = T(p.l); head[1].textContent = p.sep === '=' ? '=' : '→'; head[2].textContent = T(p.r);
   const rows = box.querySelector('.prows'), addBtn = box.querySelector('button');
-  addBtn.textContent = '+ ' + p.add;
+  addBtn.textContent = '+ ' + T(p.add);
   ta.closest('label').replaceWith(box); box.append(ta); ta.hidden = true;
   const sync = () => {
     ta.value = [...rows.children].map(r => {
@@ -1109,7 +1162,7 @@ for (const p of PAIRS) {
     r.innerHTML = `<input spellcheck="false" autocomplete="off"><span aria-hidden="true">${p.sep === '=' ? '=' : '→'}</span><input spellcheck="false" autocomplete="off"><button type="button" class="btn icon" aria-label="Remove">✕</button>`;
     const [x, y] = r.querySelectorAll('input');
     x.value = a; y.value = b; x.placeholder = p.pl; y.placeholder = p.pr;
-    x.setAttribute('aria-label', p.l); y.setAttribute('aria-label', p.r);
+    x.setAttribute('aria-label', T(p.l)); y.setAttribute('aria-label', T(p.r)); translate(r);
     if (p.num) { x.inputMode = 'numeric'; y.inputMode = 'numeric'; }
     r.querySelector('button').onclick = () => { r.remove(); sync(); if (!rows.children.length) add(); };
     rows.append(r);
@@ -1133,12 +1186,12 @@ async function openInstall(s, id = null) {
   editId = id; storeApp = null;
   instForm.reset(); setMode('one');
   instForm.querySelector('.modes').hidden = !!id; $('#tileLabel').hidden = !!id; f.cname.disabled = !!id;
-  $('#instDlgT').textContent = id ? `Settings · ${s.name}` : 'Install container';
-  $('#instGo').textContent = id ? 'Save and restart' : 'Install';
+  $('#instDlgT').textContent = id ? T('Settings · {name}', { name: s.name }) : T('Install container');
+  $('#instGo').textContent = T(id ? 'Save and restart' : 'Install');
   $('#instErr').hidden = true;
   const note = $('#instNote');
   note.hidden = !id;
-  if (id) note.textContent = 'Saving recreates the container with the new settings. Its volumes and folders are kept.' + (s.stack ? ` It belongs to the stack ${s.stack}: installing that stack again resets these changes.` : '');
+  if (id) note.textContent = T('Saving recreates the container with the new settings. Its volumes and folders are kept.') + (s.stack ? ' ' + T('It belongs to the stack {stack}: installing that stack again resets these changes.', { stack: s.stack }) : '');
   if (s) {
     f.image.value = s.image; f.cname.value = s.name; f.restart.value = s.restart;
     f.ports.value = s.ports.join('\n'); f.volumes.value = s.volumes.join('\n'); f.env.value = s.env.join('\n');
@@ -1149,7 +1202,7 @@ async function openInstall(s, id = null) {
   $('#imgHint').hidden = !!id;
   $('#autoLabel').hidden = !id;
   if (id) f.auto.checked = autoNames.includes(s.name);
-  $('#imgHint').textContent = 'Type it and leave the box: Homeport downloads the app and fills in its ports and folders.';
+  $('#imgHint').textContent = T('Type it and leave the box: Homeport downloads the app and fills in its ports and folders.');
   $('#instDlg').showModal();
 }
 
@@ -1180,24 +1233,24 @@ async function loadStore() {
     try { const c = JSON.parse(localStorage.getItem('store')); if (Date.now() - c.t < 864e5) storeApps = c.apps; } catch {}
   }
   if (!storeApps) {
-    msg.textContent = 'Loading the app list…'; msg.hidden = false;
+    msg.textContent = T('Loading the app list…'); msg.hidden = false;
     try {
       const r = await fetch('https://api.github.com/repos/IceWhaleTech/CasaOS-AppStore/contents/Apps');
-      if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+      if (!r.ok) throw new Error(T('GitHub answered {status}', { status: r.status }));
       storeApps = (await r.json()).filter(x => x.type === 'dir').map(x => x.name);
       try { localStorage.setItem('store', JSON.stringify({ t: Date.now(), apps: storeApps })); } catch {}
-    } catch (e) { msg.textContent = `Could not load the app list: ${e.message}. This needs internet access from your browser.`; return; }
+    } catch (e) { msg.textContent = T('Could not load the app list: {error}. This needs internet access from your browser.', { error: e.message }); return; }
   }
   renderStore();
 }
 
 function renderStore() {
   const q = $('#storeQ').value.trim().toLowerCase(), list = storeApps.filter(n => n.toLowerCase().includes(q));
-  $('#storeMsg').hidden = list.length > 0; $('#storeMsg').textContent = 'No app matches.';
+  $('#storeMsg').hidden = list.length > 0; $('#storeMsg').textContent = T('No app matches.');
   $('#storeGrid').replaceChildren(...list.map(name => {
     const b = document.createElement('button');
     b.className = 'tile flat'; b.dataset.app = name; b.style.setProperty('--app', colorFor({ name }));
-    b.innerHTML = '<span class="ico"><img alt="" loading="lazy"></span><span class="meta"><b></b><small>Install</small></span>';
+    b.innerHTML = '<span class="ico"><img alt="" loading="lazy"></span><span class="meta"><b></b><small>' + T('Install') + '</small></span>';
     const img = b.querySelector('img');
     img.onerror = () => { const l = document.createElement('span'); l.className = 'letter'; l.textContent = name[0].toUpperCase(); img.replaceWith(l); };
     img.src = `${STORE}${name}/icon.png`;
@@ -1242,7 +1295,7 @@ const tagObserver = new IntersectionObserver(entries => {
     const name = en.target.dataset.app, small = en.target.querySelector('small');
     if (taglines[name]) { small.textContent = taglines[name]; continue; }
     storeFile(name).then(t => {
-      taglines[name] = storeText(t, 'tagline') || storeText(t, 'description').split('\n')[0] || 'Install';
+      taglines[name] = storeText(t, 'tagline') || storeText(t, 'description').split('\n')[0] || T('Install');
       small.textContent = taglines[name];
       try { localStorage.setItem('taglines', JSON.stringify({ t: Date.now(), v: taglines })); } catch {}
     }).catch(() => {});
@@ -1257,14 +1310,14 @@ $('#storeGrid').addEventListener('click', async e => {
   if (!t) return;
   const name = t.dataset.app;
   let text;
-  try { text = await storeFile(name); } catch (err) { return toast(`Could not load ${name} from the store (${err.message}).`); }
+  try { text = await storeFile(name); } catch (err) { return toast(T('Could not load {name} from the store ({error}).', { name, error: err.message })); }
   const title = storeText(text, 'title') || name;
   storeApp = { name: title, slug: slug(name), text, port: storePick(text, /^  port_map:\s*["']?(\d+)["']?\s*$/m),
     main: storePick(text, /^  main:\s*["']?([\w.-]+)["']?\s*$/m), icon: `${STORE}${name}/icon.png`, tagline: storeText(text, 'tagline') };
   appForm.reset(); $('#appIpLabel').hidden = true; $('#appErr').hidden = true; $('#appStatus').textContent = '';
   $('#appDlgST').textContent = title; $('#appTag').textContent = storeApp.tagline;
   $('#appIco').src = storeApp.icon;
-  $('#appDesc').textContent = storeText(text, 'description') || 'No description in the store for this app.';
+  $('#appDesc').textContent = storeText(text, 'description') || T('No description in the store for this app.');
   const tips = storeText(text, 'before_install');
   $('#appTips').hidden = !tips; $('#appTips').textContent = tips;
   $('#appDlgS').showModal();
@@ -1279,7 +1332,7 @@ $('#appCustom').onclick = async () => {
   setMode('stack');
   instForm.elements.stack.value = a.slug; instForm.elements.compose.value = a.text;
   const note = $('#instNote');
-  note.textContent = `${a.name}${a.tagline ? ': ' + a.tagline : ''}. This file comes from the CasaOS community store and was not checked by Homeport. Store apps keep their data under /DATA on the server.`;
+  note.textContent = `${a.name}${a.tagline ? ': ' + a.tagline : ''}. ` + T('This file comes from the CasaOS community store and was not checked by Homeport. Store apps keep their data under /DATA on the server.');
   note.hidden = false;
 };
 
@@ -1291,17 +1344,17 @@ appForm.addEventListener('submit', async e => {
   try {
     const body = { name: a.slug, compose: a.text, ...(a.main ? { main: a.main } : {}) };
     if (f.own.checked) {
-      status.textContent = 'Setting up your network…';
+      status.textContent = T('Setting up your network…');
       try { body.network = await ensureLan(); }
-      catch (x) { if (x.message === 'Cancelled') throw x; throw new Error('Homeport could not read your network\'s settings. Use Customize… and choose the network there.'); }
+      catch (x) { if (x.message === 'Cancelled') throw x; throw new Error(T('Homeport could not read your network\'s settings. Use Customize… and choose the network there.')); }
       if (f.ip.value.trim()) body.ip = f.ip.value.trim();
     }
-    const r = await withProgress(dockerApi('POST', 'api/stacks', body), status, `Downloading and starting ${a.name}. This can take a few minutes; you can leave this open.`);
+    const r = await withProgress(dockerApi('POST', 'api/stacks', body), status, T('Downloading and starting {name}. This can take a few minutes; you can leave this open.', { name: a.name }));
     const port = a.port && ((r.moved || {})[a.port] || a.port);
     const url = r.ip ? `http://${r.ip}${r.port ? ':' + r.port : ''}` : port ? `http://${location.hostname}:${port}` : '';
     if (url) { cfg.apps.push({ name: a.name, url, icon: a.icon, ...(a.tagline ? { description: a.tagline.slice(0, 200) } : {}) }); await save(); }
     $('#appDlgS').close();
-    toast(`${a.name} is installed.` + (url ? ` Its tile is on the Apps page; it opens at ${url}` : '') + (Object.keys(r.moved || {}).length ? ' (a port it wanted was busy, so it got a free one).' : ''), true);
+    toast(T('{name} is installed.', { name: a.name }) + (url ? ' ' + T('Its tile is on the Apps page; it opens at {url}', { url }) : '') + (Object.keys(r.moved || {}).length ? ' ' + T('(a port it wanted was busy, so it got a free one).') : ''), true);
     pollContainers();
   } catch (x) {
     if (x.message !== 'Cancelled') { err.textContent = x.message; err.hidden = false; }
@@ -1311,14 +1364,14 @@ appForm.addEventListener('submit', async e => {
 // Shows the download of whatever is being pulled while `work` runs: "Downloading 45% (120 MB of 260 MB)".
 async function withProgress(work, el, label) {
   el.textContent = label;
-  const t = setInterval(async () => {
+  const timer = setInterval(async () => {
     try {
       const all = Object.values(await (await fetch('api/pulls')).json());
       const done = all.reduce((a, p) => a + p.done, 0), total = all.reduce((a, p) => a + p.total, 0);
-      el.textContent = total ? `Downloading ${Math.floor(done / total * 100)}% (${size(done)} of ${size(total)})` : label;
+      el.textContent = total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(done / total * 100), done: size(done), total: size(total) }) : label;
     } catch {}
   }, 1000);
-  try { return await work; } finally { clearInterval(t); el.textContent = ''; }
+  try { return await work; } finally { clearInterval(timer); el.textContent = ''; }
 }
 
 // Leaving the image box fills the empty ports and folders from what the image declares.
@@ -1326,15 +1379,15 @@ instForm.elements.image.addEventListener('change', async () => {
   const f = instForm.elements, image = f.image.value.trim(), hint = $('#imgHint');
   if (editId || !image || f.ports.value || f.volumes.value) return;
   try {
-    const info = await withProgress(dockerApi('POST', 'api/image-info', { image }), hint, 'Reading what the app needs…');
+    const info = await withProgress(dockerApi('POST', 'api/image-info', { image }), hint, T('Reading what the app needs…'));
     if (f.image.value.trim() !== image || f.ports.value || f.volumes.value) return;
     const name = f.cname.value.trim() || slug(image.split('/').pop().split(/[:@]/)[0]);
     f.ports.value = info.ports.join('\n');
     f.volumes.value = info.volumes.map(v => `/DATA/AppData/${name}${v.startsWith('/') ? v : '/' + v}:${v}`).join('\n');
     for (const p of PAIRS) p.load();
     hint.textContent = info.ports.length || info.volumes.length
-      ? `Filled in from the app: ${info.ports.length} port${info.ports.length === 1 ? '' : 's'} and ${info.volumes.length} folder${info.volumes.length === 1 ? '' : 's'}. Change them if you like.`
-      : 'The app declares no ports or folders: see its page for what it needs.';
+      ? T('Filled in from the app: {ports} and {folders}. Change them if you like.', { ports: TN(info.ports.length, '{n} port', '{n} ports'), folders: TN(info.volumes.length, '{n} folder', '{n} folders') })
+      : T('The app declares no ports or folders: see its page for what it needs.');
   } catch (err) { hint.textContent = err.message === 'Cancelled' ? '' : err.message.split('\n')[0]; }
 });
 
@@ -1347,14 +1400,14 @@ instForm.addEventListener('submit', async e => {
   if (!f.ip.disabled && f.ip.value.trim()) body.ip = f.ip.value.trim();
   if (!stack && !editId && f.cname.value.trim()) body.name = f.cname.value.trim();
   const go = $('#instGo'), err = $('#instErr'), label = go.textContent;
-  go.disabled = true; go.textContent = editId ? 'Saving…' : 'Installing…'; err.hidden = true;
+  go.disabled = true; go.textContent = T(editId ? 'Saving…' : 'Installing…'); err.hidden = true;
   try {
     if (editId) {
       const before = autoNames.includes(f.cname.value);
       if (f.auto.checked !== before) { autoNames = (await dockerApi('PUT', `api/containers/${editId}/auto`, { on: f.auto.checked })).names; }
       await dockerApi('PUT', `api/containers/${editId}/settings`, body);
     }
-    const r = editId ? null : await withProgress(dockerApi('POST', stack ? 'api/stacks' : 'api/containers', body), $('#instProgress'), 'Downloading and starting. This can take a few minutes.');
+    const r = editId ? null : await withProgress(dockerApi('POST', stack ? 'api/stacks' : 'api/containers', body), $('#instProgress'), T('Downloading and starting. This can take a few minutes.'));
     if (stack && storeApp && (storeApp.port || (r && r.ip))) {
       // with an address of its own, the app answers there on its own (container-side) port
       const url = r && r.ip ? `http://${r.ip}${r.port ? ':' + r.port : ''}` : `http://${location.hostname}:${storeApp.port}`;
