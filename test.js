@@ -1,0 +1,66 @@
+const assert = require('node:assert');
+const { valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+
+const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
+assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
+assert(valid({ title: 'x', wallpaper: 'https://example.com/a.jpg', apps: [{ ...app, color: '#aabbcc', group: 'Media' }] }));
+assert(!valid({ title: 'x', wallpaper: '', apps: [{ ...app, url: 'javascript:alert(1)' }] }));
+assert(!valid({ title: 'x', wallpaper: 'javascript:x', apps: [] }));
+assert(!valid({ title: 'x', wallpaper: '', apps: [{ ...app, color: 'red;}' }] }));
+assert(!valid({ title: 'x', wallpaper: '', apps: [{ ...app, name: '  ' }] }));
+assert(!valid(null));
+
+const spec = installSpec({ image: 'lscr.io/linuxserver/sonarr', name: 'sonarr', ports: ['8989:8989', '53:53/udp'], volumes: ['/srv/sonarr:/config'], env: ['TZ=Europe/Bucharest'] });
+assert.equal(spec.ref, 'lscr.io/linuxserver/sonarr:latest');
+assert.deepEqual(spec.body.HostConfig.PortBindings, { '8989/tcp': [{ HostPort: '8989' }], '53/udp': [{ HostPort: '53' }] });
+assert.equal(installSpec({ image: 'localhost:5000/app', ports: [], volumes: [], env: [] }).ref, 'localhost:5000/app:latest');
+assert.equal(installSpec({ image: 'nginx:1.27', ports: [], volumes: [], env: [] }).ref, 'nginx:1.27');
+const bad = b => assert.throws(() => installSpec({ image: 'nginx', ports: [], volumes: [], env: [], ...b }));
+bad({ image: 'nginx; rm -rf /' });
+bad({ name: 'a b' });
+bad({ name: 'x?force=1' });
+bad({ ports: ['80'] });
+bad({ env: ['NOEQUALS'] });
+bad({ volumes: ['nocolon'] });
+
+const lanSpec = installSpec({ image: 'nginx', ports: [], volumes: [], env: [], network: 'lan', ip: '192.168.1.50', restart: 'always' });
+assert.deepEqual(lanSpec.body.NetworkingConfig.EndpointsConfig, { lan: { IPAMConfig: { IPv4Address: '192.168.1.50' } } });
+assert.equal(lanSpec.body.HostConfig.NetworkMode, 'lan');
+assert.equal(installSpec({ image: 'nginx', ports: [], volumes: [], env: [] }).body.HostConfig.NetworkMode, 'bridge');
+bad({ network: 'bridge', ip: '192.168.1.50' });
+bad({ network: 'lan', ip: '192.168.1.999' });
+bad({ network: 'a b' });
+bad({ restart: 'sometimes' });
+
+const routes = 'Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n'
+  + 'eth0\t00000000\t01000A0A\t0003\t0\t0\t100\t00000000\t0\t0\t0\n'
+  + 'docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n'
+  + 'eth0\t00000A0A\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n';
+assert.deepEqual(lanFromRoutes(routes), { parent: 'eth0', gateway: '10.10.0.1', subnet: '10.10.0.0/24' });
+assert.deepEqual(lanFromRoutes('Iface\tDestination\n'), {});
+
+const frame =(stream, text) => { const h = Buffer.alloc(8); h[0] = stream; h.writeUInt32BE(Buffer.byteLength(text), 4); return Buffer.concat([h, Buffer.from(text)]); };
+assert.equal(demux(Buffer.concat([frame(1, 'out line\n'), frame(2, 'err line\n')])), 'out line\nerr line\n');
+assert.equal(demux(Buffer.from('plain tty output, no frames\n')), 'plain tty output, no frames\n');
+assert.equal(demux(Buffer.alloc(0)), '');
+const lan = new Set(['lan']);
+assert.deepEqual(webOf({ Ports: [{ PrivatePort: 53, PublicPort: 53, Type: 'udp' }, { PrivatePort: 9000, PublicPort: 9443, Type: 'tcp' }, { PrivatePort: 8000, PublicPort: 8000, Type: 'tcp' }] }, lan), { port: 8000, https: false });
+assert.deepEqual(webOf({ Ports: [{ PrivatePort: 9443, PublicPort: 9443, Type: 'tcp' }] }, lan), { port: 9443, https: true });
+assert.deepEqual(webOf({ Ports: [{ PrivatePort: 80, Type: 'tcp' }], NetworkSettings: { Networks: { lan: { IPAddress: '10.10.0.3' } } } }, lan), { ip: '10.10.0.3', port: 80, https: false });
+assert.equal(webOf({ Ports: [], NetworkSettings: { Networks: { bridge: { IPAddress: '172.17.0.2' } } } }, lan), undefined);
+const cf = 'services:\n  a:\n    devices:\n      - /dev/dri:/dev/dri\n      - /dev/vcsm:/dev/vcsm\n    ports:\n      - target: 80\n        published: "8097"\n      - "9000:9000"\n';
+const noDev = fixCompose(cf, 'Error response from daemon: error gathering device information while adding custom device "/dev/vcsm": no such file or directory', new Set());
+assert(!noDev.text.includes('vcsm') && noDev.text.includes('/dev/dri'));
+const mv = fixCompose(cf, 'Error response from daemon: failed to set up container networking: Bind for 0.0.0.0:8097 failed: port is already allocated', new Set([8098]));
+assert.deepEqual(mv.moved, { 8097: 8099 }); assert(mv.text.includes('published: "8099"'));
+const mv2 = fixCompose(cf, 'listen tcp4 0.0.0.0:9000: bind: address already in use', new Set());
+assert(mv2.text.includes('- "9001:9000"'));
+assert.equal(fixCompose(cf, 'something else', new Set()), null);
+const lone = fixCompose('services:\n  a:\n    devices:\n      - /dev/vcsm:/dev/vcsm\n    image: x\n', 'custom device "/dev/vcsm": no such file', new Set());
+assert.equal(lone.text, 'services:\n  a:\n    image: x\n');
+assert.match(plain(new Error('pull access denied for x, repository does not exist')).message, /^The app could not be downloaded/);
+const tarred = Buffer.concat([...tarEntry('homeport-backup.json', Buffer.from('{"a":1}')), ...tarEntry('data/0.tar', Buffer.alloc(700, 7)), Buffer.alloc(1024)]);
+const back = untar(tarred);
+assert.equal(back['homeport-backup.json'].toString(), '{"a":1}');
+assert.equal(back['data/0.tar'].length, 700);
+console.log('ok');

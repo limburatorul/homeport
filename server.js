@@ -1,0 +1,839 @@
+// Homeport: zero dependencies, Node 18.15+.
+const http = require('node:http');
+const https = require('node:https');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
+
+const PORT = 3000;
+// Managing containers is root on the host, so it stays off until a password is set.
+const PASSWORD = process.env.ADMIN_PASSWORD || '';
+const SOCK = process.env.DOCKER_SOCK || (process.platform === 'win32' ? '//./pipe/docker_engine' : '/var/run/docker.sock');
+const DATA = path.join(__dirname, 'data');
+const CONFIG = path.join(DATA, 'config.json');
+const INDEX = path.join(__dirname, 'public', 'index.html');
+
+const DEFAULT = {
+  title: 'Homeport',
+  wallpaper: '',
+  apps: [
+    { name: 'Jellyfin', url: 'http://192.168.1.10:8096', group: 'Media', color: '#7c3aed', description: 'Movies & shows' },
+    { name: 'qBittorrent', url: 'http://192.168.1.10:8080', group: 'Media', color: '#2563eb' },
+    { name: 'Home Assistant', url: 'http://192.168.1.11:8123', group: 'Home', color: '#0ea5e9', icon: 'home-assistant-alt' },
+    { name: 'Pi-hole', url: 'http://192.168.1.2/admin', group: 'Network', color: '#dc2626', description: 'DNS & ad blocking' },
+    { name: 'Uptime Kuma', url: 'http://192.168.1.10:3001', group: 'Network', color: '#16a34a' },
+    { name: 'Proxmox', url: 'https://192.168.1.5:8006', group: 'System', color: '#ea580c' },
+    { name: 'Portainer', url: 'http://192.168.1.10:9000', group: 'System', color: '#0891b2' },
+    { name: 'Nextcloud', url: 'http://192.168.1.10:8081', group: 'Files', color: '#0284c7' },
+  ],
+};
+
+const isUrl = s => typeof s === 'string' && /^https?:\/\/\S+$/i.test(s);
+const optStr = v => v === undefined || (typeof v === 'string' && v.length <= 500);
+
+// Config comes from the browser: only accept the shape the UI renders.
+function valid(c) {
+  return !!c && typeof c.title === 'string' && c.title.length <= 100
+    && (c.wallpaper === '' || isUrl(c.wallpaper))
+    && Array.isArray(c.apps) && c.apps.length <= 500
+    && c.apps.every(a => !!a && typeof a.name === 'string' && a.name.trim() !== '' && a.name.length <= 100
+      && isUrl(a.url) && optStr(a.icon) && optStr(a.group) && optStr(a.description)
+      && (a.color === undefined || /^#[0-9a-f]{6}$/i.test(a.color)));
+}
+
+function writeConfig(c) {
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(CONFIG + '.tmp', JSON.stringify(c, null, 2));
+  fs.renameSync(CONFIG + '.tmp', CONFIG); // atomic: a crash mid-write never leaves half a config
+}
+
+// Apps that update themselves: container names, kept apart from the page's config. Checked once a night.
+const AUTO = path.join(DATA, 'auto-update.json');
+const readAuto = () => { try { const a = JSON.parse(fs.readFileSync(AUTO, 'utf8')); return Array.isArray(a) ? a.filter(n => typeof n === 'string') : []; } catch { return []; } };
+function writeAuto(names) {
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(AUTO + '.tmp', JSON.stringify(names));
+  fs.renameSync(AUTO + '.tmp', AUTO);
+}
+// The last night's results, for the page: [{ name, ok, message, t }].
+let autoLast = [];
+let autoDay = '';
+async function autoUpdate() {
+  const names = readAuto();
+  if (!names.length) return;
+  const up = await updates(), out = [];
+  for (const c of await containers()) {
+    if (!names.includes(c.name) || up[c.image] !== true) continue;
+    try { await recreate(c.id); out.push({ name: c.name, ok: true, t: Date.now() }); }
+    catch (e) { out.push({ name: c.name, ok: false, message: e.message, t: Date.now() }); }
+  }
+  autoLast = out;
+  if (out.length) await resample();
+}
+// ponytail: the server's clock (UTC in the container unless TZ is set); 4 o'clock either way is night-ish in Europe.
+function autoTick() {
+  const now = new Date(), day = now.toISOString().slice(0, 10);
+  if (now.getHours() !== 4 || autoDay === day) return;
+  autoDay = day;
+  autoUpdate().catch(e => console.error('auto-update failed:', e.message));
+}
+
+function readConfig() {
+  if (!fs.existsSync(CONFIG)) writeConfig(DEFAULT);
+  return JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+}
+
+// Any HTTP answer below 500 counts as up (401/403 from a login page is fine; 502 from a proxy is not).
+function ping(url) {
+  return new Promise(resolve => {
+    const start = Date.now();
+    let req;
+    try {
+      req = (url.startsWith('https') ? https : http).request(url, { method: 'HEAD', timeout: 4000, rejectUnauthorized: false }, res => {
+        res.resume();
+        resolve(res.statusCode < 500 ? Date.now() - start : null);
+      });
+    } catch { return resolve(null); }
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(null));
+    req.end();
+  });
+}
+
+let prevCpu = os.cpus(), cpuLoad = 0;
+setInterval(() => {
+  const now = os.cpus();
+  let idle = 0, total = 0;
+  now.forEach((c, i) => {
+    for (const k in c.times) total += c.times[k] - prevCpu[i].times[k];
+    idle += c.times.idle - prevCpu[i].times.idle;
+  });
+  cpuLoad = total ? 1 - idle / total : 0;
+  prevCpu = now;
+}, 2000).unref();
+
+function stats() {
+  const d = fs.statfsSync('/');
+  return {
+    cpu: cpuLoad,
+    cores: prevCpu.length,
+    memUsed: os.totalmem() - os.freemem(),
+    memTotal: os.totalmem(),
+    diskUsed: (d.blocks - d.bfree) * d.bsize,
+    diskTotal: d.blocks * d.bsize,
+    uptime: os.uptime(),
+  };
+}
+
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+async function readJson(req) {
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 1e6) throw httpError(413, 'Request too large');
+  }
+  try { return JSON.parse(body); } catch { throw httpError(400, 'Invalid JSON'); }
+}
+
+// Wrong passwords per address: after 10 within 15 minutes, that address waits 15 minutes. An empty one (the page
+// asking before it has a password) doesn't count. ponytail: in memory, so a restart forgets; fine for a home network.
+const GUESSES = 10, WINDOW = 15 * 60e3, guesses = new Map();
+function requireAdmin(req) {
+  if (!PASSWORD) throw httpError(403, 'Set ADMIN_PASSWORD on the server to manage containers');
+  const who = req.socket.remoteAddress, now = Date.now();
+  const g = (guesses.get(who) || []).filter(t => now - t < WINDOW);
+  if (g.length >= GUESSES) throw httpError(429, `Too many wrong passwords. Try again in ${Math.ceil((g[0] + WINDOW - now) / 60e3)} minutes.`);
+  let got = '';
+  try { got = decodeURIComponent((req.headers.authorization || '').replace(/^Bearer /, '')); } catch {}
+  const a = Buffer.from(got), b = Buffer.from(PASSWORD);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    if (got) { g.push(now); guesses.set(who, g); }
+    throw httpError(401, 'Wrong password');
+  }
+  guesses.delete(who);
+}
+
+// Docker Engine API over the local socket.
+function docker(method, path, body, raw) {
+  return new Promise((resolve, reject) => {
+    const data = body && JSON.stringify(body);
+    const req = http.request({ socketPath: SOCK, method, path, headers: data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {} }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const buf = Buffer.concat(chunks), out = raw ? '' : buf.toString('utf8');
+        if (res.statusCode < 400) return resolve(raw ? buf : out);
+        let msg = buf.toString('utf8');
+        try { msg = JSON.parse(msg).message; } catch {}
+        reject(httpError(res.statusCode === 404 ? 404 : 502, msg || `Docker error ${res.statusCode}`));
+      });
+    });
+    req.on('error', () => reject(httpError(503, 'Docker is not reachable. Is it running, and is the Docker socket mounted?')));
+    req.end(data);
+  });
+}
+
+// Background sampling: one reading every 10 s, kept for an hour in memory (lost on restart).
+const EVERY = 10000, KEEP = 360;
+const hist = { host: [], total: [], ct: new Map() };
+let latest = null, latestErr = null, sampling = null, prevRaw = new Map();
+// A clock set back (a VM that boots with a wrong time, then syncs) would leave samples dated in the future: start over.
+const push = (arr, row) => { if (arr.length && row[0] < arr.at(-1)[0]) arr.length = 0; arr.push(row); if (arr.length > KEEP) arr.shift(); };
+
+function temperature() {
+  try { return +fs.readFileSync('/sys/class/thermal/thermal_zone0/temp', 'utf8') / 1000; } catch { return null; }
+}
+
+const sample = () => sampling ||= takeSample().finally(() => { sampling = null; });
+// After a change, wait out any reading that started before it, then take a fresh one.
+const resample = async () => { await sampling; return sample(); };
+
+async function takeSample() {
+  const t = Date.now();
+  push(hist.host, [t, cpuLoad * 100, os.totalmem() - os.freemem(), temperature()]);
+  let list;
+  try { list = JSON.parse(await docker('GET', '/containers/json?all=1')); latestErr = null; }
+  catch (e) { latest = null; latestErr = e; return; }
+  const lanNets = new Set(await docker('GET', '/networks').then(JSON.parse).then(ns => ns.filter(n => n.Driver === 'macvlan' || n.Driver === 'ipvlan').map(n => n.Name)).catch(() => []));
+  const raw = new Map();
+  let cpu = 0, mem = 0;
+  latest = await Promise.all(list.map(async c => {
+    const o = { id: c.Id, name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: (c.Labels || {})['com.docker.compose.project'], web: webOf(c, lanNets) };
+    if (c.State !== 'running') return o;
+    // A container that stops meanwhile just has no numbers.
+    const s = await docker('GET', `/containers/${c.Id}/stats?stream=false&one-shot=true`).then(JSON.parse).catch(() => null);
+    if (!s || !s.cpu_stats || !s.memory_stats) return o;
+    const r = { t, cpu: s.cpu_stats.cpu_usage.total_usage, sys: s.cpu_stats.system_cpu_usage, rx: 0, tx: 0 };
+    for (const n of Object.values(s.networks || {})) { r.rx += n.rx_bytes; r.tx += n.tx_bytes; }
+    raw.set(c.Id, r);
+    const p = prevRaw.get(c.Id), secs = p ? (t - p.t) / 1000 : 0;
+    o.cpu = p && r.sys > p.sys ? Math.max(0, (r.cpu - p.cpu) / (r.sys - p.sys) * 100) : 0; // share of the whole machine
+    o.mem = (s.memory_stats.usage || 0) - ((s.memory_stats.stats || {}).inactive_file || 0);
+    o.memLimit = s.memory_stats.limit || 0;
+    o.rx = r.rx; o.tx = r.tx;
+    const rxRate = secs ? Math.max(0, (r.rx - p.rx) / secs) : 0, txRate = secs ? Math.max(0, (r.tx - p.tx) / secs) : 0;
+    cpu += o.cpu; mem += o.mem;
+    if (!hist.ct.has(c.Id)) hist.ct.set(c.Id, []);
+    push(hist.ct.get(c.Id), [t, o.cpu, o.mem, rxRate, txRate]);
+    return o;
+  }));
+  prevRaw = raw;
+  push(hist.total, [t, cpu, mem]);
+  for (const id of hist.ct.keys()) if (!list.some(c => c.Id === id)) hist.ct.delete(id);
+}
+
+// Where a container's web page probably is: its first published TCP port on the server (ip left out: the browser uses
+// the address it reached Homeport at), or its own address on a macvlan/ipvlan network with its first exposed port.
+// ponytail: "first port" and "ends in 443 = https" are guesses; a per-container override if they're often wrong.
+function webOf(c, lanNets) {
+  const tcp = (c.Ports || []).filter(p => p.Type === 'tcp').sort((a, b) => a.PrivatePort - b.PrivatePort);
+  const pub = tcp.find(p => p.PublicPort);
+  const https = port => /443$/.test(String(port));
+  if (pub) return { port: pub.PublicPort, https: https(pub.PublicPort) };
+  const net = Object.entries((c.NetworkSettings || {}).Networks || {}).find(([n, v]) => lanNets.has(n) && v.IPAddress);
+  if (!net) return undefined;
+  const port = tcp[0] && tcp[0].PrivatePort;
+  return { ip: net[1].IPAddress, port, https: https(port) };
+}
+
+async function containers() {
+  if (!latest && !latestErr) await sample();
+  if (latestErr) throw latestErr;
+  return latest;
+}
+
+// Docker frames stdout/stderr in 8-byte headers unless the container has a TTY.
+function demux(buf) {
+  let out = '', i = 0;
+  while (i + 8 <= buf.length) {
+    if (buf[i] > 2 || buf[i + 1] || buf[i + 2] || buf[i + 3]) return buf.toString('utf8');
+    const n = buf.readUInt32BE(i + 4);
+    out += buf.toString('utf8', i + 8, i + 8 + n);
+    i += 8 + n;
+  }
+  return i ? out : buf.toString('utf8');
+}
+
+const IMAGE = /^[a-z0-9][a-z0-9._/:@-]{0,254}$/i;
+const withTag = image => /[:@][^/]*$/.test(image) ? image : image + ':latest'; // without a tag Docker would pull every tag
+
+// Pulls in progress, image -> { done, total } bytes over the layers seen so far; the page polls it to show a percentage.
+const pulls = new Map();
+
+// Docker streams one JSON line per layer event; this reads them as they come so the progress is live.
+function pull(ref) {
+  return new Promise((resolve, reject) => {
+    const layers = new Map(), p = { done: 0, total: 0 };
+    pulls.set(ref, p);
+    const finish = err => { pulls.delete(ref); err ? reject(err) : resolve(); };
+    const req = http.request({ socketPath: SOCK, method: 'POST', path: `/images/create?fromImage=${encodeURIComponent(ref)}` }, res => {
+      let buf = '', failed = null;
+      res.setEncoding('utf8');
+      res.on('data', chunk => {
+        buf += chunk;
+        const lines = buf.split('\n');
+        buf = lines.pop();
+        for (const l of lines) {
+          if (!l.trim()) continue;
+          let e;
+          try { e = JSON.parse(l); } catch { continue; }
+          if (e.error) failed = e.error;
+          const d = e.progressDetail || {};
+          if (e.id && e.status === 'Downloading' && d.total) layers.set(e.id, [d.current || 0, d.total]);
+          if (e.id && /Download complete|Pull complete|Already exists/.test(e.status || '') && layers.has(e.id)) layers.set(e.id, [layers.get(e.id)[1], layers.get(e.id)[1]]);
+          p.done = 0; p.total = 0;
+          for (const [c, t] of layers.values()) { p.done += c; p.total += t; }
+        }
+      });
+      res.on('end', () => {
+        if (res.statusCode >= 400) {
+          let msg = buf;
+          try { msg = JSON.parse(buf).message; } catch {}
+          return finish(httpError(res.statusCode === 404 ? 404 : 502, msg || `Docker error ${res.statusCode}`));
+        }
+        finish(failed ? httpError(502, failed) : null);
+      });
+    });
+    req.on('error', () => finish(httpError(503, 'Docker is not reachable. Is it running, and is the Docker socket mounted?')));
+    req.end();
+  });
+}
+
+// Host ports other containers publish.
+async function takenPorts() {
+  const taken = new Set();
+  for (const c of JSON.parse(await docker('GET', '/containers/json?all=1'))) for (const p of c.Ports || []) if (p.PublicPort) taken.add(p.PublicPort);
+  return taken;
+}
+
+// What an image needs, to fill the install form: its ports (with a free one on the server for each) and its folders.
+// ponytail: a port held by a program outside Docker isn't seen here; the install then fails and says which port.
+async function imageInfo(image) {
+  if (typeof image !== 'string' || !IMAGE.test(image)) throw httpError(400, 'Invalid image name');
+  const ref = withTag(image);
+  try { await pull(ref); } catch (e) { throw plain(e); }
+  const cfg = JSON.parse(await docker('GET', `/images/${encodeURIComponent(ref)}/json`)).Config || {};
+  const taken = await takenPorts();
+  const ports = Object.keys(cfg.ExposedPorts || {}).map(k => {
+    const [num, proto] = k.split('/');
+    let host = +num;
+    while (taken.has(host) || host < 1024) host = host < 1024 ? 8000 + host : host + 1;
+    taken.add(host);
+    return `${host}:${num}${proto === 'udp' ? '/udp' : ''}`;
+  });
+  return { ports, volumes: Object.keys(cfg.Volumes || {}) };
+}
+
+// true = the registry has a newer image, false = up to date, null = cannot tell (local image, registry unreachable).
+async function updates() {
+  const images = [...new Set((await containers()).map(c => c.image).filter(i => !/^sha256:|^[a-f0-9]{12,64}$/.test(i)))];
+  const res = await Promise.all(images.map(async image => {
+    try {
+      const [remote, local] = await Promise.all([
+        docker('GET', `/distribution/${withTag(image)}/json`).then(JSON.parse),
+        docker('GET', `/images/${withTag(image)}/json`).then(JSON.parse),
+      ]);
+      return !(local.RepoDigests || []).some(d => d.endsWith('@' + remote.Descriptor.digest));
+    } catch { return null; }
+  }));
+  return Object.fromEntries(images.map((im, i) => [im, res[i]]));
+}
+
+// Recreate a container: with no `edit` it only moves to the newer image, with `edit` (install-form shape) it also takes
+// the new settings. The old container is kept until the new one starts.
+async function recreate(id, edit) {
+  const c = JSON.parse(await docker('GET', `/containers/${id}/json`));
+  if (os.hostname().length >= 12 && c.Id.startsWith(os.hostname())) throw httpError(400, 'Homeport cannot change itself. Do it from the command line.');
+  const old = JSON.parse(await docker('GET', `/images/${c.Image}/json`)).Config || {};
+  const spec = edit && installSpec(edit);
+  if (!spec || spec.ref !== withTag(c.Config.Image)) await pull(spec ? spec.ref : withTag(c.Config.Image));
+
+  // Drop what the container only inherited from the old image, so the new image's defaults apply.
+  const cfg = { ...c.Config }, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const k of ['Cmd', 'Entrypoint', 'WorkingDir', 'User', 'Healthcheck', 'StopSignal']) if (same(cfg[k], old[k])) delete cfg[k];
+  cfg.Env = (cfg.Env || []).filter(e => !(old.Env || []).includes(e));
+  cfg.Labels = Object.fromEntries(Object.entries(cfg.Labels || {}).filter(([k, v]) => (old.Labels || {})[k] !== v));
+  if (c.Id.startsWith(cfg.Hostname)) delete cfg.Hostname;
+  let nets = {};
+  if (!/^(host|none|container:)/.test(c.HostConfig.NetworkMode)) {
+    for (const [n, e] of Object.entries(c.NetworkSettings.Networks || {})) {
+      const aliases = (e.Aliases || []).filter(a => !c.Id.startsWith(a));
+      nets[n] = { IPAMConfig: e.IPAMConfig, Links: e.Links, DriverOpts: e.DriverOpts, ...(aliases.length ? { Aliases: aliases } : {}) };
+    }
+  }
+  const host = { ...c.HostConfig };
+  if (spec) {
+    cfg.Image = spec.ref; cfg.Env = spec.body.Env;
+    cfg.ExposedPorts = { ...cfg.ExposedPorts, ...spec.body.ExposedPorts };
+    const h = spec.body.HostConfig;
+    Object.assign(host, { PortBindings: h.PortBindings, Binds: h.Binds, RestartPolicy: h.RestartPolicy });
+    // Networks are only replaced when the choice changed, so untouched containers keep extra networks and aliases.
+    if (spec.network !== netOf(c) || spec.ip !== ipOf(c)) { host.NetworkMode = spec.network; nets = spec.body.NetworkingConfig.EndpointsConfig; }
+  }
+
+  const name = c.Name.replace(/^\//, ''), q = encodeURIComponent(name), parked = `${name}-old-${Date.now().toString(36)}`;
+  if (c.State.Running) await docker('POST', `/containers/${id}/stop`);
+  await docker('POST', `/containers/${id}/rename?name=${parked}`);
+  try {
+    const created = JSON.parse(await docker('POST', `/containers/create?name=${q}`, { ...cfg, HostConfig: host, NetworkingConfig: { EndpointsConfig: nets } }));
+    if (c.State.Running) await docker('POST', `/containers/${created.Id}/start`);
+  } catch (e) {
+    // Put the old container back exactly as it was.
+    await docker('DELETE', `/containers/${q}?force=1`).catch(() => {});
+    await docker('POST', `/containers/${id}/rename?name=${q}`);
+    if (c.State.Running) await docker('POST', `/containers/${id}/start`);
+    throw httpError(502, `It failed and the old container was restored: ${e.message}`);
+  }
+  await docker('DELETE', `/containers/${id}?force=1`);
+}
+
+const PORT_MAP = /^(\d{1,5}):(\d{1,5})(?:\/(tcp|udp))?$/;
+const NET = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
+const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const lines = v => Array.isArray(v) && v.length <= 50 && v.every(s => typeof s === 'string' && s.length <= 500);
+
+// Request comes from the browser: check everything before it reaches Docker.
+function installSpec(b) {
+  if (!b || typeof b.image !== 'string' || !/^[a-z0-9][a-z0-9._\/:@-]{0,254}$/i.test(b.image)) throw httpError(400, 'Invalid image name');
+  if (b.name !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(b.name)) throw httpError(400, 'Invalid container name');
+  if (!lines(b.ports) || !lines(b.volumes) || !lines(b.env)) throw httpError(400, 'Invalid request');
+  const exposed = {}, bindings = {};
+  for (const p of b.ports) {
+    const m = p.match(PORT_MAP);
+    if (!m) throw httpError(400, `Invalid port "${p}". Use host:container, e.g. 8080:80`);
+    const key = `${m[2]}/${m[3] || 'tcp'}`;
+    exposed[key] = {};
+    (bindings[key] ||= []).push({ HostPort: m[1] });
+  }
+  for (const v of b.volumes) if (!/^[^:]+:.+/.test(v)) throw httpError(400, `Invalid volume "${v}". Use /host/path:/container/path`);
+  for (const e of b.env) if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(e)) throw httpError(400, `Invalid variable "${e}". Use NAME=value`);
+  const network = b.network ?? 'bridge', restart = b.restart ?? 'unless-stopped';
+  if (typeof network !== 'string' || !NET.test(network)) throw httpError(400, 'Invalid network');
+  if (b.ip !== undefined && (typeof b.ip !== 'string' || !IPV4.test(b.ip))) throw httpError(400, 'Invalid IP address');
+  if (b.ip && ['bridge', 'host'].includes(network)) throw httpError(400, 'A fixed IP address needs the LAN network or a custom network');
+  if (!['no', 'always', 'unless-stopped', 'on-failure'].includes(restart)) throw httpError(400, 'Invalid restart policy');
+  return {
+    ref: withTag(b.image),
+    name: b.name, network, ip: b.ip,
+    body: {
+      Env: b.env, ExposedPorts: exposed,
+      HostConfig: { PortBindings: bindings, Binds: b.volumes, RestartPolicy: { Name: restart }, NetworkMode: network },
+      NetworkingConfig: { EndpointsConfig: { [network]: b.ip ? { IPAMConfig: { IPv4Address: b.ip } } : {} } },
+    },
+  };
+}
+
+/* networks */
+const hexIp = h => [3, 2, 1, 0].map(i => parseInt(h.substr(i * 2, 2), 16)).join('.'); // /proc/net/route stores addresses byte-reversed
+
+// From the server's routing table: the interface, gateway and subnet of its default route.
+function lanFromRoutes(text) {
+  const rows = text.trim().split('\n').slice(1).map(l => l.trim().split(/\s+/));
+  const def = rows.find(r => r[1] === '00000000' && r[7] === '00000000');
+  if (!def) return {};
+  const net = rows.find(r => r[0] === def[0] && r[2] === '00000000' && r[1] !== '00000000');
+  const bits = net ? hexIp(net[7]).split('.').reduce((n, o) => n + (+o).toString(2).replace(/0/g, '').length, 0) : 0;
+  return { parent: def[0], gateway: hexIp(def[2]), subnet: net ? `${hexIp(net[1])}/${bits}` : '' };
+}
+
+// The dashboard's own container only sees Docker's network, so the table is read by a short-lived helper on the host network.
+async function hostRoutes() {
+  const self = await docker('GET', `/containers/${os.hostname()}/json`).then(JSON.parse).catch(() => null);
+  if (!self) return fs.readFileSync('/proc/net/route', 'utf8'); // not in a container: this is the host
+  const made = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: ['cat', '/proc/net/route'], Cmd: [], HostConfig: { NetworkMode: 'host' } }));
+  try {
+    await docker('POST', `/containers/${made.Id}/start`);
+    await docker('POST', `/containers/${made.Id}/wait`);
+    return demux(await docker('GET', `/containers/${made.Id}/logs?stdout=1`, null, true));
+  } finally { await docker('DELETE', `/containers/${made.Id}?force=1&v=1`).catch(() => {}); } // v=1: the image declares a data volume
+}
+
+async function networks() {
+  const list = JSON.parse(await docker('GET', '/networks'));
+  return list.filter(n => ['bridge', 'host', 'macvlan', 'ipvlan'].includes(n.Driver))
+    .map(n => ({ name: n.Name, driver: n.Driver, subnet: (((n.IPAM || {}).Config || [])[0] || {}).Subnet || '' }));
+}
+
+// One network named "lan" that hands containers addresses from the home network.
+async function createLan(b) {
+  if (!b || typeof b.parent !== 'string' || !/^[a-zA-Z0-9_.@-]{1,32}$/.test(b.parent)) throw httpError(400, 'Invalid network interface');
+  if (typeof b.subnet !== 'string' || !IPV4.test(b.subnet.split('/')[0]) || !/^\d+\.\d+\.\d+\.\d+\/([89]|[12]\d|30)$/.test(b.subnet)) throw httpError(400, 'Invalid subnet. Use the form 192.168.1.0/24');
+  if (typeof b.gateway !== 'string' || !IPV4.test(b.gateway)) throw httpError(400, 'Invalid gateway address');
+  if (!['macvlan', 'ipvlan'].includes(b.driver)) throw httpError(400, 'Invalid network type');
+  await docker('POST', '/networks/create', {
+    Name: 'lan', Driver: b.driver,
+    Options: { parent: b.parent, ...(b.driver === 'ipvlan' ? { ipvlan_mode: 'l2' } : {}) },
+    IPAM: { Config: [{ Subnet: b.subnet, Gateway: b.gateway }] },
+  });
+}
+
+const netOf = c => c.HostConfig.NetworkMode === 'default' ? 'bridge' : c.HostConfig.NetworkMode;
+const ipOf = c => ((c.NetworkSettings.Networks[netOf(c)] || {}).IPAMConfig || {}).IPv4Address || undefined;
+
+// The editable part of a container, in the same shape the install form sends.
+async function settings(id) {
+  const c = JSON.parse(await docker('GET', `/containers/${id}/json`));
+  const old = JSON.parse(await docker('GET', `/images/${c.Image}/json`)).Config || {};
+  const ports = [];
+  for (const [k, v] of Object.entries(c.HostConfig.PortBindings || {})) {
+    for (const bound of v || []) ports.push(`${bound.HostPort}:${k.replace('/tcp', '')}`);
+  }
+  return {
+    name: c.Name.replace(/^\//, ''), image: c.Config.Image, ports, volumes: c.HostConfig.Binds || [],
+    env: (c.Config.Env || []).filter(e => !(old.Env || []).includes(e)),
+    network: netOf(c), ip: ipOf(c) || '', restart: c.HostConfig.RestartPolicy.Name || 'no',
+    stack: (c.Config.Labels || {})['com.docker.compose.project'],
+  };
+}
+
+async function install(b) {
+  const spec = installSpec(b);
+  try {
+    await pull(spec.ref);
+    const created = JSON.parse(await docker('POST', '/containers/create' + (spec.name ? `?name=${spec.name}` : ''), { Image: spec.ref, ...spec.body }));
+    await docker('POST', `/containers/${created.Id}/start`);
+    return { id: created.Id };
+  } catch (e) { throw plain(e); }
+}
+
+// Backups: one .tar holding homeport-backup.json (the app's settings) and data/<n>.tar for each of its folders,
+// as Docker's own archive endpoint gives them. Plain ustar, so any tar program can open it too.
+function tarEntry(name, buf) {
+  const h = Buffer.alloc(512);
+  h.write(name, 0, 100);
+  h.write('0000644\0', 100); h.write('0000000\0', 108); h.write('0000000\0', 116);
+  h.write(buf.length.toString(8).padStart(11, '0') + '\0', 124);
+  h.write(Math.floor(Date.now() / 1000).toString(8).padStart(11, '0') + '\0', 136);
+  h.write('        ', 148); h.write('0', 156); h.write('ustar\0', 257); h.write('00', 263);
+  let sum = 0;
+  for (const b of h) sum += b;
+  h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+  return [h, buf, Buffer.alloc((512 - buf.length % 512) % 512)];
+}
+function untar(buf) {
+  const out = {};
+  for (let i = 0; i + 512 <= buf.length;) {
+    const h = buf.subarray(i, i + 512);
+    if (h.every(b => b === 0)) break;
+    const name = h.toString('utf8', 0, 100).replace(/\0.*$/s, '');
+    const size = parseInt(h.toString('utf8', 124, 136).replace(/\0.*$/s, '').trim(), 8) || 0;
+    out[name] = buf.subarray(i + 512, i + 512 + size);
+    i += 512 + Math.ceil(size / 512) * 512;
+  }
+  return out;
+}
+
+// ponytail: the whole backup is held in memory, so it stops at 1 GB; a media library needs a plain copy of its folder.
+const BACKUP_MAX = 1024 ** 3;
+function dockerBytes(method, path, body, max) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ socketPath: SOCK, method, path, headers: body ? { 'Content-Type': 'application/x-tar', 'Content-Length': body.length } : {} }, res => {
+      const chunks = [];
+      let n = 0;
+      res.on('data', c => {
+        n += c.length;
+        if (max && n > max) { req.destroy(); return reject(httpError(413, 'This app\'s files are over 1 GB, too big for a backup here. Copy its folders instead.')); }
+        chunks.push(c);
+      });
+      res.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        if (res.statusCode < 400) return resolve(buf);
+        let msg = buf.toString('utf8');
+        try { msg = JSON.parse(msg).message; } catch {}
+        reject(httpError(res.statusCode === 404 ? 404 : 502, msg || `Docker error ${res.statusCode}`));
+      });
+    });
+    req.on('error', () => reject(httpError(503, 'Docker is not reachable.')));
+    req.end(body);
+  });
+}
+
+async function backup(id) {
+  const c = JSON.parse(await docker('GET', `/containers/${id}/json`));
+  if (os.hostname().length >= 12 && c.Id.startsWith(os.hostname())) throw httpError(400, 'Homeport cannot back itself up while running. Copy its data volume instead.');
+  const s = await settings(id);
+  // every folder it has, bind or volume, not only the Binds an install-form container has
+  s.volumes = c.Mounts.map(m => `${m.Type === 'volume' ? m.Name : m.Source}:${m.Destination}${m.RW ? '' : ':ro'}`);
+  delete s.stack;
+  // stopped while copied, so a database's files are consistent; started again after if it was running
+  const was = c.State.Running;
+  if (was) await docker('POST', `/containers/${id}/stop`);
+  try {
+    const parts = [], data = [];
+    let total = 0;
+    for (const [i, m] of c.Mounts.entries()) {
+      const t = await dockerBytes('GET', `/containers/${id}/archive?path=${encodeURIComponent(m.Destination)}`, null, BACKUP_MAX - total);
+      total += t.length;
+      data.push({ file: `data/${i}.tar`, into: m.Destination });
+      parts.push(...tarEntry(`data/${i}.tar`, t));
+    }
+    const meta = Buffer.from(JSON.stringify({ homeport: 1, settings: s, data }, null, 2));
+    return Buffer.concat([...tarEntry('homeport-backup.json', meta), ...parts, Buffer.alloc(1024)]);
+  } finally {
+    if (was) await docker('POST', `/containers/${id}/start`).catch(() => {});
+  }
+}
+
+async function restore(buf) {
+  const files = untar(buf);
+  let meta;
+  try { meta = JSON.parse(files['homeport-backup.json'].toString('utf8')); } catch { throw httpError(400, 'This is not a Homeport backup file.'); }
+  const s = meta.settings || {};
+  const exists = await docker('GET', `/containers/${encodeURIComponent(s.name)}/json`).then(() => true, e => e.status === 404 ? false : Promise.reject(e));
+  if (exists) throw httpError(409, `An app named ${s.name} is already here. Remove it first, then restore.`);
+  const spec = installSpec({ ...s, ip: s.ip || undefined });
+  try { await pull(spec.ref); } catch (e) { throw plain(e); }
+  const created = JSON.parse(await docker('POST', `/containers/create?name=${spec.name}`, { Image: spec.ref, ...spec.body }));
+  // each folder's archive goes back where it came from; Docker's archive holds the folder itself, so it lands in its parent
+  for (const d of meta.data || []) {
+    if (!files[d.file] || typeof d.into !== 'string' || !d.into.startsWith('/')) continue;
+    await dockerBytes('PUT', `/containers/${created.Id}/archive?path=${encodeURIComponent(path.posix.dirname(d.into))}`, files[d.file]);
+  }
+  await docker('POST', `/containers/${created.Id}/start`);
+  return { id: created.Id, name: s.name };
+}
+
+async function readBytes(req, max) {
+  const chunks = [];
+  let n = 0;
+  for await (const c of req) {
+    n += c.length;
+    if (n > max) throw httpError(413, 'This file is too big (over 1 GB).');
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
+
+// Docker's and Compose's errors in words anyone can act on; the original stays below for whoever needs it.
+const PLAIN = [
+  [/port is already allocated|address already in use/i, m => `Port ${(m.match(/:(\d+)\D[^\n]*?(?:already allocated|already in use)/i) || [])[1] || ''} is already used by another app. Choose another port.`],
+  [/pull access denied|manifest unknown|repository does not exist|not found: manifest|failed to resolve reference/i, () => 'The app could not be downloaded: its image was not found. The store entry may be out of date, or the image name is mistyped.'],
+  [/no matching manifest|exec format error|does not match the specified platform/i, () => 'This app is not made for this server\'s kind of processor.'],
+  [/no space left on device/i, () => 'The server\'s disk is full. Free some space and try again.'],
+  [/TLS handshake timeout|i\/o timeout|dial tcp|name resolution|server misbehaving|connection refused.*registry/i, () => 'The server could not reach the internet to download the app. Check its connection and try again.'],
+  [/toomanyrequests|rate limit/i, () => 'Docker Hub is refusing downloads for now (too many in a short time). Try again in a few hours.'],
+  [/Address already in use.*\bip\b|address .* already in use|IPv4 address.*in use/i, () => 'That address on your network is already taken. Pick another one.'],
+];
+function plain(e) {
+  const msg = String(e.message || e), hit = PLAIN.find(([re]) => re.test(msg));
+  return hit ? httpError(e.status || 502, `${hit[1](msg)}\n\nDetails: ${msg}`) : e;
+}
+
+// One automatic repair of a compose file after a failed start, or null when there is none to make:
+// a device the server doesn't have (store files list a Raspberry Pi's /dev/vcsm and the like) is left out, and a
+// host port already in use moves to the next free one. moved says which published port went where.
+function fixCompose(text, msg, taken) {
+  const dev = msg.match(/custom device "([^"]+)"|device "([^"]+)": no such file/);
+  if (dev) {
+    const d = (dev[1] || dev[2]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const out = text.replace(new RegExp(`^[ \\t]*-[ \\t]*["']?${d}(:[^\\n]*)?["']?[ \\t]*\\r?\\n`, 'm'), '');
+    // a devices: list left with no entries is invalid compose; it goes too
+    return out === text ? null : { text: out.replace(/^[ \t]*devices:[ \t]*(?:\r?\n|$)(?![ \t]*-)/gm, '') };
+  }
+  const port = msg.match(/(?:Bind for [^:\s]*|[\d.]+|\[::\]|::)?:(\d+)\b[^\n]*?(?:port is already allocated|address already in use)/i);
+  if (!port) return null;
+  const p = port[1];
+  let n = +p + 1;
+  while (taken.has(n) || new RegExp(`\\b${n}\\b`).test(text)) n++;
+  const out = text
+    .replace(new RegExp(`(published:[ \\t]*["']?)${p}(["']?[ \\t]*$)`, 'gm'), `$1${n}$2`)
+    .replace(new RegExp(`(^[ \\t]*-[ \\t]*["']?(?:[\\d.]+:)?)${p}(:\\d)`, 'gm'), `$1${n}$2`);
+  if (out === text) return null;
+  taken.add(n);
+  return { text: out, moved: { [p]: n } };
+}
+
+// Compose files are handed to the real `docker compose`; the file is kept in data/stacks so the stack can be re-applied.
+// ponytail: relative host paths (./config) resolve inside this container, not on the host; use absolute paths or named volumes.
+const STACK = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+function compose(args) {
+  // PUID/PGID/TZ/AppID are what CasaOS store files expect to be set.
+  const env = { PUID: '1000', PGID: '1000', TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, AppID: args[1], ...process.env, ...(process.platform === 'win32' ? {} : { DOCKER_HOST: 'unix://' + SOCK }) };
+  return new Promise((resolve, reject) => {
+    execFile('docker', ['compose', ...args], { env, maxBuffer: 1e7 }, (err, _out, errOut) => {
+      if (!err) return resolve();
+      if (err.code === 'ENOENT') return reject(httpError(503, 'The docker compose command is not installed on the server'));
+      reject(httpError(502, errOut.trim().split('\n').slice(-6).join('\n') || err.message));
+    });
+  });
+}
+
+async function installStack(b) {
+  if (!b || typeof b.name !== 'string' || !STACK.test(b.name)) throw httpError(400, 'Invalid stack name. Use lowercase letters, digits, dash, underscore');
+  if (typeof b.compose !== 'string' || !b.compose.trim() || b.compose.length > 200000) throw httpError(400, 'Invalid compose file');
+  const dir = path.join(DATA, 'stacks', b.name);
+  const file = path.join(dir, 'compose.yaml');
+  fs.mkdirSync(dir, { recursive: true });
+  const net = b.network && b.network !== 'bridge' ? b.network : null;
+  if (net && (typeof net !== 'string' || !NET.test(net))) throw httpError(400, 'Invalid network name');
+  if (net && b.ip && (typeof b.ip !== 'string' || !IPV4.test(b.ip))) throw httpError(400, 'Invalid IP address');
+  if (b.main !== undefined && (typeof b.main !== 'string' || !NET.test(b.main))) throw httpError(400, 'Invalid service name');
+  // Ports other containers publish; one held by a program outside Docker shows up as an error and is moved then.
+  const taken = await takenPorts();
+  let text = b.compose;
+  const moved = {};
+  // ponytail: images written with ${VARIABLES} are left to compose to pull, without progress.
+  for (const m of new Set([...text.matchAll(/^[ \t]*image:[ \t]*["']?([^\s"'#]+)/gm)].map(m => m[1]).filter(i => !i.includes('$') && IMAGE.test(i)))) {
+    try { await pull(withTag(m)); } catch (e) { throw plain(e); }
+  }
+  for (let tries = 0; ; tries++) {
+    fs.writeFileSync(file, text);
+    try { await compose(['-p', b.name, '-f', file, 'up', '-d', '--quiet-pull']); break; }
+    catch (e) {
+      const fix = tries < 10 && fixCompose(text, e.message, taken);
+      if (!fix) throw plain(e);
+      text = fix.text;
+      for (const [from, to] of Object.entries(fix.moved || {})) moved[Object.keys(moved).find(k => moved[k] === +from) || from] = to;
+    }
+  }
+  if (!net) return { ok: true, moved };
+  // The app's own address is added beside the stack's network, not in place of it: its database and other services
+  // are still reached by name. ponytail: compose up again (a reinstall, an update) keeps it, compose down drops it.
+  const filters = encodeURIComponent(JSON.stringify({ label: [`com.docker.compose.project=${b.name}`] }));
+  const list = JSON.parse(await docker('GET', `/containers/json?all=1&filters=${filters}`));
+  const c = list.find(x => x.Labels['com.docker.compose.service'] === b.main) || (list.length === 1 ? list[0] : null);
+  if (!c) throw httpError(400, `Installed, but it has ${list.length} services and none is marked as the main one, so none got an address on ${net}. Give one an address from its Settings.`);
+  await docker('POST', `/networks/${encodeURIComponent(net)}/disconnect`, { Container: c.Id, Force: true }).catch(() => {});
+  await docker('POST', `/networks/${encodeURIComponent(net)}/connect`, { Container: c.Id, EndpointConfig: b.ip ? { IPAMConfig: { IPv4Address: b.ip } } : {} });
+  const got = JSON.parse(await docker('GET', `/containers/${c.Id}/json`));
+  const port = Object.keys(got.Config.ExposedPorts || {}).filter(k => k.endsWith('/tcp')).map(k => +k.split('/')[0]).sort((x, y) => x - y)[0];
+  return { ok: true, moved, ip: (got.NetworkSettings.Networks[net] || {}).IPAddress, port };
+}
+
+async function handle(req, res) {
+  const send = (code, body, type = 'application/json') => {
+    res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+    res.end(type === 'application/json' ? JSON.stringify(body) : body);
+  };
+  const url = req.url.split('?')[0];
+  const get = req.method === 'GET';
+
+  if (get && url === '/api/containers') return send(200, await containers());
+  if (get && url === '/api/updates') return send(200, await updates());
+  if (get && url === '/api/history') {
+    const id = new URL(req.url, 'http://x').searchParams.get('id');
+    return send(200, { now: Date.now(), ...(id ? { rows: hist.ct.get(id) || [] } : { host: hist.host, total: hist.total, memTotal: os.totalmem() }) });
+  }
+  if (req.method === 'POST' && url === '/api/containers') {
+    requireAdmin(req);
+    const r = await install(await readJson(req));
+    await resample();
+    return send(200, r);
+  }
+  if (get && url === '/api/pulls') return send(200, Object.fromEntries(pulls));
+  if (req.method === 'POST' && url === '/api/image-info') {
+    requireAdmin(req);
+    return send(200, await imageInfo((await readJson(req)).image));
+  }
+  if (req.method === 'POST' && url === '/api/stacks') {
+    requireAdmin(req);
+    const r = await installStack(await readJson(req));
+    await resample();
+    return send(200, r);
+  }
+  if (get && url === '/api/networks') return send(200, await networks());
+  if (get && url === '/api/lan-guess') {
+    requireAdmin(req);
+    return send(200, await hostRoutes().then(lanFromRoutes).catch(() => ({})));
+  }
+  if (req.method === 'POST' && url === '/api/networks/lan') {
+    requireAdmin(req);
+    await createLan(await readJson(req));
+    return send(200, { ok: true });
+  }
+  const sg = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/settings$/);
+  if (sg && get) {
+    requireAdmin(req); // variables can contain secrets
+    return send(200, await settings(sg[1]));
+  }
+  if (sg && req.method === 'PUT') {
+    requireAdmin(req);
+    await recreate(sg[1], await readJson(req));
+    await resample();
+    return send(200, { ok: true });
+  }
+  if (get && url === '/api/auto') return send(200, { names: readAuto(), last: autoLast });
+  if (req.method === 'POST' && url === '/api/restore') {
+    requireAdmin(req);
+    const r = await restore(await readBytes(req, BACKUP_MAX + 1e6));
+    await resample();
+    return send(200, r);
+  }
+  const bk = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/backup$/);
+  if (bk && get) {
+    requireAdmin(req); // settings can hold secrets
+    const buf = await backup(bk[1]);
+    res.writeHead(200, { 'Content-Type': 'application/x-tar', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+    return res.end(buf);
+  }
+  const au = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/auto$/);
+  if (au && req.method === 'PUT') {
+    requireAdmin(req);
+    const b = await readJson(req);
+    const name = JSON.parse(await docker('GET', `/containers/${au[1]}/json`)).Name.replace(/^\//, '');
+    const names = readAuto().filter(n => n !== name);
+    if (b && b.on === true) names.push(name);
+    writeAuto(names);
+    return send(200, { names });
+  }
+  const lg = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/(logs|update)$/);
+  if (lg && get && lg[2] === 'logs') {
+    requireAdmin(req); // logs can contain secrets
+    return send(200, { text: demux(await docker('GET', `/containers/${lg[1]}/logs?stdout=1&stderr=1&timestamps=1&tail=500`, null, true)) });
+  }
+  if (lg && req.method === 'POST' && lg[2] === 'update') {
+    requireAdmin(req);
+    await recreate(lg[1]);
+    await resample();
+    return send(200, { ok: true });
+  }
+  const st = url.match(/^\/api\/stacks\/([^/]+)$/);
+  if (req.method === 'DELETE' && st) {
+    requireAdmin(req);
+    if (!STACK.test(st[1])) throw httpError(400, 'Invalid stack name');
+    // Removes the stack's containers and networks; volumes and the saved compose file stay.
+    await compose(['-p', st[1], 'down']);
+    await resample();
+    return send(200, { ok: true });
+  }
+  const ct = url.match(/^\/api\/containers\/([a-f0-9]{12,64})(?:\/(start|stop|restart))?$/);
+  if (ct && (req.method === 'POST' && ct[2] || req.method === 'DELETE' && !ct[2])) {
+    requireAdmin(req);
+    await docker(req.method, ct[2] ? `/containers/${ct[1]}/${ct[2]}` : `/containers/${ct[1]}?force=1`);
+    await resample();
+    return send(200, { ok: true });
+  }
+
+  if (get && (url === '/' || url === '/index.html')) return send(200, fs.readFileSync(INDEX), 'text/html; charset=utf-8');
+  if (get && url === '/api/config') return send(200, readConfig());
+  if (get && url === '/api/stats') return send(200, stats());
+  if (get && url === '/api/status') {
+    const urls = [...new Set(readConfig().apps.map(a => a.url))];
+    const ms = await Promise.all(urls.map(ping));
+    return send(200, Object.fromEntries(urls.map((u, i) => [u, ms[i]])));
+  }
+  if (req.method === 'PUT' && url === '/api/config') {
+    if (PASSWORD) requireAdmin(req); // with no password set there are no container actions to protect, and tiles stay editable
+    const cfg = await readJson(req);
+    if (!valid(cfg)) return send(400, { error: 'Invalid config' });
+    writeConfig(cfg);
+    return send(200, cfg);
+  }
+  send(404, { error: 'Not found' });
+}
+
+if (require.main === module) {
+  http.createServer((req, res) => handle(req, res).catch(e => {
+    if (!res.headersSent) res.writeHead(e.status || 500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message }));
+  })).listen(PORT, () => console.log(`Homeport on http://localhost:${PORT}`));
+  const tick = () => sample().catch(e => console.error('sample failed:', e.message));
+  tick(); setInterval(tick, EVERY);
+  setInterval(autoTick, 5 * 60e3);
+}
+
+module.exports = { valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

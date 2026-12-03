@@ -1,0 +1,1396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homeport</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%238b9cff'/><path d='M8 16l8-7 8 7v8H8z' fill='white'/></svg>">
+<style>
+@property --p { syntax: '<number>'; inherits: false; initial-value: 0; }
+:root {
+  color-scheme: dark;
+  --glass: rgba(255,255,255,.07);
+  --glass-2: rgba(255,255,255,.12);
+  --line: rgba(255,255,255,.13);
+  --text: #f4f6fb;
+  --muted: rgba(228,234,255,.66);
+  --ok: #34d399;
+  --bad: #f87171;
+  --accent: #8b9cff;
+  --r: 22px;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; min-height: 100vh; color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
+  background: #0a0e1c center / cover no-repeat fixed;
+  background-image:
+    radial-gradient(at 12% 18%, #4c2fa8 0, transparent 46%),
+    radial-gradient(at 88% 8%, #0e7490 0, transparent 42%),
+    radial-gradient(at 72% 92%, #9d174d 0, transparent 46%),
+    radial-gradient(at 18% 88%, #1e3a8a 0, transparent 46%);
+}
+body::before { content: ''; position: fixed; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(6,9,22,.25), rgba(6,9,22,.6)); }
+.glass {
+  background: var(--glass); border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: 0 10px 30px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.07);
+}
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* top bar */
+.top { position: sticky; top: 12px; z-index: 5; max-width: 1240px; margin: 12px auto 0; width: calc(100% - 32px);
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 18px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; min-width: 0; }
+.brand span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.logo { width: 26px; height: 26px; border-radius: 8px; flex: none; background: linear-gradient(135deg, #8b9cff, #f472b6); box-shadow: 0 4px 14px -4px #8b9cff; }
+.actions { display: flex; gap: 8px; justify-self: end; } /* equal side columns keep the tabs centred whichever buttons show */
+.btn { height: 38px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--glass-2); color: inherit;
+  font: inherit; font-weight: 550; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: background .15s; }
+.btn:hover { background: rgba(255,255,255,.18); }
+.btn:focus-visible, .tab:focus-visible, .tile:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:disabled { opacity: .6; cursor: default; }
+.tabs { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: rgba(0,0,0,.22); }
+.tab { height: 32px; padding: 0 14px; border-radius: 10px; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 550; cursor: pointer; }
+.tab[aria-pressed="true"] { background: var(--glass-2); color: var(--text); }
+.btn.icon { width: 38px; padding: 0; justify-content: center; }
+.btn.primary { background: var(--accent); border-color: transparent; color: #0b1020; }
+.btn.primary:hover { background: #a5b2ff; }
+.btn.danger { color: var(--bad); }
+.btn[aria-pressed="true"] { background: var(--accent); color: #0b1020; }
+
+main { max-width: 1240px; margin: 0 auto; padding: 0 16px 64px; }
+
+/* hero */
+.hero { text-align: center; padding: 48px 0 30px; }
+.clock { font-size: clamp(56px, 11vw, 96px); font-weight: 250; letter-spacing: -.04em; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 4px 30px rgba(0,0,0,.25); }
+.date { margin: 10px 0 0; color: var(--muted); font-size: 17px; }
+.search { max-width: 560px; margin: 26px auto 0; height: 52px; padding: 0 10px 0 18px; border-radius: 999px; display: flex; align-items: center; gap: 12px; }
+.search:focus-within { border-color: var(--accent); }
+.search input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; color: inherit; font: inherit; font-size: 16px; outline: none; }
+.search input::-webkit-search-cancel-button { display: none; }
+kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; border: 1px solid var(--line); color: var(--muted); }
+
+/* widgets */
+.widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: var(--r); min-width: 0; }
+.card small { display: block; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.card b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card > div:last-child { min-width: 0; }
+.card small.sub { text-transform: none; letter-spacing: 0; }
+.ring { width: 54px; height: 54px; border-radius: 50%; flex: none; display: grid; place-items: center; position: relative;
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), rgba(255,255,255,.1) 0); transition: --p .6s ease; }
+.ring::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: rgba(14,18,36,.9); }
+.ring span, .ring svg { position: relative; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ring.plain { background: color-mix(in srgb, var(--c) 30%, transparent); color: var(--c); }
+.ring.plain::before { display: none; }
+
+/* edit bar */
+.editbar { margin: 22px 0 0; padding: 10px 10px 10px 18px; border-radius: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); }
+
+/* groups & tiles */
+.group h2 { margin: 34px 4px 12px; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.tile { position: relative; display: flex; align-items: center; gap: 14px; padding: 14px; min-height: 82px; border-radius: var(--r);
+  color: inherit; text-decoration: none; border: 1px solid var(--line);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--app) 26%, transparent), rgba(255,255,255,.04) 65%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%); backdrop-filter: blur(20px) saturate(150%);
+  transition: transform .18s ease, border-color .18s, box-shadow .18s; }
+.tile:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--app) 65%, white 10%);
+  box-shadow: 0 16px 36px -12px color-mix(in srgb, var(--app) 60%, transparent); }
+.ico { width: 52px; height: 52px; border-radius: 16px; flex: none; display: grid; place-items: center;
+  background: rgba(8,12,26,.55); border: 1px solid color-mix(in srgb, var(--app) 55%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 8px 18px -8px var(--app); }
+.ico img { width: 32px; height: 32px; object-fit: contain; }
+.ico .letter { width: 100%; height: 100%; border-radius: 15px; display: grid; place-items: center; font-weight: 700; font-size: 22px;
+  background: linear-gradient(145deg, var(--app), color-mix(in srgb, var(--app) 55%, black)); }
+.meta { min-width: 0; display: grid; padding-right: 10px; }
+.meta b, .meta small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta b { font-weight: 600; }
+.meta small { color: var(--muted); font-size: 13px; }
+.dot { position: absolute; top: 12px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.25); }
+.dot.up { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+.dot.down { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 25%, transparent); }
+.editing .tile:not(.add) { cursor: grab; outline: 1px dashed rgba(255,255,255,.3); outline-offset: 3px; }
+.editing .tile:not(.add) .dot { display: none; }
+.tile.add { --app: #8b9cff; justify-content: center; font: inherit; font-weight: 550; color: var(--muted); cursor: pointer; border-style: dashed; background: rgba(255,255,255,.03); }
+.tile.dragging { opacity: .4; }
+.empty { margin-top: 34px; padding: 28px; border-radius: var(--r); text-align: center; color: var(--muted); }
+
+/* containers */
+.cthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 34px 4px 12px; }
+.cthead h2 { margin: 0; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); }
+.ct { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 120px auto; align-items: center; gap: 18px;
+  margin-top: 10px; padding: 12px 12px 12px 18px; border-radius: 18px; }
+.who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.who .dot { position: static; flex: none; }
+.m small { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.m span { font-size: 13px; font-variant-numeric: tabular-nums; }
+.meter { height: 6px; margin: 5px 0 3px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--c); transition: width .5s ease; }
+.ct.off .m { opacity: .35; }
+.acts { display: flex; gap: 6px; justify-content: flex-end; }
+.acts .btn { width: 34px; height: 34px; padding: 0; justify-content: center; }
+.acts .btn.open { width: auto; padding: 0 14px; background: var(--accent); color: #0b0d17; border-color: transparent; text-decoration: none; font-weight: 650; }
+.ct .warn { grid-column: 1 / -1; margin: -6px 0 0; padding: 8px 12px; border-radius: 12px; background: rgba(127,29,29,.45); border: 1px solid rgba(248,113,113,.4); font-size: 13px; }
+.ct.bad { border-color: rgba(248,113,113,.55); }
+.link { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.ct .charts > .btn { grid-column: 1 / -1; justify-self: start; }
+.ct .tech { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.acts svg { width: 16px; height: 16px; }
+@media (max-width: 800px) {
+  .ct { grid-template-columns: 1fr 1fr; gap: 12px 18px; }
+  .ct .who { grid-column: 1 / -1; }
+}
+
+.cthead > div { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.acts { flex-wrap: wrap; }
+.field { height: 38px; width: 100%; max-width: 280px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); font: inherit; }
+.tile.flat { -webkit-backdrop-filter: none; backdrop-filter: none; font: inherit; text-align: left; cursor: pointer; }
+
+/* history charts: one series per chart, so the caption names it */
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.ct .charts { grid-column: 1 / -1; }
+.ct .name { display: block; font-weight: 650; color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct a.name[href]:hover { text-decoration: underline; }
+.apphead { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
+.apphead .ico { width: 56px; height: 56px; border-radius: 14px; background: rgba(255,255,255,.08); display: grid; place-items: center; flex: none; }
+.apphead .ico img { width: 40px; height: 40px; object-fit: contain; }
+.apphead h2 { margin: 0; }
+.apphead .hint { margin: 2px 0 0; }
+.appdesc { max-height: 38vh; overflow: auto; white-space: pre-line; line-height: 1.5; color: var(--muted); margin-bottom: 12px; }
+.tips { white-space: pre-line; border-left: 3px solid var(--accent); padding-left: 10px; }
+#storeGrid .tile small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+.pairs { margin-bottom: 14px; }
+.pairs .ptitle { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.pairs .hint { margin: 0 0 6px; }
+.phead, .prow { display: grid; grid-template-columns: 1fr 18px 1fr 38px; gap: 6px; align-items: center; }
+.phead { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.phead span:nth-child(2), .prow > span { text-align: center; color: var(--muted); }
+.prow { margin-bottom: 6px; }
+.prow input { min-width: 0; }
+.chart { margin: 0; padding: 12px 14px; border-radius: 18px; min-width: 0; }
+.ct .chart { background: rgba(0,0,0,.18); border: 1px solid var(--line); }
+.chart figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.chart figcaption span { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.chart figcaption b { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chart svg { display: block; width: 100%; height: 64px; margin-top: 8px; overflow: hidden; stroke: none; touch-action: none; }
+.chart .l { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.chart .a { fill: var(--c); opacity: .14; }
+.chart .x { stroke: rgba(255,255,255,.55); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.chart .axis { display: flex; justify-content: space-between; margin-top: 5px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 4px; }
+
+/* dialogs */
+dialog.wide { width: min(920px, calc(100vw - 32px)); }
+#logPre { height: min(60vh, 520px); margin: 12px 0 0; padding: 12px; overflow: auto; border-radius: 12px; background: rgba(0,0,0,.35); font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.toast.ok { background: rgba(20,83,45,.94); }
+dialog textarea { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); font: 13px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+dialog select { height: 42px; width: 100%; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); font: inherit; }
+dialog select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+dialog select option { background: #161a2c; }
+dialog fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.modes { width: max-content; margin-bottom: 16px; }
+dialog label.check { display: flex; align-items: center; gap: 10px; color: var(--text); }
+dialog label.check input { width: 18px; height: 18px; flex: none; }
+.err { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(127,29,29,.5); border: 1px solid rgba(248,113,113,.4); font-size: 13px; white-space: pre-line; max-height: 30vh; overflow: auto; }
+dialog { width: min(460px, calc(100vw - 32px)); padding: 22px; border-radius: 24px; color: var(--text);
+  background: rgba(20,24,42,.86); border: 1px solid var(--line); box-shadow: 0 30px 80px rgba(0,0,0,.5);
+  -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); }
+dialog::backdrop { background: rgba(3,5,12,.5); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+dialog h2 { margin: 0 0 16px; font-size: 19px; }
+.preview { margin-bottom: 16px; pointer-events: none; }
+label { display: grid; gap: 6px; margin-bottom: 12px; font-size: 13px; color: var(--muted); }
+dialog input { height: 42px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); font: inherit; width: 100%; }
+dialog input[type=color] { padding: 4px; cursor: pointer; }
+.hint { display: block; margin: -6px 0 12px; font-size: 12px; color: var(--muted); }
+.hint a { color: var(--accent); }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+dialog footer { display: flex; gap: 8px; margin-top: 18px; }
+dialog footer .spacer { flex: 1; }
+
+.toast { position: fixed; left: 50%; bottom: 24px; translate: -50% 0; padding: 12px 18px; border-radius: 14px; background: rgba(127,29,29,.92); border: 1px solid rgba(255,255,255,.15); opacity: 0; pointer-events: none; transition: opacity .2s; }
+.toast.show { opacity: 1; }
+
+@media (max-width: 520px) {
+  .hero { padding-top: 32px; }
+  .btn .lbl, #title { display: none; }
+  .tab { padding: 0 10px; }
+  #editBtn { width: 38px; padding: 0; justify-content: center; }
+  .search kbd { display: none; }
+  .card { gap: 10px; padding: 12px; }
+  .ring { width: 46px; height: 46px; }
+  .ring::before { inset: 5px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="top glass">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><span id="title">Homeport</span></div>
+  <nav class="tabs" aria-label="Views">
+    <button class="tab" data-view="apps" aria-pressed="true">Apps</button>
+    <button class="tab" data-view="containers" aria-pressed="false">Containers</button>
+    <button class="tab" data-view="store" aria-pressed="false">Store</button>
+  </nav>
+  <div class="actions">
+    <button class="btn" id="editBtn" aria-pressed="false" aria-label="Edit apps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span class="lbl">Edit</span></button>
+    <button class="btn icon" id="setBtn" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="clock" id="clock">--:--</div>
+    <p class="date"><span id="greet"></span> · <span id="date"></span></p>
+    <form class="search glass" id="searchForm" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Search apps or the web" aria-label="Search apps or the web" autocomplete="off">
+      <kbd aria-hidden="true">/</kbd>
+    </form>
+  </section>
+
+  <section class="widgets" aria-label="Server">
+    <div class="card glass"><div class="ring" id="cpu" style="--c:#8b9cff"><span>–</span></div><div><small>CPU</small><b id="cpuT">–</b></div></div>
+    <div class="card glass"><div class="ring" id="mem" style="--c:#f472b6"><span>–</span></div><div><small>Memory</small><b id="memT">–</b><small class="sub" id="memS"></small></div></div>
+    <div class="card glass"><div class="ring" id="disk" style="--c:#34d399"><span>–</span></div><div><small>Disk</small><b id="diskT">–</b><small class="sub" id="diskS"></small></div></div>
+    <div class="card glass"><div class="ring plain" style="--c:#fbbf24"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><small>Uptime</small><b id="upT">–</b></div></div>
+    <div class="card glass"><div class="ring plain" style="--c:#34d399"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div><div><small>Online</small><b id="onT">–</b><small class="sub">services</small></div></div>
+  </section>
+
+  <div id="appsView">
+    <div class="editbar glass" id="editbar" hidden>
+      <span>Click a tile to edit it. Drag to reorder (keyboard: Alt + ← / →).</span>
+      <button class="btn primary" id="doneBtn">Done</button>
+    </div>
+    <div id="groups"></div>
+  </div>
+
+  <section id="ctView" aria-label="Containers" hidden>
+    <div class="cthead">
+      <h2>Containers</h2>
+      <div>
+        <button class="btn" id="updAll" hidden></button>
+        <button class="btn" id="updBtn">Check for updates</button>
+        <button class="btn" id="restoreBtn" title="Put back an app from a backup file">Restore…</button>
+        <input type="file" id="restoreFile" accept=".tar,application/x-tar" hidden>
+        <button class="btn primary" id="instBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Install container</button>
+      </div>
+    </div>
+    <div class="widgets">
+      <div class="card glass"><div class="ring" id="ctCpu" style="--c:#8b9cff"><span>–</span></div><div><small>Total CPU</small><b id="ctCpuT">–</b><small class="sub">all containers</small></div></div>
+      <div class="card glass"><div class="ring" id="ctMem" style="--c:#f472b6"><span>–</span></div><div><small>Total memory</small><b id="ctMemT">–</b><small class="sub" id="ctMemS"></small></div></div>
+      <div class="card glass"><div class="ring plain" style="--c:#34d399"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></svg></div><div><small>Running</small><b id="ctRunT">–</b><small class="sub">containers</small></div></div>
+    </div>
+    <p class="empty glass" id="ctMsg" hidden></p>
+    <div id="ctList"></div>
+    <div class="cthead"><h2>Last hour</h2></div>
+    <div class="charts" id="hostCharts"></div>
+  </section>
+
+  <section id="storeView" aria-label="App store" hidden>
+    <div class="cthead">
+      <h2>App store</h2>
+      <input class="field" id="storeQ" type="search" placeholder="Search apps" aria-label="Search the app store">
+    </div>
+    <p class="empty glass" id="storeMsg" hidden></p>
+    <div class="grid" id="storeGrid"></div>
+    <p class="hint" style="margin-top:16px">Apps come from the CasaOS community store on GitHub. Nothing is installed until you review the compose file and confirm.</p>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="appDlg" aria-labelledby="appDlgT">
+  <form id="appForm">
+    <h2 id="appDlgT">Add app</h2>
+    <div class="preview" id="preview" aria-hidden="true"></div>
+    <label>Name<input name="name" required maxlength="100" autocomplete="off"></label>
+    <label>URL<input name="url" type="url" required pattern="https?://\S+" placeholder="http://192.168.1.10:8096" title="Starts with http:// or https://"></label>
+    <label>Icon<input name="icon" placeholder="Guessed from the name" maxlength="500" autocomplete="off"></label>
+    <small class="hint">An icon name from <a href="https://github.com/homarr-labs/dashboard-icons" target="_blank" rel="noopener">dashboard-icons</a> (e.g. <i>jellyfin</i>) or an image URL.</small>
+    <div class="row">
+      <label>Group<input name="group" list="groupList" placeholder="Apps" maxlength="100" autocomplete="off"></label>
+      <label>Color<input name="color" type="color"></label>
+    </div>
+    <label>Description<input name="description" placeholder="Shown under the name (default: address)" maxlength="200" autocomplete="off"></label>
+    <datalist id="groupList"></datalist>
+    <footer>
+      <button type="button" class="btn danger" id="delBtn">Delete</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button class="btn primary">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="appDlgS" aria-labelledby="appDlgST">
+  <form id="storeForm">
+    <div class="apphead"><span class="ico"><img id="appIco" alt=""></span><div><h2 id="appDlgST"></h2><p class="hint" id="appTag"></p></div></div>
+    <div class="appdesc" id="appDesc"></div>
+    <p class="hint tips" id="appTips" hidden></p>
+    <label class="check"><input type="checkbox" name="own">Give it its own address on my network</label>
+    <label id="appIpLabel" hidden>Address (optional: empty picks a free one)<input name="ip" inputmode="decimal" pattern="\d{1,3}(\.\d{1,3}){3}" title="An address like 192.168.1.50" placeholder="192.168.1.50" autocomplete="off"></label>
+    <p class="hint" id="appStatus" role="status" aria-live="polite"></p>
+    <p class="err" id="appErr" role="alert" hidden></p>
+    <footer>
+      <button type="button" class="btn" id="appCustom">Customize…</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button class="btn primary" id="appGo">Install</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="instDlg" aria-labelledby="instDlgT">
+  <form id="instForm">
+    <h2 id="instDlgT">Install container</h2>
+    <p class="err" id="instErr" role="alert" hidden></p>
+    <p class="hint" id="instNote" hidden></p>
+    <div class="tabs modes" role="group" aria-label="Install from">
+      <button type="button" class="tab" data-mode="one" aria-pressed="true">Container</button>
+      <button type="button" class="tab" data-mode="stack" aria-pressed="false">Compose</button>
+    </div>
+    <fieldset id="instStack" disabled hidden>
+      <label>Stack name<input name="stack" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, dash, underscore" placeholder="media" autocomplete="off" spellcheck="false"></label>
+      <label>Compose file<textarea name="compose" required rows="12" placeholder="services:&#10;  sonarr:&#10;    image: lscr.io/linuxserver/sonarr:latest&#10;    ports:&#10;      - 8989:8989&#10;    volumes:&#10;      - /srv/sonarr:/config&#10;    restart: unless-stopped" spellcheck="false"></textarea></label>
+      <small class="hint">Images are pulled first, which can take a few minutes. Use absolute host paths or named volumes: relative paths like ./config will not point where you expect. Installing again under the same name updates the stack.</small>
+    </fieldset>
+    <fieldset id="instOne">
+    <label>App image (its name on Docker Hub or another registry)<input name="image" required maxlength="255" placeholder="lscr.io/linuxserver/sonarr:latest" autocomplete="off" spellcheck="false"></label>
+    <small class="hint" id="imgHint">Type it and leave the box: Homeport downloads the app and fills in its ports and folders.</small>
+    <label>Name (optional: one is made up if empty)<input name="cname" maxlength="63" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]*" title="Letters, digits, dot, dash, underscore" placeholder="sonarr" autocomplete="off" spellcheck="false"></label>
+    <label>Ports, one per line (host:container)<textarea name="ports" rows="2" placeholder="8989:8989" spellcheck="false"></textarea></label>
+    <label>Volumes, one per line (/host/path:/container/path)<textarea name="volumes" rows="2" placeholder="/srv/sonarr:/config" spellcheck="false"></textarea></label>
+    <label>Environment, one per line (NAME=value)<textarea name="env" rows="2" placeholder="TZ=Europe/Bucharest" spellcheck="false"></textarea></label>
+    <label>Restart<select name="restart">
+      <option value="unless-stopped">Automatically, unless I stopped it</option>
+      <option value="always">Always</option>
+      <option value="on-failure">Only after a crash</option>
+      <option value="no">Never</option>
+    </select></label>
+    <label class="check" id="autoLabel" hidden><input type="checkbox" name="auto">Keep it up to date by itself (checked every night around 4)</label>
+    <label class="check" id="tileLabel"><input type="checkbox" name="tile" checked>Add a tile for the first port to the dashboard</label>
+    <small class="hint" id="instProgress" role="status" aria-live="polite"></small>
+    </fieldset>
+    <div class="row">
+      <label>Network<select name="network"><option value="bridge">Bridge (default)</option></select></label>
+      <label id="ipLabel" hidden>IP address (optional)<input name="ip" inputmode="decimal" pattern="\d{1,3}(\.\d{1,3}){3}" title="An address like 192.168.1.50" placeholder="192.168.1.50" autocomplete="off"></label>
+    </div>
+    <small class="hint" id="netHint"></small>
+    <button type="button" class="btn" id="lanBtn" style="margin-bottom:12px" hidden>Give containers addresses from my network…</button>
+    <footer>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button class="btn primary" id="instGo">Install</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="lanDlg" aria-labelledby="lanDlgT">
+  <form id="lanForm">
+    <h2 id="lanDlgT">Addresses from my network</h2>
+    <p class="err" id="lanErr" role="alert" hidden></p>
+    <p class="hint" style="margin:0 0 14px">Creates a Docker network called “lan”. Containers placed on it get their own address on your home network, like a separate device. The values below were read from the server; check them before creating.</p>
+    <label>Server network interface<input name="parent" required maxlength="32" placeholder="eth0" autocomplete="off" spellcheck="false"></label>
+    <div class="row">
+      <label>Subnet<input name="subnet" required placeholder="192.168.1.0/24" autocomplete="off"></label>
+      <label>Gateway (router)<input name="gateway" required placeholder="192.168.1.1" autocomplete="off"></label>
+    </div>
+    <label>Type<select name="driver">
+      <option value="macvlan">macvlan: every container gets its own MAC address</option>
+      <option value="ipvlan">ipvlan: for virtual machines and Wi-Fi</option>
+    </select></label>
+    <small class="hint">Use ipvlan if the server is a virtual machine or on Wi-Fi, where macvlan is usually blocked.</small>
+    <footer>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button class="btn primary">Create network</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="logDlg" class="wide" aria-labelledby="logDlgT">
+  <h2 id="logDlgT">Logs</h2>
+  <input id="logQ" type="search" placeholder="Filter lines" aria-label="Filter log lines" autocomplete="off">
+  <pre id="logPre" tabindex="0" aria-label="Container log"></pre>
+  <footer>
+    <small class="hint" style="margin:0">Last 500 lines, refreshed every 3 seconds.</small>
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-close>Close</button>
+  </footer>
+</dialog>
+
+<dialog id="pwDlg" aria-labelledby="pwDlgT">
+  <form id="pwForm" method="dialog">
+    <h2 id="pwDlgT">Admin password</h2>
+    <p class="err" id="pwErr" role="alert" hidden>Wrong password.</p>
+    <label>Password (ADMIN_PASSWORD on the server)<input name="pw" type="password" required autocomplete="current-password"></label>
+    <footer>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button class="btn primary" value="ok">Continue</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="setDlg" aria-labelledby="setDlgT">
+  <form id="setForm">
+    <h2 id="setDlgT">Settings</h2>
+    <label>Dashboard name<input name="title" required maxlength="100"></label>
+    <label>Wallpaper URL<input name="wallpaper" type="url" pattern="https?://\S+" placeholder="Empty = built-in gradient"></label>
+    <footer>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button class="btn primary">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const groupsEl = $('#groups');
+const ICONS = 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png';
+const PALETTE = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6'];
+let cfg = { title: '', wallpaper: '', apps: [] }, status = {}, editing = false, dragI = null;
+
+const slug = s => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const colorFor = a => a.color || PALETTE[Math.abs([...a.name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)) % PALETTE.length];
+const iconSrc = a => /^(https?:)?\/\//.test(a.icon || '') ? a.icon : `${ICONS}/${slug(a.icon || a.name)}.png`;
+const host = u => { try { return new URL(u).host; } catch { return u; } };
+const size = b => b < 1024 ? Math.round(b) + ' B' : b < 1024 ** 2 ? Math.round(b / 1024) + ' KB' : b < 1024 ** 3 ? Math.round(b / 1024 ** 2) + ' MB' : b >= 1024 ** 4 ? (b / 1024 ** 4).toFixed(1) + ' TB' : (b / 1024 ** 3).toFixed(b >= 100 * 1024 ** 3 ? 0 : 1) + ' GB';
+
+function toast(msg, ok) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.add('show'); t.classList.toggle('ok', !!ok);
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 4000);
+}
+
+function tileEl(a, i) {
+  const el = document.createElement('a');
+  el.className = 'tile';
+  if (i !== undefined) { el.href = a.url; el.target = '_blank'; el.rel = 'noopener noreferrer'; el.dataset.i = i; el.draggable = editing; }
+  el.style.setProperty('--app', colorFor(a));
+  el.innerHTML = '<span class="ico"><img alt="" loading="lazy"></span><span class="meta"><b></b><small></small></span><i class="dot" aria-hidden="true"></i><span class="sr status"></span>';
+  const img = el.querySelector('img');
+  img.onerror = () => { const l = document.createElement('span'); l.className = 'letter'; l.textContent = (a.name[0] || '?').toUpperCase(); img.replaceWith(l); };
+  img.src = iconSrc(a);
+  el.querySelector('b').textContent = a.name || 'New app';
+  el.querySelector('small').textContent = a.description || host(a.url || '');
+  return el;
+}
+
+function addTile(group) {
+  const b = document.createElement('button');
+  b.className = 'tile add'; b.dataset.group = group;
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add app';
+  return b;
+}
+
+function render() {
+  document.title = $('#title').textContent = cfg.title;
+  document.body.style.backgroundImage = cfg.wallpaper ? `url(${JSON.stringify(cfg.wallpaper)})` : '';
+  document.body.classList.toggle('editing', editing);
+  $('#editbar').hidden = !editing;
+  $('#editBtn').setAttribute('aria-pressed', editing);
+
+  const q = $('#q').value.trim().toLowerCase();
+  const groups = new Map();
+  cfg.apps.forEach((a, i) => {
+    if (q && !`${a.name} ${a.description || ''} ${a.group || ''}`.toLowerCase().includes(q)) return;
+    const g = a.group || 'Apps';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(i);
+  });
+  if (editing && !groups.size && !q) groups.set('Apps', []);
+
+  groupsEl.replaceChildren();
+  for (const [g, idx] of groups) {
+    const sec = document.createElement('section'); sec.className = 'group';
+    const h = document.createElement('h2'); h.textContent = g;
+    const grid = document.createElement('div'); grid.className = 'grid'; grid.dataset.group = g;
+    idx.forEach(i => grid.append(tileEl(cfg.apps[i], i)));
+    if (editing) grid.append(addTile(g));
+    sec.append(h, grid); groupsEl.append(sec);
+  }
+  if (!groups.size) {
+    const e = document.createElement('p'); e.className = 'empty glass';
+    e.textContent = q ? 'No app matches. Press Enter to search the web.' : 'No apps yet. Click Edit to add your first one.';
+    groupsEl.append(e);
+  }
+  renderStatus();
+}
+
+function renderStatus() {
+  let up = 0, known = 0;
+  for (const u of new Set(cfg.apps.map(a => a.url))) if (u in status) { known++; if (status[u] !== null) up++; }
+  $('#onT').textContent = known ? `${up} / ${known}` : '–';
+  groupsEl.querySelectorAll('.tile[data-i]').forEach(t => {
+    const s = status[cfg.apps[t.dataset.i].url];
+    if (s === undefined) return;
+    t.querySelector('.dot').className = 'dot ' + (s === null ? 'down' : 'up');
+    t.querySelector('.status').textContent = s === null ? ', offline' : ', online';
+    t.title = s === null ? 'Offline' : `Online · ${s} ms`;
+  });
+}
+
+async function load() {
+  const r = await fetch('api/config');
+  if (!r.ok) return toast('Could not load config: ' + (await r.json()).error);
+  cfg = await r.json(); render();
+}
+
+async function save() {
+  try { await dockerApi('PUT', 'api/config', cfg); }
+  catch (err) { toast('Not saved' + (err.message === 'Cancelled' ? '' : ': ' + err.message)); return load(); }
+  render(); pollStatus();
+}
+
+async function pollStatus() {
+  try { status = await (await fetch('api/status')).json(); renderStatus(); } catch {}
+}
+
+function setRing(id, pct, text) {
+  const r = $('#' + id);
+  r.style.setProperty('--p', Math.min(100, pct)); r.firstElementChild.textContent = Math.round(pct) + '%'; $('#' + id + 'T').textContent = text;
+}
+
+async function pollStats() {
+  try {
+    const s = await (await fetch('api/stats')).json();
+    const set = setRing;
+    set('cpu', s.cpu * 100, `${s.cores} cores`);
+    set('mem', s.memUsed / s.memTotal * 100, size(s.memUsed)); $('#memS').textContent = 'of ' + size(s.memTotal);
+    set('disk', s.diskUsed / s.diskTotal * 100, size(s.diskUsed)); $('#diskS').textContent = 'of ' + size(s.diskTotal);
+    const d = Math.floor(s.uptime / 86400), h = Math.floor(s.uptime % 86400 / 3600), m = Math.floor(s.uptime % 3600 / 60);
+    $('#upT').textContent = d ? `${d}d ${h}h` : `${h}h ${m}m`;
+  } catch {}
+}
+
+function tick() {
+  const now = new Date(), hr = now.getHours();
+  $('#clock').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  $('#date').textContent = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  $('#greet').textContent = hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+/* app dialog */
+const form = $('#appForm');
+const formApp = () => { const d = Object.fromEntries(new FormData(form)); for (const k in d) { d[k] = d[k].trim(); if (!d[k]) delete d[k]; } return d; };
+const updatePreview = () => { const a = formApp(); $('#preview').replaceChildren(tileEl({ name: '', url: '', ...a })); };
+
+function openApp(i, group) {
+  const a = i === null ? { name: '', url: '', group: group === 'Apps' ? '' : group } : cfg.apps[i];
+  form.dataset.i = i ?? '';
+  for (const k of ['name', 'url', 'icon', 'group', 'description']) form.elements[k].value = a[k] || '';
+  form.elements.color.value = colorFor(a);
+  $('#appDlgT').textContent = i === null ? 'Add app' : 'Edit app';
+  $('#delBtn').hidden = i === null;
+  $('#groupList').replaceChildren(...[...new Set(cfg.apps.map(x => x.group).filter(Boolean))].map(g => new Option(g)));
+  updatePreview();
+  $('#appDlg').showModal();
+}
+
+form.addEventListener('input', updatePreview);
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const i = form.dataset.i;
+  if (i === '') cfg.apps.push(formApp()); else cfg.apps[i] = formApp();
+  $('#appDlg').close(); await save();
+});
+$('#delBtn').onclick = async () => {
+  const i = +form.dataset.i;
+  if (!confirm(`Delete ${cfg.apps[i].name}?`)) return;
+  cfg.apps.splice(i, 1); $('#appDlg').close(); await save();
+};
+
+/* settings dialog */
+const setForm = $('#setForm');
+$('#setBtn').onclick = () => { setForm.elements.title.value = cfg.title; setForm.elements.wallpaper.value = cfg.wallpaper; $('#setDlg').showModal(); };
+setForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  cfg.title = setForm.elements.title.value.trim(); cfg.wallpaper = setForm.elements.wallpaper.value.trim();
+  $('#setDlg').close(); await save();
+});
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+
+/* edit mode */
+const setEditing = v => { editing = v; render(); };
+$('#editBtn').onclick = () => setEditing(!editing);
+$('#doneBtn').onclick = () => setEditing(false);
+
+groupsEl.addEventListener('click', e => {
+  const t = e.target.closest('.tile');
+  if (!editing || !t) return;
+  e.preventDefault();
+  t.classList.contains('add') ? openApp(null, t.dataset.group) : openApp(+t.dataset.i);
+});
+groupsEl.addEventListener('dragstart', e => { const t = e.target.closest('.tile[data-i]'); dragI = +t.dataset.i; t.classList.add('dragging'); });
+groupsEl.addEventListener('dragend', e => e.target.closest('.tile')?.classList.remove('dragging'));
+groupsEl.addEventListener('dragover', e => { if (dragI !== null && e.target.closest('.grid')) e.preventDefault(); });
+groupsEl.addEventListener('drop', e => {
+  const grid = e.target.closest('.grid');
+  if (dragI === null || !grid) return;
+  e.preventDefault();
+  const t = e.target.closest('.tile[data-i]');
+  const [app] = cfg.apps.splice(dragI, 1);
+  app.group = grid.dataset.group === 'Apps' ? undefined : grid.dataset.group;
+  let to = cfg.apps.length;
+  if (t) { to = +t.dataset.i; if (to > dragI) to--; }
+  cfg.apps.splice(to, 0, app); dragI = null;
+  save();
+});
+groupsEl.addEventListener('keydown', async e => {
+  const t = e.target.closest('.tile[data-i]');
+  if (!editing || !t || !e.altKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  const i = +t.dataset.i, dir = e.key === 'ArrowLeft' ? -1 : 1, g = cfg.apps[i].group || '';
+  let j = i + dir;
+  while (cfg.apps[j] && (cfg.apps[j].group || '') !== g) j += dir;
+  if (!cfg.apps[j]) return;
+  [cfg.apps[i], cfg.apps[j]] = [cfg.apps[j], cfg.apps[i]];
+  await save();
+  groupsEl.querySelector(`.tile[data-i="${j}"]`)?.focus();
+});
+
+/* containers */
+const ctList = $('#ctList'), cts = new Map();
+const ICON = {
+  start: '<path d="M7 4l13 8-13 8z"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+  settings: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"/>',
+  logs: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7"/>', charts: '<path d="M4 20V4M4 20h16M8 16l4-5 3 3 4-6"/>', update: '<path d="M12 19V6M6 12l6-6 6 6M5 21h14"/>',
+  restart: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', stack: '<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/>', remove: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+};
+const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+let view = 'apps', pw = '', ctBusy = false;
+
+function askPassword(wrong) {
+  return new Promise(resolve => {
+    const d = $('#pwDlg'), f = $('#pwForm');
+    f.reset(); $('#pwErr').hidden = !wrong; d.returnValue = '';
+    d.addEventListener('close', () => resolve(d.returnValue === 'ok' ? f.elements.pw.value : null), { once: true });
+    d.showModal();
+  });
+}
+
+// Container changes need the admin password; it is asked once and kept until the page is reloaded.
+async function dockerApi(method, path, body) {
+  for (;;) {
+    const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: body && JSON.stringify(body) });
+    if (r.status === 401) {
+      const p = await askPassword(pw !== '');
+      if (p === null) throw new Error('Cancelled');
+      pw = p; continue;
+    }
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    return j;
+  }
+}
+
+function ctRow(id) {
+  const el = document.createElement('div');
+  el.className = 'ct glass'; el.dataset.id = id;
+  el.innerHTML = `<div class="who"><i class="dot" aria-hidden="true"></i><div class="meta"><a class="name" target="_blank" rel="noopener noreferrer"></a><small class="state"></small></div></div>
+    <div class="m" style="--c:#8b9cff"><small>CPU</small><div class="meter"><i></i></div><span class="cpu"></span></div>
+    <div class="m" style="--c:#f472b6"><small>Memory</small><div class="meter"><i></i></div><span class="mem"></span></div>
+    <div class="m"><small>Net in / out</small><span class="net"></span></div>
+    <div class="acts"><a class="btn open" target="_blank" rel="noopener noreferrer" hidden>Open</a><button class="btn" data-act="toggle"></button><button class="btn" data-act="restart" aria-label="Restart" title="Restart">${svg('restart')}</button><button class="btn" data-act="settings" aria-label="Settings" title="Settings">${svg('settings')}</button><button class="btn" data-act="logs" aria-label="Logs" title="Logs">${svg('logs')}</button><button class="btn" data-act="charts" aria-label="Details and graphs" title="Details and graphs" aria-expanded="false">${svg('charts')}</button><button class="btn primary" data-act="update" aria-label="Update to the newer image" title="Update to the newer image" hidden>${svg('update')}</button><button class="btn danger" data-act="remove" aria-label="Remove" title="Remove">${svg('remove')}</button><button class="btn danger" data-act="unstack" hidden>${svg('stack')}</button></div>
+    <p class="warn" hidden><span></span> <button type="button" class="link" data-act="logs">See why</button></p>`;
+  return el;
+}
+
+let autoNames = [];
+async function loadAuto() {
+  try {
+    const a = await (await fetch('api/auto')).json();
+    autoNames = a.names;
+    for (const r of a.last.filter(r => !r.ok && Date.now() - r.t < 864e5)) toast(`${r.name} could not update itself last night: ${r.message.split('\n')[0]}`);
+  } catch {}
+}
+loadAuto();
+
+// A container's state in words, and whether something is wrong with it.
+function plainState(c) {
+  const s = c.status || '', up = s.match(/^Up (.+?)(?: \(|$)/);
+  if (c.state === 'restarting') return ['Keeps crashing and restarting', 'It starts, stops with an error, and Docker starts it again.'];
+  if (c.state === 'running') {
+    if (/unhealthy/.test(s)) return ['Running, but not answering as it should', 'Its own health check fails.'];
+    if (/health: starting/.test(s)) return ['Starting…'];
+    return ['Running' + (up ? ' for ' + up[1][0].toLowerCase() + up[1].slice(1) : '')];
+  }
+  if (c.state === 'exited') {
+    const code = +((s.match(/Exited \((\d+)\)/) || [])[1] || 0);
+    // 0 is a normal end; 137 and 143 are a stop asked for (killed or terminated)
+    return code && code !== 137 && code !== 143 ? [`Stopped after an error (code ${code})`, 'It stopped by itself with an error.'] : ['Stopped'];
+  }
+  if (c.state === 'paused') return ['Paused'];
+  if (c.state === 'created') return ['Not started yet'];
+  return [c.state];
+}
+
+function renderContainers(list) {
+  list.sort((a, b) => (b.state === 'running') - (a.state === 'running') || a.name.localeCompare(b.name));
+  cts.clear();
+  let cpu = 0, mem = 0, limit = 0, run = 0;
+  list.forEach((c, n) => {
+    cts.set(c.id, c);
+    const el = ctList.querySelector(`[data-id="${c.id}"]`) || ctRow(c.id);
+    if (ctList.children[n] !== el) ctList.insertBefore(el, ctList.children[n] || null);
+    const on = c.state === 'running', has = c.cpu !== undefined;
+    if (on) run++;
+    if (has) { cpu += c.cpu; mem += c.mem; limit = Math.max(limit, c.memLimit); }
+    el.classList.toggle('off', !has);
+    el.querySelector('.dot').className = 'dot' + (on ? ' up' : '');
+    const a = el.querySelector('.name'), w = on && c.web;
+    a.textContent = c.name;
+    if (w) {
+      const host = w.ip || location.hostname, h = host.includes(':') ? `[${host}]` : host;
+      a.href = `${w.https ? 'https' : 'http'}://${h}${w.port ? ':' + w.port : ''}/`;
+      a.title = 'Open ' + a.href;
+    } else { a.removeAttribute('href'); a.removeAttribute('title'); }
+    const [words, problem] = plainState(c);
+    el.querySelector('.state').textContent = words + (autoNames.includes(c.name) ? ' · updates itself' : '');
+    el.classList.toggle('bad', !!problem);
+    const warn = el.querySelector('.warn');
+    warn.hidden = !problem; if (problem) warn.querySelector('span').textContent = problem;
+    const open = el.querySelector('.open');
+    open.hidden = !a.href; if (a.href) open.href = a.href;
+    el.title = `${c.image}` + (c.stack ? ` · part of ${c.stack}` : '');
+    if (el.panel) el.querySelector('.tech').textContent = `Image ${c.image} · ${c.status}` + (c.stack ? ` · stack ${c.stack}` : '') + ` · id ${c.id.slice(0, 12)}`;
+    const [mc, mm] = el.querySelectorAll('.meter i');
+    mc.style.width = (has ? Math.min(100, c.cpu) : 0) + '%';
+    mm.style.width = (has && c.memLimit ? Math.min(100, c.mem / c.memLimit * 100) : 0) + '%';
+    el.querySelector('.cpu').textContent = has ? c.cpu.toFixed(1) + '%' : '–';
+    el.querySelector('.mem').textContent = has ? size(c.mem) : '–';
+    el.querySelector('.net').textContent = has ? `${size(c.rx)} / ${size(c.tx)}` : '–';
+    el.querySelector('[data-act=update]').hidden = !needsUpdate(c);
+    const u = el.querySelector('[data-act=unstack]');
+    u.hidden = !c.stack; u.title = `Remove the whole stack ${c.stack}`; u.setAttribute('aria-label', u.title);
+    const t = el.querySelector('[data-act=toggle]'), k = on ? 'stop' : 'start';
+    if (t.dataset.k !== k) { t.dataset.k = k; t.innerHTML = svg(k); t.title = k === 'stop' ? 'Stop' : 'Start'; t.setAttribute('aria-label', t.title); }
+  });
+  [...ctList.children].forEach(el => cts.has(el.dataset.id) || el.remove());
+  setRing('ctCpu', cpu, cpu.toFixed(1) + '%');
+  setRing('ctMem', limit ? mem / limit * 100 : 0, size(mem)); $('#ctMemS').textContent = limit ? 'of ' + size(limit) : '';
+  $('#ctRunT').textContent = `${run} / ${list.length}`;
+  const n = list.filter(needsUpdate).length, all = $('#updAll');
+  all.hidden = !n; all.textContent = `Update all (${n})`;
+}
+
+/* history charts */
+const HOUR = 3600e3, pct = v => v.toFixed(1) + '%', rate = v => size(v) + '/s';
+
+function chartEl(title, color) {
+  const f = document.createElement('figure');
+  f.className = 'chart'; f.style.setProperty('--c', color);
+  f.innerHTML = '<figcaption><span></span><b>–</b></figcaption><svg viewBox="0 0 300 64" preserveAspectRatio="none" role="img"><path class="a"/><path class="l"/><line class="x" y1="0" y2="64" hidden/></svg><div class="axis"><span>1 h ago</span><span class="pk"></span><span>now</span></div>';
+  f.querySelector('span').textContent = title;
+  const s = f.querySelector('svg'), x = f.querySelector('.x'), b = f.querySelector('b');
+  s.addEventListener('pointermove', e => {
+    if (!f.data || !f.data.pts.length) return;
+    const r = s.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * 300;
+    const p = f.data.pts.reduce((a, c) => Math.abs(c.x - at) < Math.abs(a.x - at) ? c : a);
+    x.setAttribute('x1', p.x); x.setAttribute('x2', p.x); x.removeAttribute('hidden');
+    b.textContent = `${f.data.fmt(p.v)} · ${new Date(p.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+  });
+  s.addEventListener('pointerleave', () => { x.setAttribute('hidden', ''); if (f.data) b.textContent = f.data.now; });
+  return f;
+}
+
+// rows are [time, ...values]; col picks the value. The x axis is always the last hour, so short histories sit on the right.
+// t1 is the server's clock, the one the rows were dated with: this device's may differ. Rows outside the hour are left out.
+function drawChart(f, rows, col, fmt, top, t1) {
+  const vals = rows.filter(r => r[col] != null && r[0] <= t1 && t1 - r[0] <= HOUR), peak = Math.max(0, ...vals.map(r => r[col]));
+  const max = top || peak * 1.2 || 1;
+  const pts = vals.map(r => ({ t: r[0] + Date.now() - t1, v: r[col], x: +(300 - (t1 - r[0]) / HOUR * 300).toFixed(1), y: +(62 - Math.min(1, r[col] / max) * 60).toFixed(1) }));
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join('');
+  f.querySelector('.l').setAttribute('d', line);
+  f.querySelector('.a').setAttribute('d', pts.length ? `${line}L${pts.at(-1).x} 64L${pts[0].x} 64Z` : '');
+  const now = pts.length ? fmt(pts.at(-1).v) : '–';
+  f.data = { pts, fmt, now };
+  if (f.querySelector('.x').hasAttribute('hidden')) f.querySelector('b').textContent = now;
+  f.querySelector('.pk').textContent = pts.length ? 'peak ' + fmt(peak) : 'no data yet';
+  f.querySelector('svg').setAttribute('aria-label', `${f.querySelector('span').textContent}, last hour. Now ${now}, peak ${fmt(peak)}.`);
+}
+
+const hostCharts = {
+  cpu: chartEl('Server CPU', '#8b9cff'), mem: chartEl('Server memory', '#f472b6'), temp: chartEl('Temperature', '#fbbf24'),
+  ccpu: chartEl('Containers CPU', '#8b9cff'), cmem: chartEl('Containers memory', '#f472b6'),
+};
+for (const f of Object.values(hostCharts)) { f.classList.add('glass'); $('#hostCharts').append(f); }
+
+async function pollHistory() {
+  try {
+    const h = await (await fetch('api/history')).json();
+    drawChart(hostCharts.cpu, h.host, 1, pct, 100, h.now);
+    drawChart(hostCharts.mem, h.host, 2, size, h.memTotal, h.now);
+    hostCharts.temp.hidden = !h.host.some(r => r[3] != null);
+    drawChart(hostCharts.temp, h.host, 3, v => v.toFixed(0) + ' °C', 0, h.now);
+    // the containers' totals on the machine's own scale, like the server's two beside them
+    drawChart(hostCharts.ccpu, h.total, 1, pct, 100, h.now);
+    drawChart(hostCharts.cmem, h.total, 2, size, h.memTotal, h.now);
+    for (const el of ctList.querySelectorAll('.ct')) {
+      if (!el.panel) continue;
+      const { rows, now } = await (await fetch('api/history?id=' + el.dataset.id)).json();
+      drawChart(el.panel[0], rows, 1, pct, 0, now); drawChart(el.panel[1], rows, 2, size, 0, now);
+      drawChart(el.panel[2], rows, 3, rate, 0, now); drawChart(el.panel[3], rows, 4, rate, 0, now);
+    }
+  } catch {}
+}
+
+/* updates */
+let upd = {};
+const updated = new Set();
+const needsUpdate = c => upd[c.image] === true && !updated.has(c.id);
+
+$('#updBtn').onclick = async e => {
+  const b = e.currentTarget;
+  b.disabled = true; b.textContent = 'Checking…';
+  try {
+    const r = await fetch('api/updates'), j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    upd = j; updated.clear(); renderContainers([...cts.values()]);
+    const n = [...cts.values()].filter(needsUpdate).length, unknown = Object.values(j).filter(v => v === null).length;
+    toast((n ? `${n} container${n > 1 ? 's have' : ' has'} a newer image.` : 'Everything checked is up to date.') + (unknown ? ` ${unknown} image${unknown > 1 ? 's' : ''} could not be checked.` : ''), true);
+  } catch (err) { toast(err.message); }
+  b.disabled = false; b.textContent = 'Check for updates';
+};
+
+async function updateOne(c) {
+  await dockerApi('POST', `api/containers/${c.id}/update`);
+  updated.add(c.id); // the recreated container gets a new id, so this only hides the button until the next list
+  upd[c.image] = [...cts.values()].some(o => o.id !== c.id && o.image === c.image && !updated.has(o.id));
+}
+
+$('#updAll').onclick = async e => {
+  const todo = [...cts.values()].filter(needsUpdate);
+  if (!confirm(`Update ${todo.length} container${todo.length > 1 ? 's' : ''}? Each one is recreated with the newer image and restarts.`)) return;
+  e.currentTarget.disabled = true;
+  for (const c of todo) {
+    try { await updateOne(c); } catch (err) { if (err.message === 'Cancelled') break; toast(`${c.name}: ${err.message}`); }
+  }
+  e.currentTarget.disabled = false;
+  pollContainers();
+};
+
+/* logs */
+let logId = null, logText = '', logTimer = 0, logBusy = false;
+function showLog() {
+  const pre = $('#logPre'), q = $('#logQ').value.toLowerCase(), bottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
+  pre.textContent = q ? logText.split('\n').filter(l => l.toLowerCase().includes(q)).join('\n') : logText;
+  if (bottom) pre.scrollTop = pre.scrollHeight;
+}
+async function loadLog() {
+  if (logBusy) return;
+  logBusy = true;
+  try { logText = (await dockerApi('GET', `api/containers/${logId}/logs`)).text || 'No log output yet.'; showLog(); }
+  catch (err) { if (err.message === 'Cancelled') $('#logDlg').close(); else { logText = err.message; showLog(); } }
+  logBusy = false;
+}
+$('#logQ').addEventListener('input', showLog);
+$('#logDlg').addEventListener('close', () => clearInterval(logTimer));
+
+async function pollContainers() {
+  if (view !== 'containers' || ctBusy) return;
+  ctBusy = true;
+  const msg = $('#ctMsg');
+  try {
+    const r = await fetch('api/containers'), j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    renderContainers(j);
+    msg.hidden = j.length > 0; msg.textContent = 'No containers yet. Install your first one.';
+  } catch (e) { ctList.replaceChildren(); msg.textContent = e.message; msg.hidden = false; }
+  await pollHistory();
+  ctBusy = false;
+}
+
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  view = b.dataset.view;
+  document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-pressed', t === b));
+  $('#appsView').hidden = view !== 'apps'; $('#ctView').hidden = view !== 'containers'; $('#storeView').hidden = view !== 'store'; $('#editBtn').hidden = view !== 'apps';
+  pollContainers();
+  if (view === 'store') loadStore();
+});
+
+ctList.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const row = btn.closest('.ct'), c = cts.get(row.dataset.id);
+  const act = btn.dataset.act === 'toggle' ? btn.dataset.k : btn.dataset.act;
+  if (act === 'settings') {
+    btn.disabled = true;
+    try { await openInstall(await dockerApi('GET', `api/containers/${c.id}/settings`), c.id); }
+    catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+    btn.disabled = false;
+    return;
+  }
+  if (act === 'logs') {
+    logId = c.id; logText = 'Loading…'; $('#logDlgT').textContent = `Logs · ${c.name}`; $('#logQ').value = '';
+    $('#logDlg').showModal(); showLog(); loadLog(); logTimer = setInterval(loadLog, 3000);
+    return;
+  }
+  if (act === 'backup') {
+    btn.disabled = true; btn.textContent = 'Making the backup…';
+    try {
+      let r;
+      for (;;) {
+        r = await fetch(`api/containers/${c.id}/backup`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } });
+        if (r.status !== 401) break;
+        const p = await askPassword(pw !== '');
+        if (p === null) throw new Error('Cancelled');
+        pw = p;
+      }
+      if (!r.ok) throw new Error((await r.json()).error);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = `${c.name}-backup-${new Date().toISOString().slice(0, 10)}.tar`;
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+      toast(`Backup of ${c.name} saved to your downloads.`, true);
+    } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+    btn.disabled = false; btn.textContent = 'Download a backup';
+    return;
+  }
+  if (act === 'charts') {
+    if (row.panel) { row.panel[0].parentNode.remove(); row.panel = null; }
+    else {
+      row.panel = [chartEl('CPU', '#8b9cff'), chartEl('Memory', '#f472b6'), chartEl('Download', '#34d399'), chartEl('Upload', '#22d3ee')];
+      const box = document.createElement('div'); box.className = 'charts';
+      const tech = document.createElement('p'); tech.className = 'tech';
+      const bk = document.createElement('button'); bk.type = 'button'; bk.className = 'btn'; bk.dataset.act = 'backup';
+      bk.textContent = 'Download a backup'; bk.title = 'Its settings and files in one file. It is stopped for a moment while copied.';
+      const c = cts.get(row.dataset.id);
+      tech.textContent = `Image ${c.image} · ${c.status}` + (c.stack ? ` · stack ${c.stack}` : '') + ` · id ${c.id.slice(0, 12)}`;
+      box.append(tech, bk, ...row.panel); row.append(box);
+      pollHistory();
+    }
+    btn.setAttribute('aria-expanded', !!row.panel);
+    return;
+  }
+  if (act === 'update') {
+    if (!confirm(`Update ${c.name}? It is recreated with the newer image and restarts. Its settings and volumes are kept.`)) return;
+    btn.disabled = true;
+    try { await updateOne(c); toast(`${c.name} updated.`, true); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+    btn.disabled = false;
+    return pollContainers();
+  }
+  if (act === 'remove' && !confirm(`Remove ${c.name}? The container is deleted. Its volumes and folders are kept.`)) return;
+  if (act === 'unstack' && !confirm(`Remove the whole stack ${c.stack}? All its containers and networks are deleted. Volumes and folders are kept.`)) return;
+  btn.disabled = true;
+  try {
+    if (act === 'unstack') await dockerApi('DELETE', `api/stacks/${encodeURIComponent(c.stack)}`);
+    else await dockerApi(act === 'remove' ? 'DELETE' : 'POST', `api/containers/${c.id}` + (act === 'remove' ? '' : '/' + act));
+  }
+  catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+  btn.disabled = false;
+  pollContainers();
+});
+
+const instForm = $('#instForm');
+function setMode(mode) {
+  document.querySelectorAll('[data-mode]').forEach(t => t.setAttribute('aria-pressed', t.dataset.mode === mode));
+  for (const [id, on] of [['instOne', mode === 'one'], ['instStack', mode === 'stack']]) { $('#' + id).hidden = !on; $('#' + id).disabled = !on; }
+  const sel = instForm.elements.network;
+  if (nets.length) loadNetworks(nets.some(n => n.name === sel.value) && (mode === 'one' || sel.value === 'bridge' || isLan(nets.find(n => n.name === sel.value))) ? sel.value : 'bridge');
+}
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+$('#instBtn').onclick = () => openInstall();
+$('#restoreBtn').onclick = () => $('#restoreFile').click();
+$('#restoreFile').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const b = $('#restoreBtn');
+  b.disabled = true; b.textContent = 'Restoring…';
+  try {
+    let r;
+    for (;;) {
+      r = await withProgress(fetch('api/restore', { method: 'POST', headers: { 'Content-Type': 'application/x-tar', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: file }), b, 'Restoring…');
+      if (r.status !== 401) break;
+      const p = await askPassword(pw !== '');
+      if (p === null) throw new Error('Cancelled');
+      pw = p;
+    }
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    toast(`${j.name} is back, with its settings and files.`, true);
+    pollContainers();
+  } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+  b.disabled = false; b.textContent = 'Restore…';
+};
+
+/* networks */
+let nets = [], editId = null;
+const isLan = n => n && (n.driver === 'macvlan' || n.driver === 'ipvlan');
+
+async function loadNetworks(selected = 'bridge') {
+  try { nets = await (await fetch('api/networks')).json(); if (!Array.isArray(nets)) nets = []; } catch { nets = []; }
+  if (!nets.some(n => n.name === 'bridge')) nets.unshift({ name: 'bridge', driver: 'bridge', subnet: '' });
+  const label = n => n.name === 'bridge' ? 'Bridge (default)' : n.name === 'host' ? 'Host (the server\'s own network)'
+    : isLan(n) ? `${n.name}: own address in ${n.subnet || 'my network'}` : `${n.name}: custom network ${n.subnet}`;
+  const sel = instForm.elements.network;
+  const stack = !$('#instStack').disabled;
+  // A stack keeps its own network; it can only get an address on yours added. Host doesn't apply to a stack.
+  const shown = nets.filter(n => !stack || n.name === 'bridge' || isLan(n));
+  sel.replaceChildren(...shown.map(n => new Option(stack && n.name === 'bridge' ? 'The stack\'s own network (default)' : label(n), n.name)));
+  if (!nets.some(isLan)) sel.add(new Option('My network: its own address (set up now)…', NEWLAN));
+  if (!nets.some(n => n.name === selected)) sel.add(new Option(selected, selected));
+  sel.value = selected;
+  $('#lanBtn').hidden = nets.some(isLan);
+  showNet();
+}
+
+const NEWLAN = '\u0000newlan';
+// Picking "My network" with no such network yet: read the server's network card, network and router, and make it
+// (ipvlan, which also works on a VM or on Wi-Fi). Only if they can't be read does the form for them open.
+// The home network, made from what the server's routes say; the name of a macvlan/ipvlan network when there is one.
+async function ensureLan() {
+  try { nets = await (await fetch('api/networks')).json(); } catch { nets = []; }
+  const have = nets.find(isLan);
+  if (have) return have.name;
+  const g = await dockerApi('GET', 'api/lan-guess');
+  if (!g.parent || !g.subnet || !g.gateway) throw new Error('guess');
+  await dockerApi('POST', 'api/networks/lan', { ...g, driver: 'ipvlan' });
+  return 'lan';
+}
+async function setUpLan() {
+  const sel = instForm.elements.network;
+  sel.disabled = true; $('#netHint').textContent = 'Setting up your network…';
+  try {
+    const name = await ensureLan();
+    sel.disabled = false; await loadNetworks(name);
+    instForm.elements.ip.focus();
+  } catch (err) {
+    sel.disabled = false; await loadNetworks('bridge');
+    if (err.message !== 'Cancelled') $('#lanBtn').click();
+  }
+}
+
+function showNet() {
+  if (instForm.elements.network.value === NEWLAN) return setUpLan();
+  const stack = !$('#instStack').disabled;
+  const n = nets.find(x => x.name === instForm.elements.network.value), fixed = n && n.name !== 'bridge' && n.driver !== 'host';
+  $('#ipLabel').hidden = !fixed; instForm.elements.ip.disabled = !fixed;
+  $('#netHint').textContent = !n ? '' : stack ? (isLan(n) ? `The app gets its own address in ${n.subnet} as well, beside the stack's network. Pick a free one outside your router's automatic range, or leave it empty and Docker picks one. Other devices can reach it; the server itself cannot.` : 'Reached through the server\'s address and the ports in the file.')
+    : n.name === 'bridge' ? 'Reached through the server\'s address and the ports above.'
+    : n.driver === 'host' ? 'Uses the server\'s network directly. The ports above are ignored.'
+    : isLan(n) ? `Appears on your network as its own device. Pick a free address in ${n.subnet} outside your router's automatic range, or leave it empty and Docker picks one. The ports above are ignored. Other devices can reach it; the server itself cannot.`
+    : 'A private Docker network. The ports above still apply.';
+}
+instForm.elements.network.addEventListener('change', showNet);
+
+// Ports, folders and variables as rows of two boxes instead of "8080:80" lines. The hidden textarea keeps the
+// line format the server takes, so nothing else changes.
+const PAIRS = [
+  { name: 'ports', sep: ':', last: true, num: true, title: 'Ports: how you open it', help: 'Type the port the app uses (its page says which); you open it at this server\'s address and the port on the left.', l: 'On the server', r: 'In the app', pl: '8080', pr: '80', add: 'Add a port' },
+  { name: 'volumes', sep: ':', title: 'Folders: where it keeps its files', help: 'A folder on the server, and where the app sees it. Files kept here stay when the app is updated or reinstalled.', l: 'Folder on the server', r: 'Folder in the app', pl: '/srv/myapp', pr: '/config', add: 'Add a folder' },
+  { name: 'env', sep: '=', keepEmpty: true, title: 'Options', help: 'Settings the app reads when it starts, as its documentation names them.', l: 'Name', r: 'Value', pl: 'TZ', pr: 'Europe/Bucharest', add: 'Add an option' },
+];
+for (const p of PAIRS) {
+  const ta = instForm.elements[p.name], box = document.createElement('div');
+  box.className = 'pairs';
+  box.innerHTML = '<div class="ptitle"></div><small class="hint"></small><div class="phead" aria-hidden="true"><span></span><span></span><span></span><span></span></div><div class="prows"></div><button type="button" class="btn"></button>';
+  box.querySelector('.ptitle').textContent = p.title; box.querySelector('.hint').textContent = p.help;
+  const head = box.querySelectorAll('.phead span');
+  head[0].textContent = p.l; head[1].textContent = p.sep === '=' ? '=' : '→'; head[2].textContent = p.r;
+  const rows = box.querySelector('.prows'), addBtn = box.querySelector('button');
+  addBtn.textContent = '+ ' + p.add;
+  ta.closest('label').replaceWith(box); box.append(ta); ta.hidden = true;
+  const sync = () => {
+    ta.value = [...rows.children].map(r => {
+      const [a, b] = [...r.querySelectorAll('input')].map(i => i.value.trim());
+      return a && (b || p.keepEmpty) ? a + p.sep + b : '';
+    }).filter(Boolean).join('\n');
+  };
+  const add = (a = '', b = '') => {
+    const r = document.createElement('div');
+    r.className = 'prow';
+    r.innerHTML = `<input spellcheck="false" autocomplete="off"><span aria-hidden="true">${p.sep === '=' ? '=' : '→'}</span><input spellcheck="false" autocomplete="off"><button type="button" class="btn icon" aria-label="Remove">✕</button>`;
+    const [x, y] = r.querySelectorAll('input');
+    x.value = a; y.value = b; x.placeholder = p.pl; y.placeholder = p.pr;
+    x.setAttribute('aria-label', p.l); y.setAttribute('aria-label', p.r);
+    if (p.num) { x.inputMode = 'numeric'; y.inputMode = 'numeric'; }
+    r.querySelector('button').onclick = () => { r.remove(); sync(); if (!rows.children.length) add(); };
+    rows.append(r);
+    return r;
+  };
+  rows.addEventListener('input', sync);
+  addBtn.onclick = () => add().querySelector('input').focus();
+  p.load = () => {
+    rows.replaceChildren();
+    for (const line of ta.value.split('\n').map(v => v.trim()).filter(Boolean)) {
+      const i = p.last ? line.lastIndexOf(p.sep) : line.indexOf(p.sep);
+      i < 0 ? add(line, '') : add(line.slice(0, i), line.slice(i + 1));
+    }
+    if (!rows.children.length) add();
+  };
+}
+
+// One form for both installing (no id) and changing an existing container (id + its current settings).
+async function openInstall(s, id = null) {
+  const f = instForm.elements;
+  editId = id; storeApp = null;
+  instForm.reset(); setMode('one');
+  instForm.querySelector('.modes').hidden = !!id; $('#tileLabel').hidden = !!id; f.cname.disabled = !!id;
+  $('#instDlgT').textContent = id ? `Settings · ${s.name}` : 'Install container';
+  $('#instGo').textContent = id ? 'Save and restart' : 'Install';
+  $('#instErr').hidden = true;
+  const note = $('#instNote');
+  note.hidden = !id;
+  if (id) note.textContent = 'Saving recreates the container with the new settings. Its volumes and folders are kept.' + (s.stack ? ` It belongs to the stack ${s.stack}: installing that stack again resets these changes.` : '');
+  if (s) {
+    f.image.value = s.image; f.cname.value = s.name; f.restart.value = s.restart;
+    f.ports.value = s.ports.join('\n'); f.volumes.value = s.volumes.join('\n'); f.env.value = s.env.join('\n');
+  }
+  await loadNetworks(s ? s.network : 'bridge');
+  f.ip.value = s ? s.ip : '';
+  for (const p of PAIRS) p.load();
+  $('#imgHint').hidden = !!id;
+  $('#autoLabel').hidden = !id;
+  if (id) f.auto.checked = autoNames.includes(s.name);
+  $('#imgHint').textContent = 'Type it and leave the box: Homeport downloads the app and fills in its ports and folders.';
+  $('#instDlg').showModal();
+}
+
+const lanForm = $('#lanForm');
+$('#lanBtn').onclick = async () => {
+  let g = {};
+  try { g = await dockerApi('GET', 'api/lan-guess'); } catch (err) { if (err.message === 'Cancelled') return; }
+  lanForm.reset(); $('#lanErr').hidden = true;
+  for (const k of ['parent', 'subnet', 'gateway']) lanForm.elements[k].value = g[k] || '';
+  $('#lanDlg').showModal();
+};
+lanForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(lanForm));
+  for (const k in d) d[k] = d[k].trim();
+  try { await dockerApi('POST', 'api/networks/lan', d); $('#lanDlg').close(); await loadNetworks('lan'); }
+  catch (err) { if (err.message !== 'Cancelled') { $('#lanErr').textContent = err.message; $('#lanErr').hidden = false; } }
+});
+
+/* app store: the list and the compose files come straight from the CasaOS community store */
+// raw.githubusercontent.com, not jsDelivr: jsDelivr refuses this repository since it passed 50 MB (403 on files it has not cached).
+const STORE = 'https://raw.githubusercontent.com/IceWhaleTech/CasaOS-AppStore/main/Apps/';
+let storeApps = null, storeApp = null;
+
+async function loadStore() {
+  const msg = $('#storeMsg');
+  if (!storeApps) {
+    try { const c = JSON.parse(localStorage.getItem('store')); if (Date.now() - c.t < 864e5) storeApps = c.apps; } catch {}
+  }
+  if (!storeApps) {
+    msg.textContent = 'Loading the app list…'; msg.hidden = false;
+    try {
+      const r = await fetch('https://api.github.com/repos/IceWhaleTech/CasaOS-AppStore/contents/Apps');
+      if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+      storeApps = (await r.json()).filter(x => x.type === 'dir').map(x => x.name);
+      try { localStorage.setItem('store', JSON.stringify({ t: Date.now(), apps: storeApps })); } catch {}
+    } catch (e) { msg.textContent = `Could not load the app list: ${e.message}. This needs internet access from your browser.`; return; }
+  }
+  renderStore();
+}
+
+function renderStore() {
+  const q = $('#storeQ').value.trim().toLowerCase(), list = storeApps.filter(n => n.toLowerCase().includes(q));
+  $('#storeMsg').hidden = list.length > 0; $('#storeMsg').textContent = 'No app matches.';
+  $('#storeGrid').replaceChildren(...list.map(name => {
+    const b = document.createElement('button');
+    b.className = 'tile flat'; b.dataset.app = name; b.style.setProperty('--app', colorFor({ name }));
+    b.innerHTML = '<span class="ico"><img alt="" loading="lazy"></span><span class="meta"><b></b><small>Install</small></span>';
+    const img = b.querySelector('img');
+    img.onerror = () => { const l = document.createElement('span'); l.className = 'letter'; l.textContent = name[0].toUpperCase(); img.replaceWith(l); };
+    img.src = `${STORE}${name}/icon.png`;
+    b.querySelector('b').textContent = name;
+    if (taglines[name]) b.querySelector('small').textContent = taglines[name]; else tagObserver.observe(b);
+    return b;
+  }));
+}
+$('#storeQ').addEventListener('input', () => storeApps && renderStore());
+
+// A store file, fetched once per page load and kept.
+const storeFiles = new Map();
+const storeFile = name => {
+  if (!storeFiles.has(name)) storeFiles.set(name, fetch(`${STORE}${name}/docker-compose.yml`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).catch(e => { storeFiles.delete(name); throw e; }));
+  return storeFiles.get(name);
+};
+// The English text under a key of the x-casaos block, plain or a | block: "description", "tagline", "before_install".
+function storeText(text, key) {
+  // only the app's own block at the top level: services carry "description" keys of their own (for each variable)
+  const lines = text.slice(Math.max(0, text.search(/^x-casaos:/m))).split('\n'), i = lines.findIndex(l => new RegExp(`^\\s*${key}:\\s*$`).test(l));
+  if (i < 0) return '';
+  const ind = lines[i].search(/\S/);
+  for (let j = i + 1; j < lines.length && (lines[j].search(/\S/) > ind || !lines[j].trim()); j++) {
+    const m = lines[j].match(/^(\s*)en_[uU][sS]:\s*(.*)$/);
+    if (!m) continue;
+    if (!/^[|>]/.test(m[2])) return m[2].replace(/^["']|["']$/g, '').trim();
+    const out = [];
+    for (let k = j + 1; k < lines.length && (lines[k].search(/\S/) > m[1].length || !lines[k].trim()); k++) out.push(lines[k].trim());
+    return out.join('\n').trim();
+  }
+  return '';
+}
+const storePick = (text, re) => (text.match(re) || [])[1];
+
+// Each tile says what the app is, read when it scrolls into view and remembered for a day.
+let taglines = {};
+try { const c = JSON.parse(localStorage.getItem('taglines')); if (Date.now() - c.t < 864e5) taglines = c.v; } catch {}
+const tagObserver = new IntersectionObserver(entries => {
+  for (const en of entries) {
+    if (!en.isIntersecting) continue;
+    tagObserver.unobserve(en.target);
+    const name = en.target.dataset.app, small = en.target.querySelector('small');
+    if (taglines[name]) { small.textContent = taglines[name]; continue; }
+    storeFile(name).then(t => {
+      taglines[name] = storeText(t, 'tagline') || storeText(t, 'description').split('\n')[0] || 'Install';
+      small.textContent = taglines[name];
+      try { localStorage.setItem('taglines', JSON.stringify({ t: Date.now(), v: taglines })); } catch {}
+    }).catch(() => {});
+  }
+}, { rootMargin: '200px' });
+
+const appForm = $('#storeForm');
+appForm.elements.own.addEventListener('change', () => { $('#appIpLabel').hidden = !appForm.elements.own.checked; });
+
+$('#storeGrid').addEventListener('click', async e => {
+  const t = e.target.closest('[data-app]');
+  if (!t) return;
+  const name = t.dataset.app;
+  let text;
+  try { text = await storeFile(name); } catch (err) { return toast(`Could not load ${name} from the store (${err.message}).`); }
+  const title = storeText(text, 'title') || name;
+  storeApp = { name: title, slug: slug(name), text, port: storePick(text, /^  port_map:\s*["']?(\d+)["']?\s*$/m),
+    main: storePick(text, /^  main:\s*["']?([\w.-]+)["']?\s*$/m), icon: `${STORE}${name}/icon.png`, tagline: storeText(text, 'tagline') };
+  appForm.reset(); $('#appIpLabel').hidden = true; $('#appErr').hidden = true; $('#appStatus').textContent = '';
+  $('#appDlgST').textContent = title; $('#appTag').textContent = storeApp.tagline;
+  $('#appIco').src = storeApp.icon;
+  $('#appDesc').textContent = storeText(text, 'description') || 'No description in the store for this app.';
+  const tips = storeText(text, 'before_install');
+  $('#appTips').hidden = !tips; $('#appTips').textContent = tips;
+  $('#appDlgS').showModal();
+});
+
+// The whole compose file, for whoever wants to change ports, folders or variables first.
+$('#appCustom').onclick = async () => {
+  const a = storeApp;
+  $('#appDlgS').close();
+  await openInstall();
+  storeApp = a;
+  setMode('stack');
+  instForm.elements.stack.value = a.slug; instForm.elements.compose.value = a.text;
+  const note = $('#instNote');
+  note.textContent = `${a.name}${a.tagline ? ': ' + a.tagline : ''}. This file comes from the CasaOS community store and was not checked by Homeport. Store apps keep their data under /DATA on the server.`;
+  note.hidden = false;
+};
+
+appForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  const a = storeApp, f = appForm.elements, go = $('#appGo'), status = $('#appStatus'), err = $('#appErr');
+  const busy = on => { for (const b of appForm.querySelectorAll('button')) b.disabled = on; f.own.disabled = on; f.ip.disabled = on; };
+  busy(true); err.hidden = true;
+  try {
+    const body = { name: a.slug, compose: a.text, ...(a.main ? { main: a.main } : {}) };
+    if (f.own.checked) {
+      status.textContent = 'Setting up your network…';
+      try { body.network = await ensureLan(); }
+      catch (x) { if (x.message === 'Cancelled') throw x; throw new Error('Homeport could not read your network\'s settings. Use Customize… and choose the network there.'); }
+      if (f.ip.value.trim()) body.ip = f.ip.value.trim();
+    }
+    const r = await withProgress(dockerApi('POST', 'api/stacks', body), status, `Downloading and starting ${a.name}. This can take a few minutes; you can leave this open.`);
+    const port = a.port && ((r.moved || {})[a.port] || a.port);
+    const url = r.ip ? `http://${r.ip}${r.port ? ':' + r.port : ''}` : port ? `http://${location.hostname}:${port}` : '';
+    if (url) { cfg.apps.push({ name: a.name, url, icon: a.icon, ...(a.tagline ? { description: a.tagline.slice(0, 200) } : {}) }); await save(); }
+    $('#appDlgS').close();
+    toast(`${a.name} is installed.` + (url ? ` Its tile is on the Apps page; it opens at ${url}` : '') + (Object.keys(r.moved || {}).length ? ' (a port it wanted was busy, so it got a free one).' : ''), true);
+    pollContainers();
+  } catch (x) {
+    if (x.message !== 'Cancelled') { err.textContent = x.message; err.hidden = false; }
+  }
+  status.textContent = ''; busy(false);
+});
+// Shows the download of whatever is being pulled while `work` runs: "Downloading 45% (120 MB of 260 MB)".
+async function withProgress(work, el, label) {
+  el.textContent = label;
+  const t = setInterval(async () => {
+    try {
+      const all = Object.values(await (await fetch('api/pulls')).json());
+      const done = all.reduce((a, p) => a + p.done, 0), total = all.reduce((a, p) => a + p.total, 0);
+      el.textContent = total ? `Downloading ${Math.floor(done / total * 100)}% (${size(done)} of ${size(total)})` : label;
+    } catch {}
+  }, 1000);
+  try { return await work; } finally { clearInterval(t); el.textContent = ''; }
+}
+
+// Leaving the image box fills the empty ports and folders from what the image declares.
+instForm.elements.image.addEventListener('change', async () => {
+  const f = instForm.elements, image = f.image.value.trim(), hint = $('#imgHint');
+  if (editId || !image || f.ports.value || f.volumes.value) return;
+  try {
+    const info = await withProgress(dockerApi('POST', 'api/image-info', { image }), hint, 'Reading what the app needs…');
+    if (f.image.value.trim() !== image || f.ports.value || f.volumes.value) return;
+    const name = f.cname.value.trim() || slug(image.split('/').pop().split(/[:@]/)[0]);
+    f.ports.value = info.ports.join('\n');
+    f.volumes.value = info.volumes.map(v => `/DATA/AppData/${name}${v.startsWith('/') ? v : '/' + v}:${v}`).join('\n');
+    for (const p of PAIRS) p.load();
+    hint.textContent = info.ports.length || info.volumes.length
+      ? `Filled in from the app: ${info.ports.length} port${info.ports.length === 1 ? '' : 's'} and ${info.volumes.length} folder${info.volumes.length === 1 ? '' : 's'}. Change them if you like.`
+      : 'The app declares no ports or folders: see its page for what it needs.';
+  } catch (err) { hint.textContent = err.message === 'Cancelled' ? '' : err.message.split('\n')[0]; }
+});
+
+instForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = instForm.elements, rows = v => v.split('\n').map(s => s.trim()).filter(Boolean);
+  const stack = !$('#instStack').disabled;
+  const body = stack ? { name: f.stack.value.trim(), compose: f.compose.value, network: f.network.value, ...(storeApp && storeApp.main ? { main: storeApp.main } : {}) }
+    : { image: f.image.value.trim(), ports: rows(f.ports.value), volumes: rows(f.volumes.value), env: rows(f.env.value), network: f.network.value, restart: f.restart.value };
+  if (!f.ip.disabled && f.ip.value.trim()) body.ip = f.ip.value.trim();
+  if (!stack && !editId && f.cname.value.trim()) body.name = f.cname.value.trim();
+  const go = $('#instGo'), err = $('#instErr'), label = go.textContent;
+  go.disabled = true; go.textContent = editId ? 'Saving…' : 'Installing…'; err.hidden = true;
+  try {
+    if (editId) {
+      const before = autoNames.includes(f.cname.value);
+      if (f.auto.checked !== before) { autoNames = (await dockerApi('PUT', `api/containers/${editId}/auto`, { on: f.auto.checked })).names; }
+      await dockerApi('PUT', `api/containers/${editId}/settings`, body);
+    }
+    const r = editId ? null : await withProgress(dockerApi('POST', stack ? 'api/stacks' : 'api/containers', body), $('#instProgress'), 'Downloading and starting. This can take a few minutes.');
+    if (stack && storeApp && (storeApp.port || (r && r.ip))) {
+      // with an address of its own, the app answers there on its own (container-side) port
+      const url = r && r.ip ? `http://${r.ip}${r.port ? ':' + r.port : ''}` : `http://${location.hostname}:${storeApp.port}`;
+      cfg.apps.push({ name: storeApp.name, url, icon: storeApp.icon });
+      await save();
+    }
+    if (!stack && !editId && f.tile.checked && (body.ports.length || body.ip)) {
+      // On the LAN network the container answers on its own address and its own (container-side) port.
+      const [hostPort, ctPort] = (body.ports[0] || '').split('/')[0].split(':');
+      const url = body.ip ? `http://${body.ip}${ctPort ? ':' + ctPort : ''}` : `http://${location.hostname}:${hostPort}`;
+      cfg.apps.push({ name: body.name || body.image.split('/').pop().split(/[:@]/)[0], url });
+      await save();
+    }
+    $('#instDlg').close(); instForm.reset(); pollContainers();
+  } catch (ex) { if (ex.message !== 'Cancelled') { err.textContent = ex.message; err.hidden = false; } }
+  go.disabled = false; go.textContent = label;
+});
+
+/* search */
+$('#q').addEventListener('input', render);
+$('#q').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ''; render(); } });
+$('#searchForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const q = $('#q').value.trim();
+  if (!q) return;
+  const first = groupsEl.querySelector('.tile[data-i]');
+  window.open(first ? first.href : 'https://duckduckgo.com/?q=' + encodeURIComponent(q), '_blank', 'noopener');
+});
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && !e.target.closest('input, textarea, dialog')) { e.preventDefault(); $('#q').focus(); }
+});
+
+tick(); setInterval(tick, 1000);
+load().then(pollStatus); setInterval(pollStatus, 30000);
+pollStats(); setInterval(pollStats, 3000);
+setInterval(pollContainers, 5000);
+</script>
+</body>
+</html>

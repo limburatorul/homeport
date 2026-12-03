@@ -1,0 +1,16 @@
+services:
+  homeport:
+    build: .
+    container_name: homeport
+    ports:
+      - "3000:3000"
+    environment:
+      # Needed to install, start, stop and remove containers from the UI. Empty = those actions are off.
+      ADMIN_PASSWORD: ""
+    volumes:
+      - homeport-data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+
+volumes:
+  homeport-data:
