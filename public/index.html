@@ -180,11 +180,30 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .appdesc { max-height: 38vh; overflow: auto; white-space: pre-line; line-height: 1.5; color: var(--muted); margin-bottom: 12px; }
 .tips { white-space: pre-line; border-left: 3px solid var(--accent); padding-left: 10px; }
 /* store */
-.storehead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 34px 4px 14px; }
-.storehead h2 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -.01em; }
-.storehead .hint { margin: 2px 0 0; }
-.storehead .field { max-width: 340px; height: 42px; border-radius: 999px; padding: 0 16px; }
+.shero { margin: 30px 0 18px; padding: 26px 26px 20px; border-radius: 28px; position: relative; overflow: hidden;
+  background: linear-gradient(120deg, rgba(139,156,255,.30), rgba(244,114,182,.16) 55%, rgba(14,116,144,.20)); }
+.shero::after { content: ''; position: absolute; right: -60px; top: -80px; width: 280px; height: 280px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255,255,255,.16), transparent 70%); }
+.stitle { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.stitle h2 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+.stitle .hint { margin: 4px 0 0; font-size: 13px; }
+.sbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 18px; position: relative; z-index: 1; }
+.ssearch { flex: 1 1 260px; max-width: 520px; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-radius: 999px; background: rgba(0,0,0,.28); border: 1px solid var(--line); }
+.ssearch:focus-within { border-color: var(--accent); }
+.ssearch input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: inherit; font: inherit; outline: none; }
+.sbar select.field { width: auto; height: 44px; border-radius: 999px; padding: 0 14px; }
+.sbar select option { background: #161a2c; }
+.sbar .seg { margin: 0; border-radius: 999px; }
+.sbar .seg button { border-radius: 999px; height: 36px; }
 .cats { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 10px; margin-bottom: 6px; scrollbar-width: thin; }
+/* wide screens: the categories as a list beside the apps */
+@media (min-width: 1000px) {
+  .slayout:has(> .cats:not([hidden])) { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 20px; align-items: start; }
+  .slayout > .cats { position: sticky; top: 86px; flex-direction: column; overflow: auto; max-height: calc(100vh - 110px); padding: 2px; margin: 0; }
+  .slayout > .cats .chip { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 36px; border-radius: 12px; border-color: transparent; background: none; text-align: left; }
+  .slayout > .cats .chip:hover { background: var(--glass); }
+  .slayout > .cats .chip[aria-pressed="true"] { background: var(--glass-2); color: var(--text); border-color: var(--line); }
+}
 .chip { height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--glass); color: var(--muted); font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; white-space: nowrap; flex: none; }
 .chip:hover { color: var(--text); background: var(--glass-2); }
 .chip[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: #0b1020; }
@@ -194,15 +213,21 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .seg button:hover { color: var(--text); }
 .seg button[aria-pressed="true"] { background: var(--glass-2); color: var(--text); }
 .chip:focus-visible, .scard:focus-visible, .menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
-.scard { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 172px; padding: 16px; border-radius: var(--r); border: 1px solid var(--line); color: inherit; font: inherit; text-align: left; cursor: pointer;
+.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+/* hundreds of cards: the ones off screen are not laid out or painted */
+.scard { content-visibility: auto; contain-intrinsic-size: auto 186px; }
+.scard .ico { width: 58px; height: 58px; border-radius: 17px; }
+.scard .ico:has(img) { background: linear-gradient(150deg, #ffffff, #e6eaf6); border-color: rgba(255,255,255,.5); }
+.scard .ico img { width: 38px; height: 38px; }
+.get svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }
+.scard { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 186px; padding: 18px; border-radius: var(--r); border: 1px solid var(--line); color: inherit; font: inherit; text-align: left; cursor: pointer;
   background: linear-gradient(160deg, color-mix(in srgb, var(--app) 24%, transparent), rgba(255,255,255,.035) 62%);
   transition: transform .18s ease, border-color .18s, box-shadow .18s; }
 .scard:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--app) 65%, white 10%); box-shadow: 0 16px 36px -12px color-mix(in srgb, var(--app) 60%, transparent); }
 .shead { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .shead .meta { padding: 0; }
 .shead b { font-size: 16px; }
-.scard .desc { flex: 1; color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.scard .desc { flex: 1; color: var(--muted); font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .sfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tag { font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .get { margin-left: auto; padding: 5px 14px; border-radius: 999px; background: var(--accent); color: #0b1020; font-size: 13px; font-weight: 650; white-space: nowrap; }
@@ -250,6 +275,9 @@ dialog { max-height: calc(100vh - 32px); overflow: auto; }
 
 /* dialogs */
 #askText { margin: 0 0 20px; line-height: 1.5; }
+.yamlrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
+.yamlrow .btn { height: 32px; font-size: 13px; }
+textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .wallrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 14px; }
 .wallrow .hint { flex: 1 1 200px; }
 dialog.wide { width: min(920px, calc(100vw - 32px)); }
@@ -359,17 +387,27 @@ dialog footer .spacer { flex: 1; }
   </section>
 
   <section id="storeView" aria-label="App store" hidden>
-    <div class="storehead">
-      <div><h2>App store</h2><p class="hint" id="storeCount"></p></div>
-      <input class="field" id="storeQ" type="search" placeholder="Search apps" aria-label="Search the app store">
+    <div class="shero glass">
+      <div class="stitle">
+        <div><h2>App store</h2><p class="hint" id="storeCount"></p></div>
+        <button type="button" class="btn" id="yamlBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13l-2 2 2 2M15 13l2 2-2 2"/></svg>Install from YAML…</button>
+      </div>
+      <div class="sbar">
+        <div class="ssearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="storeQ" type="search" placeholder="Search apps" aria-label="Search the app store" autocomplete="off"></div>
+        <select class="field" id="storeSort" aria-label="Sort apps"><option value="">A to Z</option><option value="new">Recently updated</option></select>
+        <div class="seg" id="storeSrc" role="group" aria-label="Store">
+          <button type="button" aria-pressed="true">Community stores</button><button type="button" data-ours aria-pressed="false">Our apps</button>
+        </div>
+      </div>
     </div>
-    <div class="seg" id="storeSrc" role="group" aria-label="Store">
-      <button type="button" aria-pressed="true">Community store</button><button type="button" data-ours aria-pressed="false">Our apps</button>
+    <div class="slayout">
+      <div class="cats" id="storeCats" role="group" aria-label="Categories" hidden></div>
+      <div>
+        <p class="empty glass" id="storeMsg" hidden></p>
+        <div class="sgrid" id="storeGrid"></div>
+      </div>
     </div>
-    <div class="cats" id="storeCats" role="group" aria-label="Categories" hidden></div>
-    <p class="empty glass" id="storeMsg" hidden></p>
-    <div class="sgrid" id="storeGrid"></div>
-    <p class="hint" id="storeNote" style="margin-top:16px">Apps come from the CasaOS community store on GitHub. Nothing is installed until you review the compose file and confirm.</p>
+    <p class="hint" id="storeNote" style="margin-top:16px"></p>
   </section>
 </main>
 
@@ -451,8 +489,9 @@ dialog footer .spacer { flex: 1; }
     </div>
     <fieldset id="instStack" disabled hidden>
       <label>Stack name<input name="stack" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, dash, underscore" placeholder="media" autocomplete="off" spellcheck="false"></label>
-      <label>Compose file<textarea name="compose" required rows="12" placeholder="services:&#10;  sonarr:&#10;    image: lscr.io/linuxserver/sonarr:latest&#10;    ports:&#10;      - 8989:8989&#10;    volumes:&#10;      - /srv/sonarr:/config&#10;    restart: unless-stopped" spellcheck="false"></textarea></label>
-      <small class="hint">Images are pulled first, which can take a few minutes. Use absolute host paths or named volumes: relative paths like ./config will not point where you expect. Installing again under the same name updates the stack.</small>
+      <div class="yamlrow"><span>Compose file</span><button type="button" class="btn" id="yamlOpen">Open a file…</button><input type="file" id="yamlFile" accept=".yml,.yaml,text/yaml,application/yaml" hidden></div>
+      <label><span class="sr">Compose file</span><textarea name="compose" required rows="12" placeholder="services:&#10;  sonarr:&#10;    image: lscr.io/linuxserver/sonarr:latest&#10;    ports:&#10;      - 8989:8989&#10;    volumes:&#10;      - /srv/sonarr:/config&#10;    restart: unless-stopped" spellcheck="false"></textarea></label>
+      <small class="hint">Paste it, open a .yml file or drop one on the box. Images are pulled first, which can take a few minutes. Use absolute host paths or named volumes: relative paths like ./config will not point where you expect. Installing again under the same name updates the stack.</small>
     </fieldset>
     <fieldset id="instOne">
     <label>App image (its name on Docker Hub or another registry)<input name="image" required maxlength="255" placeholder="lscr.io/linuxserver/sonarr:latest" autocomplete="off" spellcheck="false"></label>
@@ -1222,6 +1261,27 @@ function setMode(mode) {
 }
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 $('#instBtn').onclick = () => openInstall();
+// A compose file of one's own, from the store: pasted, opened or dropped. The stack is named after the file, or after
+// its first service when the file is just called compose.yaml or docker-compose.yml.
+$('#yamlBtn').onclick = async () => { await openInstall(); setMode('stack'); instForm.elements.compose.focus(); };
+async function readYaml(file) {
+  if (!file) return;
+  if (file.size > 200000) return toast(T('That file is too big for a compose file.'));
+  const f = instForm.elements, text = await file.text();
+  f.compose.value = text;
+  if (!f.stack.value) {
+    const base = file.name.replace(/\.ya?ml$/i, '');
+    f.stack.value = slug(/^(docker-)?compose$/i.test(base) ? (text.match(/^services:\s*\n[ \t]+([\w.-]+):/m) || [, base])[1] : base).slice(0, 63);
+  }
+}
+$('#yamlOpen').onclick = () => $('#yamlFile').click();
+$('#yamlFile').onchange = e => { readYaml(e.target.files[0]); e.target.value = ''; };
+{
+  const ta = instForm.elements.compose;
+  ta.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); ta.classList.add('drop'); } });
+  ta.addEventListener('dragleave', () => ta.classList.remove('drop'));
+  ta.addEventListener('drop', e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); ta.classList.remove('drop'); readYaml(e.dataTransfer.files[0]); });
+}
 $('#restoreBtn').onclick = () => $('#restoreFile').click();
 $('#restoreFile').onchange = async e => {
   const file = e.target.files[0];
@@ -1395,12 +1455,19 @@ lanForm.addEventListener('submit', async e => {
   catch (err) { if (err.message !== 'Cancelled') { $('#lanErr').textContent = err.message; $('#lanErr').hidden = false; } }
 });
 
-/* app store: the list and the compose files come straight from the CasaOS community store */
-// raw.githubusercontent.com, not jsDelivr: jsDelivr refuses this repository since it passed 50 MB (403 on files it has not cached).
-const STORE = 'https://raw.githubusercontent.com/IceWhaleTech/CasaOS-AppStore/main/Apps/';
-// the store's own files name their pictures on jsDelivr; the same file on GitHub. Anything but http(s) is dropped.
+/* app store: the compose files come straight from community stores in the CasaOS format, on GitHub. The first one
+   wins when two have an app of the same name. */
+const STORES = { 'IceWhaleTech/CasaOS-AppStore': 'CasaOS', 'WisdomSky/LinuxServer-AppStore': 'LinuxServer', 'WisdomSky/CasaOS-Coolstore': 'Coolstore', 'Cp0204/CasaOS-AppStore-Play': 'CasaOS Play' };
+// Every app's list details in one file, made each night from those stores by the Homeport site; the stores themselves
+// are read app by app when it can't be had.
+const STORE_INDEX = 'https://protagonistlabs.app/dl/homeport/store/index.json';
+// raw.githubusercontent.com, not jsDelivr: jsDelivr refuses repositories past 50 MB (403 on files it has not cached).
+let appRepo = {};
+const repoOf = name => appRepo[name] || 'IceWhaleTech/CasaOS-AppStore';
+const appBase = name => `https://raw.githubusercontent.com/${repoOf(name)}/main/Apps/${encodeURIComponent(name)}/`;
+// the stores' files name their pictures on jsDelivr; the same file on GitHub. Anything but http(s) is dropped.
 const storeUrl = u => {
-  u = String(u || '').replace(/^https:\/\/cdn\.jsdelivr\.net\/gh\/IceWhaleTech\/CasaOS-AppStore@main\//, 'https://raw.githubusercontent.com/IceWhaleTech/CasaOS-AppStore/main/');
+  u = String(u || '').replace(/^https:\/\/cdn\.jsdelivr\.net\/gh\/([^/@]+)\/([^/@]+)@([^/]+)\//, 'https://raw.githubusercontent.com/$1/$2/$3/');
   return /^https?:\/\/\S+$/.test(u) ? u : '';
 };
 let storeApps = null, storeApp = null, storeCat = '', storeHave = new Set(), storeReading = '', storeOurs = false;
@@ -1507,7 +1574,7 @@ function ownBlanks(text, pw) {
   return text;
 }
 
-const fetchStore = name => OURS[name] ? Promise.resolve(OURS[name]) : fetch(`${STORE}${name}/docker-compose.yml`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+const fetchStore = name => OURS[name] ? Promise.resolve(OURS[name]) : fetch(appBase(name) + 'docker-compose.yml').then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
 // A store file, fetched once per page load and kept (only the ones opened: the list reads the others without keeping them).
 const storeFiles = new Map();
 const storeFile = name => {
@@ -1538,30 +1605,61 @@ function storeMeta(name, text) {
   const web = u => /^https?:\/\/\S+$/.test(u) ? u : '';
   return {
     title: storeText(text, 'title') || name, tagline: storeText(text, 'tagline'), category: one('category'), developer: one('developer'),
-    author: one('author'), icon: storeUrl(one('icon')) || `${STORE}${name}/icon.png`, version: one('version'), updated: one('update_at'),
+    author: one('author'), icon: storeUrl(one('icon')) || appBase(name) + 'icon.png', version: one('version'), updated: one('update_at'),
     port: one('port_map'), main: one('main'), https: one('scheme') === 'https', website: web(one('website')), repo: web(one('repo')), docs: web(one('docs')),
     arch: list('architectures'), shots: list('screenshot_link').map(storeUrl).filter(Boolean),
   };
 }
 
-// Each app's details, read for the whole list in the background and remembered for a day.
+// Each app's details, read for the whole list and remembered for a day.
 let metas = {};
-try { const c = JSON.parse(localStorage.getItem('storeMeta')); if (Date.now() - c.t < 864e5) metas = c.v; } catch {}
-localStorage.removeItem('taglines'); // the cache this one replaced
+try { const c = JSON.parse(localStorage.getItem('storeMeta2')); if (Date.now() - c.t < 864e5) metas = c.v; } catch {}
+for (const k of ['taglines', 'store', 'storeMeta']) localStorage.removeItem(k); // the caches these replaced
 for (const n in OURS) metas[n] = storeMeta(n, OURS[n]);
+
+// The apps of all the stores: from the index, or, without it, each store's folder list from GitHub.
+async function listStores() {
+  const lists = {};
+  try {
+    const r = await fetch(STORE_INDEX);
+    if (!r.ok) throw new Error(r.status);
+    const idx = (await r.json()).stores;
+    for (const repo in STORES) if (idx[repo]) {
+      lists[repo] = Object.keys(idx[repo]);
+      for (const n of lists[repo]) appRepo[n] ||= repo;
+      for (const n of lists[repo]) if (appRepo[n] === repo) metas[n] = storeMeta(n, idx[repo][n]);
+    }
+  } catch {}
+  let err;
+  await Promise.all(Object.keys(STORES).filter(repo => !lists[repo]).map(async repo => {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${repo}/contents/Apps`);
+      if (!r.ok) throw new Error(T('GitHub answered {status}', { status: r.status }));
+      lists[repo] = (await r.json()).filter(x => x.type === 'dir').map(x => x.name);
+    } catch (e) { err = e; }
+  }));
+  const seen = new Set(Object.keys(OURS)), apps = [];
+  for (const repo in STORES) for (const n of lists[repo] || []) {
+    if (seen.has(n.toLowerCase())) continue;
+    seen.add(n.toLowerCase()); apps.push(n); appRepo[n] = repo;
+  }
+  if (!apps.length) throw err || new Error('empty');
+  return apps;
+}
 
 async function loadStore() {
   const msg = $('#storeMsg');
   if (!storeApps) {
-    try { const c = JSON.parse(localStorage.getItem('store')); if (Date.now() - c.t < 864e5) storeApps = c.apps; } catch {}
+    try { const c = JSON.parse(localStorage.getItem('store2')); if (Date.now() - c.t < 864e5) { storeApps = c.apps; appRepo = c.repos; } } catch {}
   }
   if (!storeApps) {
     msg.textContent = T('Loading the app list…'); msg.hidden = false;
     try {
-      const r = await fetch('https://api.github.com/repos/IceWhaleTech/CasaOS-AppStore/contents/Apps');
-      if (!r.ok) throw new Error(T('GitHub answered {status}', { status: r.status }));
-      storeApps = (await r.json()).filter(x => x.type === 'dir').map(x => x.name);
-      try { localStorage.setItem('store', JSON.stringify({ t: Date.now(), apps: storeApps })); } catch {}
+      storeApps = await listStores();
+      try {
+        localStorage.setItem('store2', JSON.stringify({ t: Date.now(), apps: storeApps, repos: appRepo }));
+        localStorage.setItem('storeMeta2', JSON.stringify({ t: Date.now(), v: metas }));
+      } catch {}
     } catch (e) { msg.textContent = T('Could not load the app list: {error}. This needs internet access from your browser.', { error: e.message }); return; }
   }
   renderStore();
@@ -1584,16 +1682,17 @@ async function readMetas() {
   storeReading = ' ';
   await Promise.all(Array.from({ length: 6 }, work));
   storeReading = '';
-  try { localStorage.setItem('storeMeta', JSON.stringify({ t: Date.now(), v: metas })); } catch {}
+  try { localStorage.setItem('storeMeta2', JSON.stringify({ t: Date.now(), v: metas })); } catch {}
   if (storeCat || $('#storeQ').value.trim()) renderStore(); else { showCount(); renderCats(); }
 }
 
 function storeList() {
-  const q = $('#storeQ').value.trim().toLowerCase();
+  const q = $('#storeQ').value.trim().toLowerCase(), byNew = $('#storeSort').value === 'new';
+  const title = n => (metas[n] || {}).title || n, upd = n => (metas[n] || {}).updated || '';
   return (storeOurs ? Object.keys(OURS) : storeApps || []).filter(n => {
     const m = metas[n] || {};
     return (storeOurs || !storeCat || m.category === storeCat) && (!q || [n, m.title, m.tagline, m.category, m.developer].join(' ').toLowerCase().includes(q));
-  });
+  }).sort((a, b) => (byNew && upd(b).localeCompare(upd(a))) || title(a).localeCompare(title(b), LOCALE, { sensitivity: 'base' }));
 }
 const showCount = () => { $('#storeCount').textContent = TN(storeList().length, '{n} app', '{n} apps') + (storeReading.trim() ? ' · ' + storeReading : ''); };
 
@@ -1625,23 +1724,28 @@ function renderCats() {
 }
 $('#storeCats').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { storeCat = b.dataset.cat; renderStore(); } });
 $('#storeQ').addEventListener('input', () => (storeApps || storeOurs) && renderStore());
+$('#storeSort').addEventListener('change', () => (storeApps || storeOurs) && renderStore());
 $('#storeSrc').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   storeOurs = b.hasAttribute('data-ours');
   for (const x of $('#storeSrc').children) x.setAttribute('aria-pressed', x === b);
-  $('#storeNote').textContent = T(storeOurs ? 'Apps made by Protagonist Labs, the makers of Homeport.' : 'Apps come from the CasaOS community store on GitHub. Nothing is installed until you review the compose file and confirm.');
+  storeNote();
   renderStore(); refreshHave();
 });
+const storeNote = () => { $('#storeNote').textContent = T(storeOurs ? 'Apps made by Protagonist Labs, the makers of Homeport.' : 'Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.'); };
+storeNote();
 
-// A card in the list (made, or with only the found one returned); fillCard puts in whatever is known so far.
+// A card in the list (made once and kept, or with only the shown one returned); fillCard puts in whatever is known so far.
+const cards = new Map();
 function storeCard(name, find) {
   if (find) return $('#storeGrid').querySelector(`[data-app="${CSS.escape(name)}"]`);
+  if (cards.has(name)) return cards.get(name);
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'scard glass'; b.dataset.app = name; b.style.setProperty('--app', colorFor({ name }));
   b.innerHTML = '<span class="shead"><span class="ico"><span class="letter"></span></span><span class="meta"><b></b><small></small></span></span><span class="desc"></span><span class="sfoot"><span class="tag"></span><span class="get"></span></span>';
   b.querySelector('.letter').textContent = name[0].toUpperCase();
-  fillCard(b);
+  fillCard(b); cards.set(name, b);
   return b;
 }
 function fillCard(b) {
@@ -1650,7 +1754,8 @@ function fillCard(b) {
   b.querySelector('small').textContent = m.developer || '';
   b.querySelector('.desc').textContent = m.tagline || '';
   const tag = b.querySelector('.tag'); tag.textContent = m.category || ''; tag.hidden = !m.category;
-  const get = b.querySelector('.get'); get.textContent = T(have ? 'Installed' : 'Install'); get.classList.toggle('have', have);
+  const get = b.querySelector('.get'); get.innerHTML = have ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M5 20h14"/></svg>';
+  get.append(T(have ? 'Installed' : 'Install')); get.classList.toggle('have', have);
   if (m.icon && !b.querySelector('img')) {
     const ico = b.querySelector('.ico'), letter = ico.firstElementChild, img = new Image();
     img.alt = ''; img.loading = 'lazy'; img.onerror = () => img.replaceWith(letter);
@@ -1687,7 +1792,7 @@ async function openStoreApp(name) {
   const m = metas[name] = storeMeta(name, text);
   await freshCts();
   const c = stackMain(slug(name)), url = c && webUrl(c);
-  storeApp = { name: m.title, slug: slug(name), text, port: m.port, main: m.main, icon: m.icon, tagline: m.tagline, https: m.https, ours: !!OURS[name] };
+  storeApp = { name: m.title, slug: slug(name), text, port: m.port, main: m.main, icon: m.icon, tagline: m.tagline, https: m.https, ours: !!OURS[name], store: STORES[repoOf(name)] };
   appForm.reset(); $('#appIpLabel').hidden = true; $('#appErr').hidden = true; $('#appStatus').textContent = '';
   $('#appDlgST').textContent = m.title; $('#appTag').textContent = m.tagline;
   $('#appCat').textContent = m.category; $('#appCat').hidden = !m.category;
@@ -1704,7 +1809,8 @@ async function openStoreApp(name) {
   const images = [...new Set([...text.matchAll(/^[ \t]*image:[ \t]*["']?([^\s"'#]+)/gm)].map(x => x[1]))];
   $('#appFacts').replaceChildren();
   addFacts($('#appFacts'), [[T('Category'), m.category], [T('Developer'), m.developer], [T('Packaged by'), m.author], [T('Version'), m.version],
-    [T('Updated'), day(m.updated)], [T('Platforms'), m.arch.join(', ')], [T('Web port'), m.port], [T('Images'), images.join('\n')]]);
+    [T('Updated'), day(m.updated)], [T('Platforms'), m.arch.join(', ')], [T('Web port'), m.port], [T('Images'), images.join('\n')],
+    [T('Store'), OURS[name] ? 'Protagonist Labs' : outLink(`https://github.com/${repoOf(name)}`, STORES[repoOf(name)])]]);
   const links = [[T('Website'), m.website], [T('Source code'), m.repo], [T('Documentation'), m.docs]].filter(l => l[1]);
   $('#appLinks').replaceChildren(...links.map(([t, u]) => outLink(u, t + ' ↗', 'btn')));
   $('#appLinks').hidden = !links.length;
@@ -1736,7 +1842,7 @@ $('#appCustom').onclick = async () => {
   try { text = ownBlanks(text, appForm.elements.pw.value); } catch {} // not opened by the server's address: the blank stays for them to fill
   instForm.elements.stack.value = a.slug; instForm.elements.compose.value = text;
   const note = $('#instNote');
-  note.textContent = `${a.name}${a.tagline ? ': ' + a.tagline : ''}. ` + T(a.ours ? 'This file comes from Protagonist Labs, the makers of Homeport.' : 'This file comes from the CasaOS community store and was not checked by Homeport. Store apps keep their data under /DATA on the server.');
+  note.textContent = `${a.name}${a.tagline ? ': ' + a.tagline : ''}. ` + (a.ours ? T('This file comes from Protagonist Labs, the makers of Homeport.') : T('This file comes from the {store} community store and was not checked by Homeport. Store apps keep their data under /DATA on the server.', { store: a.store }));
   note.hidden = false;
 };
 
