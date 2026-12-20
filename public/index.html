@@ -1796,7 +1796,7 @@ instForm.addEventListener('submit', async e => {
       if (stack && storeApp) tile = { name: storeApp.name, icon: storeApp.icon, port: storeApp.port || '', host: location.hostname };
       if (!stack && f.tile.checked && (body.ports.length || body.ip)) {
         // On the LAN network the container answers on its own address and its own (container-side) port.
-        const [hostPort, ctPort] = (body.ports[0] || '').split('/')[0].split(':');
+        const [hostPort, ctPort] = (body.ports[0] || '').split('/')[0].split(':').slice(-2); // an address may come first
         const url = body.ip ? `http://${body.ip}${ctPort ? ':' + ctPort : ''}` : `http://${location.hostname}:${hostPort}`;
         tile = { name: body.name || body.image.split('/').pop().split(/[:@]/)[0], url };
       }

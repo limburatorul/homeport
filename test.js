@@ -13,6 +13,10 @@ assert(!valid(null));
 const spec = installSpec({ image: 'lscr.io/linuxserver/sonarr', name: 'sonarr', ports: ['8989:8989', '53:53/udp'], volumes: ['/srv/sonarr:/config'], env: ['TZ=Europe/Bucharest'] });
 assert.equal(spec.ref, 'lscr.io/linuxserver/sonarr:latest');
 assert.deepEqual(spec.body.HostConfig.PortBindings, { '8989/tcp': [{ HostPort: '8989' }], '53/udp': [{ HostPort: '53' }] });
+// A bind address is kept, so saving settings doesn't open a port that was local only.
+assert.deepEqual(installSpec({ image: 'nginx', ports: ['127.0.0.1:3090:3000', '[::1]:53:53/udp'], volumes: [], env: [] }).body.HostConfig.PortBindings,
+  { '3000/tcp': [{ HostPort: '3090', HostIp: '127.0.0.1' }], '53/udp': [{ HostPort: '53', HostIp: '::1' }] });
+assert.throws(() => installSpec({ image: 'nginx', ports: ['999.1.1.1:80:80'], volumes: [], env: [] }));
 assert.equal(installSpec({ image: 'localhost:5000/app', ports: [], volumes: [], env: [] }).ref, 'localhost:5000/app:latest');
 assert.equal(installSpec({ image: 'nginx:1.27', ports: [], volumes: [], env: [] }).ref, 'nginx:1.27');
 const bad = b => assert.throws(() => installSpec({ image: 'nginx', ports: [], volumes: [], env: [], ...b }));

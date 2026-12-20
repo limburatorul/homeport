@@ -408,7 +408,8 @@ async function recreate(id, edit) {
   await docker('DELETE', `/containers/${id}?force=1`);
 }
 
-const PORT_MAP = /^(\d{1,5}):(\d{1,5})(?:\/(tcp|udp))?$/;
+// [address:]host:container[/udp]; the address (IPv4, or IPv6 in brackets) limits where the port is published.
+const PORT_MAP = /^(?:(\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:]+\]):)?(\d{1,5}):(\d{1,5})(?:\/(tcp|udp))?$/;
 const NET = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 const lines = v => Array.isArray(v) && v.length <= 50 && v.every(s => typeof s === 'string' && s.length <= 500);
@@ -422,9 +423,10 @@ function installSpec(b) {
   for (const p of b.ports) {
     const m = p.match(PORT_MAP);
     if (!m) throw httpError(400, `Invalid port "${p}". Use host:container, e.g. 8080:80`);
-    const key = `${m[2]}/${m[3] || 'tcp'}`;
+    if (m[1] && !m[1].startsWith('[') && !IPV4.test(m[1])) throw httpError(400, `Invalid address in port "${p}"`);
+    const key = `${m[3]}/${m[4] || 'tcp'}`;
     exposed[key] = {};
-    (bindings[key] ||= []).push({ HostPort: m[1] });
+    (bindings[key] ||= []).push({ HostPort: m[2], ...(m[1] ? { HostIp: m[1].replace(/^\[|\]$/g, '') } : {}) });
   }
   for (const v of b.volumes) if (!/^[^:]+:.+/.test(v)) throw httpError(400, `Invalid volume "${v}". Use /host/path:/container/path`);
   for (const e of b.env) if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(e)) throw httpError(400, `Invalid variable "${e}". Use NAME=value`);
@@ -497,7 +499,10 @@ async function settings(id) {
   const old = JSON.parse(await docker('GET', `/images/${c.Image}/json`)).Config || {};
   const ports = [];
   for (const [k, v] of Object.entries(c.HostConfig.PortBindings || {})) {
-    for (const bound of v || []) ports.push(`${bound.HostPort}:${k.replace('/tcp', '')}`);
+    for (const bound of v || []) {
+      const ip = ['', '0.0.0.0', '::'].includes(bound.HostIp || '') ? '' : bound.HostIp.includes(':') ? `[${bound.HostIp}]:` : `${bound.HostIp}:`;
+      ports.push(`${ip}${bound.HostPort}:${k.replace('/tcp', '')}`);
+    }
   }
   return {
     name: c.Name.replace(/^\//, ''), image: c.Config.Image, ports, volumes: c.HostConfig.Binds || [],
