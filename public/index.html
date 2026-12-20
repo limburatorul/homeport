@@ -124,6 +124,11 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .cthead h2 { margin: 0; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); }
 .ct { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 120px auto; align-items: center; gap: 18px;
   margin-top: 10px; padding: 12px 12px 12px 18px; border-radius: 18px; }
+/* The rows share the list's columns, so CPU, memory and network line up whatever the name and however many buttons. */
+@media (min-width: 801px) {
+  #ctList { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 120px auto; column-gap: 18px; }
+  #ctList > .ct { grid-column: 1 / -1; grid-template-columns: subgrid; }
+}
 .who { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .who .dot { position: static; flex: none; }
 .m small { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
@@ -244,6 +249,9 @@ dialog { max-height: calc(100vh - 32px); overflow: auto; }
 .chart .axis { display: flex; justify-content: space-between; margin-top: 5px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 4px; }
 
 /* dialogs */
+#askText { margin: 0 0 20px; line-height: 1.5; }
+.wallrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 14px; }
+.wallrow .hint { flex: 1 1 200px; }
 dialog.wide { width: min(920px, calc(100vw - 32px)); }
 #logPre { height: min(60vh, 520px); margin: 12px 0 0; padding: 12px; overflow: auto; border-radius: 12px; background: rgba(0,0,0,.35); font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .toast.ok { background: rgba(20,83,45,.94); }
@@ -523,11 +531,27 @@ dialog footer .spacer { flex: 1; }
   </form>
 </dialog>
 
+<dialog id="askDlg" aria-labelledby="askText">
+  <form method="dialog">
+    <p id="askText"></p>
+    <footer>
+      <span class="spacer"></span>
+      <button class="btn" value="">Cancel</button>
+      <button class="btn primary" id="askOk" value="ok"></button>
+    </footer>
+  </form>
+</dialog>
+
 <dialog id="setDlg" aria-labelledby="setDlgT">
   <form id="setForm">
     <h2 id="setDlgT">Settings</h2>
     <label>Dashboard name<input name="title" required maxlength="100"></label>
-    <label>Wallpaper URL<input name="wallpaper" type="url" pattern="https?://\S+" placeholder="Empty = built-in gradient"></label>
+    <label>Wallpaper URL<input name="wallpaper" pattern="(https?://|wallpaper\?v=)\S+" placeholder="Empty = built-in gradient" spellcheck="false" autocomplete="off"></label>
+    <div class="wallrow">
+      <button type="button" class="btn" id="wallUp">Upload a picture…</button>
+      <input type="file" id="wallFile" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden>
+      <small class="hint" id="wallNote" role="status">JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on the server.</small>
+    </div>
     <label>Language<select id="langSel"></select></label>
     <footer>
       <span class="spacer"></span>
@@ -739,7 +763,7 @@ form.addEventListener('submit', async e => {
 });
 $('#delBtn').onclick = async () => {
   const i = +form.dataset.i;
-  if (!confirm(T('Delete {name}?', { name: cfg.apps[i].name }))) return;
+  if (!await ask(T('Delete {name}?', { name: cfg.apps[i].name }), T('Delete'), true)) return;
   cfg.apps.splice(i, 1); $('#appDlg').close(); await save();
 };
 
@@ -748,13 +772,42 @@ const setForm = $('#setForm'), langSel = $('#langSel');
 langSel.replaceChildren(new Option(T('Automatic (like this browser)'), ''), ...Object.entries(LANGS).map(([c, n]) => Object.assign(new Option(n, c), { lang: c === 'zh' ? 'zh-CN' : c === 'zh-Hant' ? 'zh-TW' : c })));
 langSel.value = LANGS[localStorage.getItem('lang')] ? localStorage.getItem('lang') : '';
 langSel.onchange = () => { localStorage.setItem('lang', langSel.value); location.reload(); };
-$('#setBtn').onclick = () => { setForm.elements.title.value = cfg.title; setForm.elements.wallpaper.value = cfg.wallpaper; $('#setDlg').showModal(); };
+$('#setBtn').onclick = () => {
+  setForm.elements.title.value = cfg.title; setForm.elements.wallpaper.value = cfg.wallpaper;
+  $('#wallNote').textContent = T('JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on the server.');
+  $('#setDlg').showModal();
+};
 setForm.addEventListener('submit', async e => {
   e.preventDefault();
   cfg.title = setForm.elements.title.value.trim(); cfg.wallpaper = setForm.elements.wallpaper.value.trim();
   $('#setDlg').close(); await save();
 });
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+// The picture goes to the server at once; the wallpaper changes when Settings is saved, like a typed URL.
+$('#wallUp').onclick = () => $('#wallFile').click();
+$('#wallFile').onchange = async e => {
+  const file = e.target.files[0], b = $('#wallUp');
+  e.target.value = '';
+  if (!file) return;
+  b.disabled = true;
+  try {
+    setForm.elements.wallpaper.value = (await dockerApi('POST', 'api/wallpaper', file)).wallpaper;
+    $('#wallNote').textContent = T('{name} is uploaded. Press Save to use it.', { name: file.name });
+  } catch (err) { if (err.message !== 'Cancelled') $('#wallNote').textContent = err.message; }
+  b.disabled = false;
+};
+
+// The page's own yes/no question, in place of the browser's confirm(). Resolves true only for the yes button;
+// Esc and Cancel say no. For a destructive yes, Cancel has the focus, so Enter doesn't delete anything.
+function ask(text, yes, danger = false) {
+  const d = $('#askDlg'), ok = $('#askOk');
+  $('#askText').textContent = text;
+  ok.textContent = yes; ok.className = danger ? 'btn danger' : 'btn primary';
+  d.returnValue = '';
+  d.showModal();
+  (danger ? d.querySelector('button[value=""]') : ok).focus();
+  return new Promise(done => d.addEventListener('close', () => done(d.returnValue === 'ok'), { once: true }));
+}
 
 /* edit mode */
 const setEditing = v => { editing = v; render(); };
@@ -820,7 +873,8 @@ function askPassword(wrong) {
 // Container changes need the admin password; it is asked once and kept until the page is reloaded.
 async function dockerApi(method, path, body) {
   for (;;) {
-    const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: body && JSON.stringify(body) });
+    const raw = body instanceof Blob; // a file goes as it is
+    const r = await fetch(path, { method, headers: { 'Content-Type': raw ? body.type || 'application/octet-stream' : 'application/json', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: raw ? body : body && JSON.stringify(body) });
     if (r.status === 401) {
       const p = await askPassword(pw !== '');
       if (p === null) throw new Error('Cancelled');
@@ -1038,12 +1092,12 @@ async function updateOne(c) {
 
 $('#updAll').onclick = async e => {
   const todo = [...cts.values()].filter(needsUpdate);
-  if (!confirm(TN(todo.length, 'Update {n} container? It is recreated with the newer image and restarts.', 'Update {n} containers? Each one is recreated with the newer image and restarts.'))) return;
-  e.currentTarget.disabled = true;
+  if (!await ask(TN(todo.length, 'Update {n} container? It is recreated with the newer image and restarts.', 'Update {n} containers? Each one is recreated with the newer image and restarts.'), T('Update'))) return;
+  $('#updAll').disabled = true;
   for (const c of todo) {
     try { await updateOne(c); } catch (err) { if (err.message === 'Cancelled') break; toast(`${c.name}: ${err.message}`); }
   }
-  e.currentTarget.disabled = false;
+  $('#updAll').disabled = false;
   pollContainers();
 };
 
@@ -1141,14 +1195,14 @@ ctList.addEventListener('click', async e => {
     return;
   }
   if (act === 'update') {
-    if (!confirm(T('Update {name}? It is recreated with the newer image and restarts. Its settings and volumes are kept.', { name: c.name }))) return;
+    if (!await ask(T('Update {name}? It is recreated with the newer image and restarts. Its settings and volumes are kept.', { name: c.name }), T('Update'))) return;
     btn.disabled = true;
     try { await updateOne(c); toast(T('{name} updated.', { name: c.name }), true); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
     btn.disabled = false;
     return pollContainers();
   }
-  if (act === 'remove' && !confirm(T('Remove {name}? The container is deleted. Its volumes and folders are kept.', { name: c.name }))) return;
-  if (act === 'unstack' && !confirm(T('Remove the whole stack {stack}? All its containers and networks are deleted. Volumes and folders are kept.', { stack: c.stack }))) return;
+  if (act === 'remove' && !await ask(T('Remove {name}? The container is deleted. Its volumes and folders are kept.', { name: c.name }), T('Remove'), true)) return;
+  if (act === 'unstack' && !await ask(T('Remove the whole stack {stack}? All its containers and networks are deleted. Volumes and folders are kept.', { stack: c.stack }), T('Remove'), true)) return;
   btn.disabled = true;
   try {
     if (act === 'unstack') await dockerApi('DELETE', `api/stacks/${encodeURIComponent(c.stack)}`);
@@ -1871,9 +1925,9 @@ const ctItems = c => {
 // Takes an app away: its container, or every container of its stack, and the tiles that pointed at them.
 // Folders and volumes stay, so installing it again finds its data.
 async function uninstall(c, name) {
-  if (!confirm(c.stack
+  if (!await ask(c.stack
     ? T('Uninstall {name}? All containers of {stack} are deleted. Its folders and volumes are kept, so installing it again finds its data.', { name, stack: c.stack })
-    : T('Uninstall {name}? The container is deleted. Its folders and volumes are kept, so installing it again finds its data.', { name }))) return false;
+    : T('Uninstall {name}? The container is deleted. Its folders and volumes are kept, so installing it again finds its data.', { name }), T('Uninstall'), true)) return false;
   const all = await freshCts(), mine = x => !!x && (c.stack ? x.stack === c.stack : x.id === c.id);
   try { await dockerApi('DELETE', c.stack ? `api/stacks/${encodeURIComponent(c.stack)}` : `api/containers/${c.id}`); }
   catch (err) { if (err.message !== 'Cancelled') toast(err.message); return false; }
@@ -1886,8 +1940,8 @@ async function uninstall(c, name) {
   return true;
 }
 
-function removeTile(i) {
-  if (!confirm(T('Delete {name}?', { name: cfg.apps[i].name }))) return;
+async function removeTile(i) {
+  if (!await ask(T('Delete {name}?', { name: cfg.apps[i].name }), T('Delete'), true)) return;
   cfg.apps.splice(i, 1); save();
 }
 

@@ -31,12 +31,25 @@ const DEFAULT = {
 };
 
 const isUrl = s => typeof s === 'string' && /^https?:\/\/\S+$/i.test(s);
+
+// An uploaded wallpaper: one file in the data folder, which the config names as "wallpaper?v=<time>" so a new one
+// isn't taken from the browser's cache. Only pictures a browser shows without running anything (no SVG).
+const WALL = path.join(DATA, 'wallpaper');
+const WALL_MAX = 20 * 1024 * 1024;
+function pictureType(b) {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.toString('latin1', 0, 4) === 'GIF8') return 'image/gif';
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  if (b.toString('latin1', 4, 8) === 'ftyp' && /^avi[fs]$/.test(b.toString('latin1', 8, 12))) return 'image/avif';
+  return null;
+}
 const optStr = v => v === undefined || (typeof v === 'string' && v.length <= 500);
 
 // Config comes from the browser: only accept the shape the UI renders.
 function valid(c) {
   return !!c && typeof c.title === 'string' && c.title.length <= 100
-    && (c.wallpaper === '' || isUrl(c.wallpaper))
+    && (c.wallpaper === '' || isUrl(c.wallpaper) || /^wallpaper\?v=\d{1,15}$/.test(c.wallpaper))
     && Array.isArray(c.apps) && c.apps.length <= 500
     && c.apps.every(a => !!a && typeof a.name === 'string' && a.name.trim() !== '' && a.name.length <= 100
       && isUrl(a.url) && optStr(a.icon) && optStr(a.group) && optStr(a.description)
@@ -619,12 +632,12 @@ async function restore(buf) {
   return { id: created.Id, name: s.name };
 }
 
-async function readBytes(req, max) {
+async function readBytes(req, max, size = '1 GB') {
   const chunks = [];
   let n = 0;
   for await (const c of req) {
     n += c.length;
-    if (n > max) throw httpError(413, 'This file is too big (over 1 GB).');
+    if (n > max) throw httpError(413, `This file is too big (over ${size}).`);
     chunks.push(c);
   }
   return Buffer.concat(chunks);
@@ -894,6 +907,21 @@ async function handle(req, res) {
     return fs.existsSync(file) ? send(200, fs.readFileSync(file), 'application/json; charset=utf-8') : send(404, { error: 'Not found' });
   }
   if (get && url === '/api/config') return send(200, readConfig());
+  if (get && url === '/wallpaper') {
+    if (!fs.existsSync(WALL)) return send(404, { error: 'Not found' });
+    const b = fs.readFileSync(WALL);
+    res.writeHead(200, { 'Content-Type': pictureType(b) || 'application/octet-stream', 'Cache-Control': 'max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+    return res.end(b);
+  }
+  if (req.method === 'POST' && url === '/api/wallpaper') {
+    if (PASSWORD) requireAdmin(req); // the same rule as the tiles and title
+    const b = await readBytes(req, WALL_MAX, '20 MB');
+    if (!pictureType(b)) return send(400, { error: 'This is not a picture Homeport can show. Use a JPEG, PNG, WebP, GIF or AVIF file.' });
+    fs.mkdirSync(DATA, { recursive: true });
+    fs.writeFileSync(WALL + '.tmp', b);
+    fs.renameSync(WALL + '.tmp', WALL);
+    return send(200, { wallpaper: `wallpaper?v=${Date.now()}` });
+  }
   if (get && url === '/api/stats') return send(200, stats());
   if (get && url === '/api/status') {
     const urls = [...new Set(readConfig().apps.map(a => a.url))];
@@ -922,4 +950,4 @@ if (require.main === module && helper) {
   setInterval(autoTick, 5 * 60e3);
 }
 
-module.exports = { valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { pictureType, valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

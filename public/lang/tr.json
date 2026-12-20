@@ -272,5 +272,9 @@
   "Password for its first web account (8 characters or more)": "İlk web hesabının parolası (en az 8 karakter)",
   "Apps made by Protagonist Labs, the makers of Homeport.": "Homeport'un yapımcısı Protagonist Labs'in uygulamaları.",
   "This file comes from Protagonist Labs, the makers of Homeport.": "Bu dosya Homeport'un yapımcısı Protagonist Labs'ten geliyor.",
-  "This app needs the server's address on your home network. Open Homeport by that address (like http://192.168.1.10:3000), or use Customize… and put it in place of {v}.": "Bu uygulama sunucunun ev ağındaki adresine ihtiyaç duyar. Homeport'u o adresle açın (ör. http://192.168.1.10:3000) ya da Özelleştir… ile {v} yerine yazın."
+  "This app needs the server's address on your home network. Open Homeport by that address (like http://192.168.1.10:3000), or use Customize… and put it in place of {v}.": "Bu uygulama sunucunun ev ağındaki adresine ihtiyaç duyar. Homeport'u o adresle açın (ör. http://192.168.1.10:3000) ya da Özelleştir… ile {v} yerine yazın.",
+  "Update": "Güncelleştir",
+  "Upload a picture…": "Resim yükle…",
+  "JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on the server.": "JPEG, PNG, WebP, GIF veya AVIF, en çok 20 MB. Sunucuda saklanır.",
+  "{name} is uploaded. Press Save to use it.": "{name} yüklendi. Kullanmak için Kaydet'e basın."
 }

@@ -272,5 +272,9 @@
   "Password for its first web account (8 characters or more)": "Mot de passe de son premier compte web (8 caractères ou plus)",
   "Apps made by Protagonist Labs, the makers of Homeport.": "Applications de Protagonist Labs, les créateurs de Homeport.",
   "This file comes from Protagonist Labs, the makers of Homeport.": "Ce fichier vient de Protagonist Labs, les créateurs de Homeport.",
-  "This app needs the server's address on your home network. Open Homeport by that address (like http://192.168.1.10:3000), or use Customize… and put it in place of {v}.": "Cette application a besoin de l'adresse du serveur sur votre réseau domestique. Ouvrez Homeport par cette adresse (comme http://192.168.1.10:3000), ou utilisez Personnaliser… et mettez-la à la place de {v}."
+  "This app needs the server's address on your home network. Open Homeport by that address (like http://192.168.1.10:3000), or use Customize… and put it in place of {v}.": "Cette application a besoin de l'adresse du serveur sur votre réseau domestique. Ouvrez Homeport par cette adresse (comme http://192.168.1.10:3000), ou utilisez Personnaliser… et mettez-la à la place de {v}.",
+  "Update": "Mettre à jour",
+  "Upload a picture…": "Envoyer une image…",
+  "JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on the server.": "JPEG, PNG, WebP, GIF ou AVIF, jusqu'à 20 Mo. Elle est conservée sur le serveur.",
+  "{name} is uploaded. Press Save to use it.": "{name} est envoyée. Cliquez sur Enregistrer pour l'utiliser."
 }

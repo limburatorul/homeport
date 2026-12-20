@@ -1,10 +1,20 @@
 const assert = require('node:assert');
-const { valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { pictureType, valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
 assert(valid({ title: 'x', wallpaper: 'https://example.com/a.jpg', apps: [{ ...app, color: '#aabbcc', group: 'Media' }] }));
 assert(!valid({ title: 'x', wallpaper: '', apps: [{ ...app, url: 'javascript:alert(1)' }] }));
+// An uploaded wallpaper is named by Homeport; anything else that isn't http(s) is refused.
+assert(valid({ title: 'x', wallpaper: 'wallpaper?v=1797786047461', apps: [] }));
+assert(!valid({ title: 'x', wallpaper: 'wallpaper?v=1;x', apps: [] }));
+assert(!valid({ title: 'x', wallpaper: 'javascript:alert(1)', apps: [] }));
+assert.equal(pictureType(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0])), 'image/jpeg');
+assert.equal(pictureType(Buffer.from('89504e470d0a1a0a0000000d', 'hex')), 'image/png');
+assert.equal(pictureType(Buffer.from('RIFF\0\0\0\0WEBPVP8 ', 'latin1')), 'image/webp');
+assert.equal(pictureType(Buffer.from('\0\0\0\x1cftypavif', 'latin1')), 'image/avif');
+assert.equal(pictureType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg">')), null);
+assert.equal(pictureType(Buffer.from('')), null);
 assert(!valid({ title: 'x', wallpaper: 'javascript:x', apps: [] }));
 assert(!valid({ title: 'x', wallpaper: '', apps: [{ ...app, color: 'red;}' }] }));
 assert(!valid({ title: 'x', wallpaper: '', apps: [{ ...app, name: '  ' }] }));
