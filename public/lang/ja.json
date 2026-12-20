@@ -266,5 +266,11 @@
   "Folders": "フォルダー",
   "Show ports, folders and options": "ポート、フォルダー、オプションを表示",
   "View in the store": "ストアで見る",
-  "Not linked to a container on this server.": "このサーバーのコンテナーにはつながっていません。"
+  "Not linked to a container on this server.": "このサーバーのコンテナーにはつながっていません。",
+  "Community store": "コミュニティストア",
+  "Our apps": "自社アプリ",
+  "Password for its first web account (8 characters or more)": "最初の Web アカウントのパスワード (8 文字以上)",
+  "Apps made by Protagonist Labs, the makers of Homeport.": "Homeport の開発元、Protagonist Labs のアプリです。",
+  "This file comes from Protagonist Labs, the makers of Homeport.": "このファイルは Homeport の開発元、Protagonist Labs が提供しています。",
+  "This app needs the server's address on your home network. Open Homeport by that address (like http://192.168.1.10:3000), or use Customize… and put it in place of {v}.": "このアプリにはホーム ネットワーク上のサーバーのアドレスが必要です。そのアドレスで Homeport を開くか (例: http://192.168.1.10:3000)、[カスタマイズ…] で {v} の代わりに入力してください。"
 }

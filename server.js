@@ -230,14 +230,16 @@ async function takeSample() {
 // the address it reached Homeport at), or its own address on a macvlan/ipvlan network with its first exposed port.
 // ponytail: "first port" and "ends in 443 = https" are guesses; a per-container override if they're often wrong.
 function webOf(c, lanNets) {
-  const tcp = (c.Ports || []).filter(p => p.Type === 'tcp').sort((a, b) => a.PrivatePort - b.PrivatePort);
+  // 53 is DNS (Net Labs Home, Pi-hole), never the page
+  const tcp = (c.Ports || []).filter(p => p.Type === 'tcp' && p.PrivatePort !== 53).sort((a, b) => a.PrivatePort - b.PrivatePort);
   const pub = tcp.find(p => p.PublicPort);
   const https = port => /443$/.test(String(port));
-  if (pub) return { port: pub.PublicPort, https: https(pub.PublicPort) };
+  const label = (c.Labels || {})['homeport.https'] === 'true'; // an app on HTTPS at a port that doesn't say so (Cron Labs' 47801)
+  if (pub) return { port: pub.PublicPort, https: label || https(pub.PublicPort) };
   const net = Object.entries((c.NetworkSettings || {}).Networks || {}).find(([n, v]) => lanNets.has(n) && v.IPAddress);
   if (!net) return undefined;
   const port = tcp[0] && tcp[0].PrivatePort;
-  return { ip: net[1].IPAddress, port, https: https(port) };
+  return { ip: net[1].IPAddress, port, https: label || https(port) };
 }
 
 async function containers() {
@@ -700,7 +702,8 @@ function addTile(j) {
   if (!url) {
     const port = /^\d{1,5}$/.test(t.port) ? (r.moved || {})[t.port] || t.port : null;
     const host = typeof t.host === 'string' && /^[\w.:-]{1,253}$/.test(t.host) ? (t.host.includes(':') ? `[${t.host}]` : t.host) : null;
-    url = r.ip ? `http://${r.ip}${r.port ? ':' + r.port : ''}` : port && host ? `http://${host}:${port}` : '';
+    const proto = t.https === true ? 'https' : 'http';
+    url = r.ip ? `${proto}://${r.ip}${r.port ? ':' + r.port : ''}` : port && host ? `${proto}://${host}:${port}` : '';
   }
   if (!url) return;
   const app = { name: t.name.trim().slice(0, 100), url };

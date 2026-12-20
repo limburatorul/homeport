@@ -266,5 +266,11 @@
   "Folders": "文件夹",
   "Show ports, folders and options": "显示端口、文件夹和选项",
   "View in the store": "在商店中查看",
-  "Not linked to a container on this server.": "未与此服务器上的任何容器关联。"
+  "Not linked to a container on this server.": "未与此服务器上的任何容器关联。",
+  "Community store": "社区商店",
+  "Our apps": "我们的应用",
+  "Password for its first web account (8 characters or more)": "首个网页帐户的密码（至少 8 个字符）",
+  "Apps made by Protagonist Labs, the makers of Homeport.": "Homeport 的开发者 Protagonist Labs 出品的应用。",
+  "This file comes from Protagonist Labs, the makers of Homeport.": "此文件来自 Homeport 的开发者 Protagonist Labs。",
+  "This app needs the server's address on your home network. Open Homeport by that address (like http://192.168.1.10:3000), or use Customize… and put it in place of {v}.": "此应用需要服务器在家庭网络中的地址。请通过该地址打开 Homeport（例如 http://192.168.1.10:3000），或使用“自定义…”把它填在 {v} 的位置。"
 }

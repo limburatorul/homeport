@@ -184,6 +184,10 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .chip:hover { color: var(--text); background: var(--glass-2); }
 .chip[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: #0b1020; }
 .chip .n { margin-left: 6px; opacity: .6; font-variant-numeric: tabular-nums; }
+.seg { display: inline-flex; padding: 3px; gap: 2px; margin-bottom: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--glass); }
+.seg button { height: 32px; padding: 0 16px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { background: var(--glass-2); color: var(--text); }
 .chip:focus-visible, .scard:focus-visible, .menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
 .scard { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 172px; padding: 16px; border-radius: var(--r); border: 1px solid var(--line); color: inherit; font: inherit; text-align: left; cursor: pointer;
@@ -351,10 +355,13 @@ dialog footer .spacer { flex: 1; }
       <div><h2>App store</h2><p class="hint" id="storeCount"></p></div>
       <input class="field" id="storeQ" type="search" placeholder="Search apps" aria-label="Search the app store">
     </div>
+    <div class="seg" id="storeSrc" role="group" aria-label="Store">
+      <button type="button" aria-pressed="true">Community store</button><button type="button" data-ours aria-pressed="false">Our apps</button>
+    </div>
     <div class="cats" id="storeCats" role="group" aria-label="Categories" hidden></div>
     <p class="empty glass" id="storeMsg" hidden></p>
     <div class="sgrid" id="storeGrid"></div>
-    <p class="hint" style="margin-top:16px">Apps come from the CasaOS community store on GitHub. Nothing is installed until you review the compose file and confirm.</p>
+    <p class="hint" id="storeNote" style="margin-top:16px">Apps come from the CasaOS community store on GitHub. Nothing is installed until you review the compose file and confirm.</p>
   </section>
 </main>
 
@@ -395,6 +402,7 @@ dialog footer .spacer { flex: 1; }
     <p class="links" id="appLinks"></p>
     <div class="appdesc" id="appDesc"></div>
     <p class="hint tips" id="appTips" hidden></p>
+    <label id="appPwLabel" hidden>Password for its first web account (8 characters or more)<input name="pw" type="password" minlength="8" autocomplete="new-password"></label>
     <label class="check" id="appOwnLabel"><input type="checkbox" name="own">Give it its own address on my network</label>
     <label id="appIpLabel" hidden>Address (optional: empty picks a free one)<input name="ip" inputmode="decimal" pattern="\d{1,3}(\.\d{1,3}){3}" title="An address like 192.168.1.50" placeholder="192.168.1.50" autocomplete="off"></label>
     <p class="hint" id="appStatus" role="status" aria-live="polite"></p>
@@ -1341,9 +1349,111 @@ const storeUrl = u => {
   u = String(u || '').replace(/^https:\/\/cdn\.jsdelivr\.net\/gh\/IceWhaleTech\/CasaOS-AppStore@main\//, 'https://raw.githubusercontent.com/IceWhaleTech/CasaOS-AppStore/main/');
   return /^https?:\/\/\S+$/.test(u) ? u : '';
 };
-let storeApps = null, storeApp = null, storeCat = '', storeHave = new Set(), storeReading = '';
+let storeApps = null, storeApp = null, storeCat = '', storeHave = new Set(), storeReading = '', storeOurs = false;
 
-const fetchStore = name => fetch(`${STORE}${name}/docker-compose.yml`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+// Our own apps, in the store's format. Two blanks are filled in at install (ownBlanks): ${LAN_IP}, the server's
+// address on the home network, and ${APP_PASSWORD}, the first web account's password.
+const OURS = {
+  'netlabs-home': `services:
+  netlabs-home:
+    image: ghcr.io/limburatorul/netlabs-home:1
+    container_name: netlabs-home
+    restart: unless-stopped
+    # on the server's own address only: systemd-resolved already holds port 53 on 127.0.0.53 on Ubuntu and Fedora
+    ports:
+      - "\${LAN_IP}:53:53/udp"
+      - "\${LAN_IP}:53:53/tcp"
+      - "\${LAN_IP}:3000:3000/tcp"
+    volumes:
+      - netlabs-home-data:/data
+    environment:
+      TZ: \${TZ}
+      NETLABS_HOME_ADDRESS: \${LAN_IP}
+    sysctls:
+      - net.ipv4.ip_unprivileged_port_start=0
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+volumes:
+  netlabs-home-data:
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: netlabs-home
+  author: Protagonist Labs
+  developer: Protagonist Labs
+  category: Network
+  icon: https://protagonistlabs.app/netlabs/img/icon.png
+  port_map: "3000"
+  website: https://protagonistlabs.app/netlabs-home/
+  repo: https://github.com/limburatorul/netlabs-home
+  docs: https://protagonistlabs.app/netlabs/wiki/home-docker.html
+  title:
+    en_us: Net Labs Home
+  tagline:
+    en_us: A DNS filter for every device at home
+  description:
+    en_us: |
+      Ads and trackers blocked for every device on your network, services blocked by name, profiles for the kids' devices with hours and safe search, and a dashboard of who asked what. Free and open source.
+  before_install:
+    en_us: |
+      It answers DNS on port 53 of this server's address. Then point your network at it: this server's address as the DNS server in the router's DHCP settings. Open its page at once and set its password: until then anyone on your network can.
+`,
+  cronlabs: `services:
+  cronlabs:
+    image: ghcr.io/limburatorul/cronlabs
+    container_name: cronlabs
+    restart: unless-stopped
+    ports:
+      - "47801:47801"
+    volumes:
+      - cronlabs-data:/var/lib/cronlabs
+    environment:
+      CRONLABS_REMOTE: "on"
+      CRONLABS_USER: admin
+      CRONLABS_PASSWORD: \${APP_PASSWORD}
+      TZ: \${TZ}
+    labels:
+      homeport.https: "true"
+volumes:
+  cronlabs-data:
+x-casaos:
+  architectures:
+    - amd64
+  main: cronlabs
+  author: Protagonist Labs
+  developer: Protagonist Labs
+  category: Utilities
+  icon: https://protagonistlabs.app/icons/cronlabs.png
+  port_map: "47801"
+  scheme: https
+  website: https://protagonistlabs.app/cronlabs/
+  docs: https://protagonistlabs.app/cronlabs/wiki/docker.html
+  title:
+    en_us: Cron Labs
+  tagline:
+    en_us: A job scheduler with a web interface
+  description:
+    en_us: |
+      Jobs started by time, files, e-mail or events, 200 tasks, a visual flow editor, a web interface and a readable history. From a container it manages other machines: over SSH, SFTP, HTTP, databases and other Cron Labs servers. A paid app: its page has the price and the licence.
+  before_install:
+    en_us: |
+      Its web interface is HTTPS with its own certificate, so the browser warns the first time. Sign in as admin with the password you choose here.
+`,
+};
+// The blanks of our files, filled in: refused when the page was not opened by the server's address.
+function ownBlanks(text, pw) {
+  if (text.includes('${LAN_IP}')) {
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(location.hostname) || location.hostname.startsWith('127.')) throw new Error(T('This app needs the server\'s address on your home network. Open Homeport by that address (like http://192.168.1.10:3000), or use Customize… and put it in place of {v}.', { v: '${LAN_IP}' }));
+    text = text.replaceAll('${LAN_IP}', location.hostname);
+  }
+  // a JSON string is a YAML string too; $ doubled, or compose reads it as a variable
+  if (pw) text = text.replaceAll('${APP_PASSWORD}', () => JSON.stringify(pw).replaceAll('$', '$$$$'));
+  return text;
+}
+
+const fetchStore = name => OURS[name] ? Promise.resolve(OURS[name]) : fetch(`${STORE}${name}/docker-compose.yml`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
 // A store file, fetched once per page load and kept (only the ones opened: the list reads the others without keeping them).
 const storeFiles = new Map();
 const storeFile = name => {
@@ -1375,7 +1485,7 @@ function storeMeta(name, text) {
   return {
     title: storeText(text, 'title') || name, tagline: storeText(text, 'tagline'), category: one('category'), developer: one('developer'),
     author: one('author'), icon: storeUrl(one('icon')) || `${STORE}${name}/icon.png`, version: one('version'), updated: one('update_at'),
-    port: one('port_map'), main: one('main'), website: web(one('website')), repo: web(one('repo')), docs: web(one('docs')),
+    port: one('port_map'), main: one('main'), https: one('scheme') === 'https', website: web(one('website')), repo: web(one('repo')), docs: web(one('docs')),
     arch: list('architectures'), shots: list('screenshot_link').map(storeUrl).filter(Boolean),
   };
 }
@@ -1384,6 +1494,7 @@ function storeMeta(name, text) {
 let metas = {};
 try { const c = JSON.parse(localStorage.getItem('storeMeta')); if (Date.now() - c.t < 864e5) metas = c.v; } catch {}
 localStorage.removeItem('taglines'); // the cache this one replaced
+for (const n in OURS) metas[n] = storeMeta(n, OURS[n]);
 
 async function loadStore() {
   const msg = $('#storeMsg');
@@ -1425,9 +1536,9 @@ async function readMetas() {
 
 function storeList() {
   const q = $('#storeQ').value.trim().toLowerCase();
-  return storeApps.filter(n => {
+  return (storeOurs ? Object.keys(OURS) : storeApps || []).filter(n => {
     const m = metas[n] || {};
-    return (!storeCat || m.category === storeCat) && (!q || [n, m.title, m.tagline, m.category, m.developer].join(' ').toLowerCase().includes(q));
+    return (storeOurs || !storeCat || m.category === storeCat) && (!q || [n, m.title, m.tagline, m.category, m.developer].join(' ').toLowerCase().includes(q));
   });
 }
 const showCount = () => { $('#storeCount').textContent = TN(storeList().length, '{n} app', '{n} apps') + (storeReading.trim() ? ' · ' + storeReading : ''); };
@@ -1441,6 +1552,7 @@ function renderStore() {
 
 // Category buttons with how many apps each has, the biggest first. Rebuilt only when that changes.
 function renderCats() {
+  if (storeOurs || !storeApps) { $('#storeCats').hidden = true; $('#storeCats').dataset.key = ''; return; }
   const n = {};
   for (const a of storeApps) { const c = (metas[a] || {}).category; if (c) n[c] = (n[c] || 0) + 1; }
   const cats = [['', storeApps.length], ...Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))];
@@ -1458,7 +1570,15 @@ function renderCats() {
   if (focused) box.querySelector(`[data-cat="${CSS.escape(focused.dataset.cat)}"]`)?.focus();
 }
 $('#storeCats').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { storeCat = b.dataset.cat; renderStore(); } });
-$('#storeQ').addEventListener('input', () => storeApps && renderStore());
+$('#storeQ').addEventListener('input', () => (storeApps || storeOurs) && renderStore());
+$('#storeSrc').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  storeOurs = b.hasAttribute('data-ours');
+  for (const x of $('#storeSrc').children) x.setAttribute('aria-pressed', x === b);
+  $('#storeNote').textContent = T(storeOurs ? 'Apps made by Protagonist Labs, the makers of Homeport.' : 'Apps come from the CasaOS community store on GitHub. Nothing is installed until you review the compose file and confirm.');
+  renderStore(); refreshHave();
+});
 
 // A card in the list (made, or with only the found one returned); fillCard puts in whatever is known so far.
 function storeCard(name, find) {
@@ -1513,7 +1633,7 @@ async function openStoreApp(name) {
   const m = metas[name] = storeMeta(name, text);
   await freshCts();
   const c = stackMain(slug(name)), url = c && webUrl(c);
-  storeApp = { name: m.title, slug: slug(name), text, port: m.port, main: m.main, icon: m.icon, tagline: m.tagline };
+  storeApp = { name: m.title, slug: slug(name), text, port: m.port, main: m.main, icon: m.icon, tagline: m.tagline, https: m.https, ours: !!OURS[name] };
   appForm.reset(); $('#appIpLabel').hidden = true; $('#appErr').hidden = true; $('#appStatus').textContent = '';
   $('#appDlgST').textContent = m.title; $('#appTag').textContent = m.tagline;
   $('#appCat').textContent = m.category; $('#appCat').hidden = !m.category;
@@ -1539,6 +1659,8 @@ async function openStoreApp(name) {
   $('#appTips').hidden = !tips; $('#appTips').textContent = tips;
   // already here: open it or take it away instead of installing it again
   $('#appGo').hidden = $('#appOwnLabel').hidden = !!c;
+  const pw = !c && text.includes('${APP_PASSWORD}');
+  $('#appPwLabel').hidden = !pw; appForm.elements.pw.required = pw;
   $('#appRemove').hidden = !c;
   $('#appOpen').hidden = !url; if (url) $('#appOpen').href = url;
   $('#appDlgS').showModal();
@@ -1556,26 +1678,28 @@ $('#appCustom').onclick = async () => {
   await openInstall();
   storeApp = a;
   setMode('stack');
-  instForm.elements.stack.value = a.slug; instForm.elements.compose.value = a.text;
+  let text = a.text;
+  try { text = ownBlanks(text, appForm.elements.pw.value); } catch {} // not opened by the server's address: the blank stays for them to fill
+  instForm.elements.stack.value = a.slug; instForm.elements.compose.value = text;
   const note = $('#instNote');
-  note.textContent = `${a.name}${a.tagline ? ': ' + a.tagline : ''}. ` + T('This file comes from the CasaOS community store and was not checked by Homeport. Store apps keep their data under /DATA on the server.');
+  note.textContent = `${a.name}${a.tagline ? ': ' + a.tagline : ''}. ` + T(a.ours ? 'This file comes from Protagonist Labs, the makers of Homeport.' : 'This file comes from the CasaOS community store and was not checked by Homeport. Store apps keep their data under /DATA on the server.');
   note.hidden = false;
 };
 
 appForm.addEventListener('submit', async e => {
   e.preventDefault();
   const a = storeApp, f = appForm.elements, go = $('#appGo'), status = $('#appStatus'), err = $('#appErr');
-  const busy = on => { for (const b of appForm.querySelectorAll('button')) b.disabled = on; f.own.disabled = on; f.ip.disabled = on; };
+  const busy = on => { for (const b of appForm.querySelectorAll('button')) b.disabled = on; f.own.disabled = f.ip.disabled = f.pw.disabled = on; };
   busy(true); err.hidden = true;
   try {
-    const body = { name: a.slug, compose: a.text, ...(a.main ? { main: a.main } : {}) };
+    const body = { name: a.slug, compose: ownBlanks(a.text, f.pw.value), ...(a.main ? { main: a.main } : {}) };
     if (f.own.checked) {
       status.textContent = T('Setting up your network…');
       try { body.network = await ensureLan(); }
       catch (x) { if (x.message === 'Cancelled') throw x; throw new Error(T('Homeport could not read your network\'s settings. Use Customize… and choose the network there.')); }
       if (f.ip.value.trim()) body.ip = f.ip.value.trim();
     }
-    await dockerApi('POST', 'api/jobs', { kind: 'stack', body, tile: { name: a.name, icon: a.icon, description: a.tagline || '', port: a.port || '', host: location.hostname } });
+    await dockerApi('POST', 'api/jobs', { kind: 'stack', body, tile: { name: a.name, icon: a.icon, description: a.tagline || '', port: a.port || '', host: location.hostname, https: a.https } });
     $('#appDlgS').close(); pollJobs();
   } catch (x) {
     if (x.message !== 'Cancelled') { err.textContent = x.message; err.hidden = false; }

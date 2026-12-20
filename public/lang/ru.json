@@ -266,5 +266,11 @@
   "Folders": "Папки",
   "Show ports, folders and options": "Показать порты, папки и параметры",
   "View in the store": "Открыть в магазине",
-  "Not linked to a container on this server.": "Не связано ни с одним контейнером на этом сервере."
+  "Not linked to a container on this server.": "Не связано ни с одним контейнером на этом сервере.",
+  "Community store": "Магазин сообщества",
+  "Our apps": "Наши приложения",
+  "Password for its first web account (8 characters or more)": "Пароль первой веб-учётной записи (не менее 8 символов)",
+  "Apps made by Protagonist Labs, the makers of Homeport.": "Приложения от Protagonist Labs, создателей Homeport.",
+  "This file comes from Protagonist Labs, the makers of Homeport.": "Этот файл от Protagonist Labs, создателей Homeport.",
+  "This app needs the server's address on your home network. Open Homeport by that address (like http://192.168.1.10:3000), or use Customize… and put it in place of {v}.": "Этому приложению нужен адрес сервера в домашней сети. Откройте Homeport по этому адресу (например, http://192.168.1.10:3000) или нажмите «Настроить…» и впишите его вместо {v}."
 }

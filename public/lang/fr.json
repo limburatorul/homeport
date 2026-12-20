@@ -266,5 +266,11 @@
   "Folders": "Dossiers",
   "Show ports, folders and options": "Afficher les ports, dossiers et options",
   "View in the store": "Voir dans la boutique",
-  "Not linked to a container on this server.": "Liée à aucun conteneur sur ce serveur."
+  "Not linked to a container on this server.": "Liée à aucun conteneur sur ce serveur.",
+  "Community store": "Boutique communautaire",
+  "Our apps": "Nos applications",
+  "Password for its first web account (8 characters or more)": "Mot de passe de son premier compte web (8 caractères ou plus)",
+  "Apps made by Protagonist Labs, the makers of Homeport.": "Applications de Protagonist Labs, les créateurs de Homeport.",
+  "This file comes from Protagonist Labs, the makers of Homeport.": "Ce fichier vient de Protagonist Labs, les créateurs de Homeport.",
+  "This app needs the server's address on your home network. Open Homeport by that address (like http://192.168.1.10:3000), or use Customize… and put it in place of {v}.": "Cette application a besoin de l'adresse du serveur sur votre réseau domestique. Ouvrez Homeport par cette adresse (comme http://192.168.1.10:3000), ou utilisez Personnaliser… et mettez-la à la place de {v}."
 }
