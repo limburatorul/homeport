@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { pictureType, valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { localAddrs, pictureType, valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -95,3 +95,23 @@ for (const code of Object.keys(FORMS)) {
   }
 }
 console.log('ok');
+
+// The server's own addresses from /proc/net/fib_trie: LOCAL /32 entries, loopback left out.
+assert.deepEqual(localAddrs(`Main:
+  +-- 0.0.0.0/0 3 0 5
+     |-- 0.0.0.0
+        /0 universe UNICAST
+     +-- 10.10.0.0/24 2 0 2
+        |-- 10.10.0.0
+           /24 link UNICAST
+        |-- 10.10.0.253
+           /32 host LOCAL
+        |-- 10.10.0.255
+           /32 link BROADCAST
+     |-- 127.0.0.1
+        /32 host LOCAL
+Local:
+  +-- 10.0.5.0/24 2 0 2
+     |-- 10.0.5.1
+        /32 host LOCAL
+`), ['10.10.0.253', '10.0.5.1']);

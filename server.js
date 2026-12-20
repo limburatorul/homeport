@@ -100,12 +100,16 @@ function readConfig() {
 }
 
 // Any HTTP answer below 500 counts as up (401/403 from a login page is fine; 502 from a proxy is not).
-function ping(url) {
+// `way` (from hostWay) sends a check meant for the server's own address to the bridge's gateway instead,
+// with the Host header the app expects.
+function ping(url, way) {
   return new Promise(resolve => {
     const start = Date.now();
     let req;
     try {
-      req = (url.startsWith('https') ? https : http).request(url, { method: 'HEAD', timeout: 4000, rejectUnauthorized: false }, res => {
+      const u = new URL(url), headers = {};
+      if (way && way.gw && way.addrs.includes(u.hostname)) { headers.Host = u.host; u.hostname = way.gw; }
+      req = (u.protocol === 'https:' ? https : http).request(u, { method: 'HEAD', timeout: 4000, rejectUnauthorized: false, headers }, res => {
         res.resume();
         resolve(res.statusCode < 500 ? Date.now() - start : null);
       });
@@ -114,6 +118,37 @@ function ping(url) {
     req.on('error', () => resolve(null));
     req.end();
   });
+}
+
+// The server's own IPv4 addresses, from the kernel's table of local routes (/proc/net/fib_trie).
+function localAddrs(trie) {
+  const out = new Set();
+  let last = null;
+  for (const line of trie.split('\n')) {
+    const m = line.match(/\|-- (\d+\.\d+\.\d+\.\d+)$/);
+    if (m) last = m[1];
+    else if (/\/32 host LOCAL/.test(line) && last && !last.startsWith('127.')) out.add(last);
+  }
+  return [...out];
+}
+
+// With its own address on the home network (macvlan/ipvlan), Homeport can't reach the server it runs on at the
+// server's address: Linux keeps the two apart, so apps installed on the server itself showed as down. If Homeport is
+// also on a bridge network, the server answers at that bridge's gateway, and checks for the server's own addresses go
+// there. ponytail: looked up every 10 minutes (a helper container each time); a tile named by a host name isn't matched.
+let way = { at: 0, gw: null, addrs: [] };
+async function hostWay() {
+  if (Date.now() - way.at < 600e3) return way;
+  const at = Date.now();
+  try {
+    const self = JSON.parse(await docker('GET', `/containers/${os.hostname()}/json`));
+    const driver = Object.fromEntries(JSON.parse(await docker('GET', '/networks')).map(n => [n.Name, n.Driver]));
+    const mine = Object.entries((self.NetworkSettings || {}).Networks || {});
+    const bridge = mine.find(([n, e]) => driver[n] === 'bridge' && e.Gateway);
+    const onLan = mine.some(([n]) => driver[n] === 'macvlan' || driver[n] === 'ipvlan');
+    way = onLan && bridge ? { at, gw: bridge[1].Gateway, addrs: localAddrs(await hostRead('/proc/net/fib_trie')) } : { at, gw: null, addrs: [] };
+  } catch { way = { at, gw: null, addrs: [] }; } // not in a container, or Docker not reachable: check as before
+  return way;
 }
 
 let prevCpu = os.cpus(), cpuLoad = 0;
@@ -472,11 +507,12 @@ function lanFromRoutes(text) {
   return { parent: def[0], gateway: hexIp(def[2]), subnet: net ? `${hexIp(net[1])}/${bits}` : '' };
 }
 
-// The dashboard's own container only sees Docker's network, so the table is read by a short-lived helper on the host network.
-async function hostRoutes() {
+// The dashboard's own container only sees Docker's network, so the host's /proc/net files are read by a short-lived
+// helper on the host network.
+async function hostRead(file) {
   const self = await docker('GET', `/containers/${os.hostname()}/json`).then(JSON.parse).catch(() => null);
-  if (!self) return fs.readFileSync('/proc/net/route', 'utf8'); // not in a container: this is the host
-  const made = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: ['cat', '/proc/net/route'], Cmd: [], HostConfig: { NetworkMode: 'host' } }));
+  if (!self) return fs.readFileSync(file, 'utf8'); // not in a container: this is the host
+  const made = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: ['cat', file], Cmd: [], HostConfig: { NetworkMode: 'host' } }));
   try {
     await docker('POST', `/containers/${made.Id}/start`);
     await docker('POST', `/containers/${made.Id}/wait`);
@@ -830,7 +866,7 @@ async function handle(req, res) {
   if (get && url === '/api/networks') return send(200, await networks());
   if (get && url === '/api/lan-guess') {
     requireAdmin(req);
-    return send(200, await hostRoutes().then(lanFromRoutes).catch(() => ({})));
+    return send(200, await hostRead('/proc/net/route').then(lanFromRoutes).catch(() => ({})));
   }
   if (req.method === 'POST' && url === '/api/networks/lan') {
     requireAdmin(req);
@@ -925,7 +961,8 @@ async function handle(req, res) {
   if (get && url === '/api/stats') return send(200, stats());
   if (get && url === '/api/status') {
     const urls = [...new Set(readConfig().apps.map(a => a.url))];
-    const ms = await Promise.all(urls.map(ping));
+    const w = await hostWay();
+    const ms = await Promise.all(urls.map(u => ping(u, w)));
     return send(200, Object.fromEntries(urls.map((u, i) => [u, ms[i]])));
   }
   if (req.method === 'PUT' && url === '/api/config') {
@@ -950,4 +987,4 @@ if (require.main === module && helper) {
   setInterval(autoTick, 5 * 60e3);
 }
 
-module.exports = { pictureType, valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { localAddrs, pictureType, valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
