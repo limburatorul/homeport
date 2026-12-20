@@ -64,7 +64,8 @@ async function autoUpdate() {
   const names = readAuto();
   if (!names.length) return;
   const up = await updates(), out = [];
-  for (const c of await containers()) {
+  // Homeport last: its helper stops it, which would cut off whatever came after.
+  for (const c of (await containers()).sort((a, b) => isSelf(a.id) - isSelf(b.id))) {
     if (!names.includes(c.name) || up[c.image] !== true) continue;
     try { await recreate(c.id); out.push({ name: c.name, ok: true, t: Date.now() }); }
     catch (e) { out.push({ name: c.name, ok: false, message: e.message, t: Date.now() }); }
@@ -345,11 +346,25 @@ async function updates() {
   return Object.fromEntries(images.map((im, i) => [im, res[i]]));
 }
 
+const isSelf = id => os.hostname().length >= 12 && id.startsWith(os.hostname());
+const helper = process.argv[2] === '--recreate';
+// Homeport can't stop itself and carry on, so a short-lived copy of it (same image, same socket) does the recreate
+// and removes itself. If that fails, recreate() puts the old Homeport back. ponytail: the helper's errors go with it.
+async function recreateSelf(c, edit) {
+  const sock = (c.Mounts || []).find(m => m.Destination === SOCK);
+  if (!sock) throw httpError(400, 'Homeport cannot change itself: the Docker socket is not mounted into it.');
+  const made = JSON.parse(await docker('POST', '/containers/create', {
+    Image: c.Image, Cmd: ['node', 'server.js', '--recreate', c.Id, JSON.stringify(edit || null)], Env: [`DOCKER_SOCK=${SOCK}`],
+    HostConfig: { AutoRemove: true, Binds: [`${sock.Source}:${SOCK}`] }, // AutoRemove also drops the image's anonymous data volume
+  }));
+  await docker('POST', `/containers/${made.Id}/start`);
+}
+
 // Recreate a container: with no `edit` it only moves to the newer image, with `edit` (install-form shape) it also takes
 // the new settings. The old container is kept until the new one starts.
 async function recreate(id, edit) {
   const c = JSON.parse(await docker('GET', `/containers/${id}/json`));
-  if (os.hostname().length >= 12 && c.Id.startsWith(os.hostname())) throw httpError(400, 'Homeport cannot change itself. Do it from the command line.');
+  if (isSelf(c.Id) && !helper) return recreateSelf(c, edit);
   const old = JSON.parse(await docker('GET', `/images/${c.Image}/json`)).Config || {};
   const spec = edit && installSpec(edit);
   if (!spec || spec.ref !== withTag(c.Config.Image)) await pull(spec ? spec.ref : withTag(c.Config.Image));
@@ -890,7 +905,9 @@ async function handle(req, res) {
   send(404, { error: 'Not found' });
 }
 
-if (require.main === module) {
+if (require.main === module && helper) {
+  recreate(process.argv[3], JSON.parse(process.argv[4]) || undefined).then(() => process.exit(0), e => { console.error(e.message); process.exit(1); });
+} else if (require.main === module) {
   http.createServer((req, res) => handle(req, res).catch(e => {
     if (!res.headersSent) res.writeHead(e.status || 500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: e.message }));
