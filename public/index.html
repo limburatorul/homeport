@@ -174,7 +174,52 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .apphead .hint { margin: 2px 0 0; }
 .appdesc { max-height: 38vh; overflow: auto; white-space: pre-line; line-height: 1.5; color: var(--muted); margin-bottom: 12px; }
 .tips { white-space: pre-line; border-left: 3px solid var(--accent); padding-left: 10px; }
-#storeGrid .tile small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+/* store */
+.storehead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 34px 4px 14px; }
+.storehead h2 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -.01em; }
+.storehead .hint { margin: 2px 0 0; }
+.storehead .field { max-width: 340px; height: 42px; border-radius: 999px; padding: 0 16px; }
+.cats { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 10px; margin-bottom: 6px; scrollbar-width: thin; }
+.chip { height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--glass); color: var(--muted); font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; white-space: nowrap; flex: none; }
+.chip:hover { color: var(--text); background: var(--glass-2); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: #0b1020; }
+.chip .n { margin-left: 6px; opacity: .6; font-variant-numeric: tabular-nums; }
+.chip:focus-visible, .scard:focus-visible, .menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.scard { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 172px; padding: 16px; border-radius: var(--r); border: 1px solid var(--line); color: inherit; font: inherit; text-align: left; cursor: pointer;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--app) 24%, transparent), rgba(255,255,255,.035) 62%);
+  transition: transform .18s ease, border-color .18s, box-shadow .18s; }
+.scard:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--app) 65%, white 10%); box-shadow: 0 16px 36px -12px color-mix(in srgb, var(--app) 60%, transparent); }
+.shead { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.shead .meta { padding: 0; }
+.shead b { font-size: 16px; }
+.scard .desc { flex: 1; color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tag { font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.get { margin-left: auto; padding: 5px 14px; border-radius: 999px; background: var(--accent); color: #0b1020; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.get.have { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
+.shots { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 0 14px; padding-bottom: 4px; }
+.shots a { flex: none; scroll-snap-align: start; }
+.shots img { display: block; height: 210px; max-width: 80vw; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0 0 14px; }
+.facts div { min-width: 0; padding: 9px 12px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px solid var(--line); }
+.facts dt { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.facts dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere; }
+.facts a { color: var(--accent); }
+.links { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.links .btn { height: 32px; font-size: 13px; text-decoration: none; }
+.apphead .grow { min-width: 0; }
+.apphead .tag { display: inline-block; margin-top: 6px; }
+.acts2 { display: flex; flex-wrap: wrap; gap: 8px; }
+.acts2 a.btn { text-decoration: none; }
+dialog { max-height: calc(100vh - 32px); overflow: auto; }
+/* right-click menu */
+.menu { position: fixed; z-index: 60; min-width: 210px; padding: 6px; border-radius: 14px; background: rgba(20,24,42,.94); }
+.menu button { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.menu button:hover, .menu button:focus-visible { background: var(--glass-2); }
+.menu button svg { width: 16px; height: 16px; color: var(--muted); }
+.menu .danger, .menu .danger svg { color: var(--bad); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 6px; }
 .pairs { margin-bottom: 14px; }
 .pairs .ptitle { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .pairs .hint { margin: 0 0 6px; }
@@ -302,12 +347,13 @@ dialog footer .spacer { flex: 1; }
   </section>
 
   <section id="storeView" aria-label="App store" hidden>
-    <div class="cthead">
-      <h2>App store</h2>
+    <div class="storehead">
+      <div><h2>App store</h2><p class="hint" id="storeCount"></p></div>
       <input class="field" id="storeQ" type="search" placeholder="Search apps" aria-label="Search the app store">
     </div>
+    <div class="cats" id="storeCats" role="group" aria-label="Categories" hidden></div>
     <p class="empty glass" id="storeMsg" hidden></p>
-    <div class="grid" id="storeGrid"></div>
+    <div class="sgrid" id="storeGrid"></div>
     <p class="hint" style="margin-top:16px">Apps come from the CasaOS community store on GitHub. Nothing is installed until you review the compose file and confirm.</p>
   </section>
 </main>
@@ -341,23 +387,42 @@ dialog footer .spacer { flex: 1; }
   </form>
 </dialog>
 
-<dialog id="appDlgS" aria-labelledby="appDlgST">
+<dialog id="appDlgS" class="wide" aria-labelledby="appDlgST">
   <form id="storeForm">
-    <div class="apphead"><span class="ico"><img id="appIco" alt=""></span><div><h2 id="appDlgST"></h2><p class="hint" id="appTag"></p></div></div>
+    <div class="apphead"><span class="ico"><img id="appIco" alt=""></span><div class="grow"><h2 id="appDlgST"></h2><p class="hint" id="appTag"></p><span class="tag" id="appCat" hidden></span></div></div>
+    <div class="shots" id="appShots"></div>
+    <dl class="facts" id="appFacts"></dl>
+    <p class="links" id="appLinks"></p>
     <div class="appdesc" id="appDesc"></div>
     <p class="hint tips" id="appTips" hidden></p>
-    <label class="check"><input type="checkbox" name="own">Give it its own address on my network</label>
+    <label class="check" id="appOwnLabel"><input type="checkbox" name="own">Give it its own address on my network</label>
     <label id="appIpLabel" hidden>Address (optional: empty picks a free one)<input name="ip" inputmode="decimal" pattern="\d{1,3}(\.\d{1,3}){3}" title="An address like 192.168.1.50" placeholder="192.168.1.50" autocomplete="off"></label>
     <p class="hint" id="appStatus" role="status" aria-live="polite"></p>
     <p class="err" id="appErr" role="alert" hidden></p>
     <footer>
       <button type="button" class="btn" id="appCustom">Customize…</button>
+      <button type="button" class="btn danger" id="appRemove" hidden>Uninstall</button>
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Cancel</button>
+      <a class="btn primary" id="appOpen" target="_blank" rel="noopener noreferrer" hidden>Open</a>
       <button class="btn primary" id="appGo">Install</button>
     </footer>
   </form>
 </dialog>
+
+<dialog id="infoDlg" aria-labelledby="infoT" style="width:min(560px, calc(100vw - 32px))">
+  <div class="apphead"><span class="ico" id="infoIco"></span><div class="grow"><h2 id="infoT"></h2><p class="hint" id="infoSub"></p></div></div>
+  <dl class="facts" id="infoFacts"></dl>
+  <button type="button" class="btn" id="infoMore" style="margin-bottom:14px" hidden>Show ports, folders and options</button>
+  <p class="appdesc" id="infoDesc" hidden></p>
+  <footer>
+    <div class="acts2" id="infoActs"></div>
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-close>Close</button>
+  </footer>
+</dialog>
+
+<div class="menu glass" id="menu" role="menu" hidden></div>
 
 <dialog id="instDlg" aria-labelledby="instDlgT">
   <form id="instForm">
@@ -728,7 +793,9 @@ const ICON = {
   start: '<path d="M7 4l13 8-13 8z"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
   settings: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"/>',
   logs: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7"/>', charts: '<path d="M4 20V4M4 20h16M8 16l4-5 3 3 4-6"/>', update: '<path d="M12 19V6M6 12l6-6 6 6M5 21h14"/>',
-  restart: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', stack: '<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/>', remove: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  open: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  restart: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', stack:'<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/>', remove: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
 };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 let view = 'apps', pw = '', ctBusy = false;
@@ -798,7 +865,39 @@ function plainState(c) {
   return [c.state];
 }
 
+// Where a running container's page opens, or ''.
+function webUrl(c) {
+  const w = c.state === 'running' && c.web;
+  if (!w) return '';
+  const host = w.ip || location.hostname, h = host.includes(':') ? `[${host}]` : host;
+  return `${w.https ? 'https' : 'http'}://${h}${w.port ? ':' + w.port : ''}/`;
+}
+
+// The last container list, for the menus and the store; read again when older than 5 seconds.
+let ctAll = [], ctAt = 0;
+async function freshCts() {
+  if (Date.now() - ctAt > 5000) {
+    try { const r = await fetch('api/containers'); if (r.ok) { ctAll = await r.json(); ctAt = Date.now(); } } catch {}
+  }
+  return ctAll;
+}
+
+// The container behind a tile: one with the tile's address on the network, one publishing the tile's port on this
+// server, or the stack of the store app its icon came from. ponytail: a guess by address; a stored link if it misleads.
+const storeOf = a => (String(a.icon || '').match(/CasaOS-AppStore(?:@main|\/main)\/Apps\/([^/]+)\//) || [])[1];
+function linkedContainer(a, list) {
+  let u;
+  try { u = new URL(a.url); } catch { return null; }
+  const port = +(u.port || (u.protocol === 'https:' ? 443 : 80)), st = storeOf(a);
+  const here = [location.hostname, 'localhost', '127.0.0.1'].includes(u.hostname);
+  return list.find(c => c.web && c.web.ip === u.hostname)
+    || (here && list.find(c => (c.ports || []).includes(port)))
+    || (st && (list.find(c => c.stack === slug(st) && c.web) || list.find(c => c.stack === slug(st))))
+    || null;
+}
+
 function renderContainers(list) {
+  ctAll = list; ctAt = Date.now();
   list.sort((a, b) => (b.state === 'running') - (a.state === 'running') || a.name.localeCompare(b.name));
   cts.clear();
   let cpu = 0, mem = 0, limit = 0, run = 0;
@@ -811,13 +910,10 @@ function renderContainers(list) {
     if (has) { cpu += c.cpu; mem += c.mem; limit = Math.max(limit, c.memLimit); }
     el.classList.toggle('off', !has);
     el.querySelector('.dot').className = 'dot' + (on ? ' up' : '');
-    const a = el.querySelector('.name'), w = on && c.web;
+    const a = el.querySelector('.name'), w = webUrl(c);
     a.textContent = c.name;
-    if (w) {
-      const host = w.ip || location.hostname, h = host.includes(':') ? `[${host}]` : host;
-      a.href = `${w.https ? 'https' : 'http'}://${h}${w.port ? ':' + w.port : ''}/`;
-      a.title = T('Open {address}', { address: a.href });
-    } else { a.removeAttribute('href'); a.removeAttribute('title'); }
+    if (w) { a.href = w; a.title = T('Open {address}', { address: w }); }
+    else { a.removeAttribute('href'); a.removeAttribute('title'); }
     const [words, problem] = plainState(c);
     el.querySelector('.state').textContent = words + (autoNames.includes(c.name) ? ' · ' + T('updates itself') : '');
     el.classList.toggle('bad', !!problem);
@@ -957,6 +1053,10 @@ async function loadLog() {
   catch (err) { if (err.message === 'Cancelled') $('#logDlg').close(); else { logText = err.message; showLog(); } }
   logBusy = false;
 }
+function openLogs(c) {
+  logId = c.id; logText = T('Loading…'); $('#logDlgT').textContent = T('Logs · {name}', { name: c.name }); $('#logQ').value = '';
+  $('#logDlg').showModal(); showLog(); loadLog(); logTimer = setInterval(loadLog, 3000);
+}
 $('#logQ').addEventListener('input', showLog);
 $('#logDlg').addEventListener('close', () => clearInterval(logTimer));
 
@@ -994,11 +1094,7 @@ ctList.addEventListener('click', async e => {
     btn.disabled = false;
     return;
   }
-  if (act === 'logs') {
-    logId = c.id; logText = T('Loading…'); $('#logDlgT').textContent = T('Logs · {name}', { name: c.name }); $('#logQ').value = '';
-    $('#logDlg').showModal(); showLog(); loadLog(); logTimer = setInterval(loadLog, 3000);
-    return;
-  }
+  if (act === 'logs') return openLogs(c);
   if (act === 'backup') {
     btn.disabled = true; btn.textContent = T('Making the backup…');
     try {
@@ -1240,46 +1336,18 @@ lanForm.addEventListener('submit', async e => {
 /* app store: the list and the compose files come straight from the CasaOS community store */
 // raw.githubusercontent.com, not jsDelivr: jsDelivr refuses this repository since it passed 50 MB (403 on files it has not cached).
 const STORE = 'https://raw.githubusercontent.com/IceWhaleTech/CasaOS-AppStore/main/Apps/';
-let storeApps = null, storeApp = null;
+// the store's own files name their pictures on jsDelivr; the same file on GitHub. Anything but http(s) is dropped.
+const storeUrl = u => {
+  u = String(u || '').replace(/^https:\/\/cdn\.jsdelivr\.net\/gh\/IceWhaleTech\/CasaOS-AppStore@main\//, 'https://raw.githubusercontent.com/IceWhaleTech/CasaOS-AppStore/main/');
+  return /^https?:\/\/\S+$/.test(u) ? u : '';
+};
+let storeApps = null, storeApp = null, storeCat = '', storeHave = new Set(), storeReading = '';
 
-async function loadStore() {
-  const msg = $('#storeMsg');
-  if (!storeApps) {
-    try { const c = JSON.parse(localStorage.getItem('store')); if (Date.now() - c.t < 864e5) storeApps = c.apps; } catch {}
-  }
-  if (!storeApps) {
-    msg.textContent = T('Loading the app list…'); msg.hidden = false;
-    try {
-      const r = await fetch('https://api.github.com/repos/IceWhaleTech/CasaOS-AppStore/contents/Apps');
-      if (!r.ok) throw new Error(T('GitHub answered {status}', { status: r.status }));
-      storeApps = (await r.json()).filter(x => x.type === 'dir').map(x => x.name);
-      try { localStorage.setItem('store', JSON.stringify({ t: Date.now(), apps: storeApps })); } catch {}
-    } catch (e) { msg.textContent = T('Could not load the app list: {error}. This needs internet access from your browser.', { error: e.message }); return; }
-  }
-  renderStore();
-}
-
-function renderStore() {
-  const q = $('#storeQ').value.trim().toLowerCase(), list = storeApps.filter(n => n.toLowerCase().includes(q));
-  $('#storeMsg').hidden = list.length > 0; $('#storeMsg').textContent = T('No app matches.');
-  $('#storeGrid').replaceChildren(...list.map(name => {
-    const b = document.createElement('button');
-    b.className = 'tile flat'; b.dataset.app = name; b.style.setProperty('--app', colorFor({ name }));
-    b.innerHTML = '<span class="ico"><img alt="" loading="lazy"></span><span class="meta"><b></b><small>' + T('Install') + '</small></span>';
-    const img = b.querySelector('img');
-    img.onerror = () => { const l = document.createElement('span'); l.className = 'letter'; l.textContent = name[0].toUpperCase(); img.replaceWith(l); };
-    img.src = `${STORE}${name}/icon.png`;
-    b.querySelector('b').textContent = name;
-    if (taglines[name]) b.querySelector('small').textContent = taglines[name]; else tagObserver.observe(b);
-    return b;
-  }));
-}
-$('#storeQ').addEventListener('input', () => storeApps && renderStore());
-
-// A store file, fetched once per page load and kept.
+const fetchStore = name => fetch(`${STORE}${name}/docker-compose.yml`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+// A store file, fetched once per page load and kept (only the ones opened: the list reads the others without keeping them).
 const storeFiles = new Map();
 const storeFile = name => {
-  if (!storeFiles.has(name)) storeFiles.set(name, fetch(`${STORE}${name}/docker-compose.yml`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).catch(e => { storeFiles.delete(name); throw e; }));
+  if (!storeFiles.has(name)) storeFiles.set(name, fetchStore(name).catch(e => { storeFiles.delete(name); throw e; }));
   return storeFiles.get(name);
 };
 // The English text under a key of the x-casaos block, plain or a | block: "description", "tagline", "before_install".
@@ -1298,45 +1366,188 @@ function storeText(text, key) {
   }
   return '';
 }
-const storePick = (text, re) => (text.match(re) || [])[1];
+// What the list and the details show of an app, from its store file.
+function storeMeta(name, text) {
+  const x = text.slice(Math.max(0, text.search(/^x-casaos:/m)));
+  const one = k => ((x.match(new RegExp(`^  ${k}:[ \\t]*["']?([^"'\\r\\n]*?)["']?[ \\t\\r]*$`, 'm')) || [])[1] || '').trim();
+  const list = k => ((x.match(new RegExp(`^  ${k}:[ \\t\\r]*\\n((?:    -.*\\n?)+)`, 'm')) || [])[1] || '').split('\n').map(l => l.replace(/^\s*-\s*["']?|["']?\s*$/g, '')).filter(Boolean);
+  const web = u => /^https?:\/\/\S+$/.test(u) ? u : '';
+  return {
+    title: storeText(text, 'title') || name, tagline: storeText(text, 'tagline'), category: one('category'), developer: one('developer'),
+    author: one('author'), icon: storeUrl(one('icon')) || `${STORE}${name}/icon.png`, version: one('version'), updated: one('update_at'),
+    port: one('port_map'), main: one('main'), website: web(one('website')), repo: web(one('repo')), docs: web(one('docs')),
+    arch: list('architectures'), shots: list('screenshot_link').map(storeUrl).filter(Boolean),
+  };
+}
 
-// Each tile says what the app is, read when it scrolls into view and remembered for a day.
-let taglines = {};
-try { const c = JSON.parse(localStorage.getItem('taglines')); if (Date.now() - c.t < 864e5) taglines = c.v; } catch {}
-const tagObserver = new IntersectionObserver(entries => {
-  for (const en of entries) {
-    if (!en.isIntersecting) continue;
-    tagObserver.unobserve(en.target);
-    const name = en.target.dataset.app, small = en.target.querySelector('small');
-    if (taglines[name]) { small.textContent = taglines[name]; continue; }
-    storeFile(name).then(t => {
-      taglines[name] = storeText(t, 'tagline') || storeText(t, 'description').split('\n')[0] || T('Install');
-      small.textContent = taglines[name];
-      try { localStorage.setItem('taglines', JSON.stringify({ t: Date.now(), v: taglines })); } catch {}
-    }).catch(() => {});
+// Each app's details, read for the whole list in the background and remembered for a day.
+let metas = {};
+try { const c = JSON.parse(localStorage.getItem('storeMeta')); if (Date.now() - c.t < 864e5) metas = c.v; } catch {}
+localStorage.removeItem('taglines'); // the cache this one replaced
+
+async function loadStore() {
+  const msg = $('#storeMsg');
+  if (!storeApps) {
+    try { const c = JSON.parse(localStorage.getItem('store')); if (Date.now() - c.t < 864e5) storeApps = c.apps; } catch {}
   }
-}, { rootMargin: '200px' });
+  if (!storeApps) {
+    msg.textContent = T('Loading the app list…'); msg.hidden = false;
+    try {
+      const r = await fetch('https://api.github.com/repos/IceWhaleTech/CasaOS-AppStore/contents/Apps');
+      if (!r.ok) throw new Error(T('GitHub answered {status}', { status: r.status }));
+      storeApps = (await r.json()).filter(x => x.type === 'dir').map(x => x.name);
+      try { localStorage.setItem('store', JSON.stringify({ t: Date.now(), apps: storeApps })); } catch {}
+    } catch (e) { msg.textContent = T('Could not load the app list: {error}. This needs internet access from your browser.', { error: e.message }); return; }
+  }
+  renderStore();
+  refreshHave();
+  readMetas();
+}
+
+async function readMetas() {
+  const todo = storeApps.filter(n => !metas[n]);
+  if (storeReading || !todo.length) return;
+  const total = todo.length;
+  let done = 0;
+  const work = async () => {
+    for (let n; (n = todo.shift());) {
+      try { metas[n] = storeMeta(n, await fetchStore(n)); const card = storeCard(n, true); if (card) fillCard(card); } catch {}
+      storeReading = T('Reading app details… {done} of {total}', { done: ++done, total });
+      showCount(); renderCats();
+    }
+  };
+  storeReading = ' ';
+  await Promise.all(Array.from({ length: 6 }, work));
+  storeReading = '';
+  try { localStorage.setItem('storeMeta', JSON.stringify({ t: Date.now(), v: metas })); } catch {}
+  if (storeCat || $('#storeQ').value.trim()) renderStore(); else { showCount(); renderCats(); }
+}
+
+function storeList() {
+  const q = $('#storeQ').value.trim().toLowerCase();
+  return storeApps.filter(n => {
+    const m = metas[n] || {};
+    return (!storeCat || m.category === storeCat) && (!q || [n, m.title, m.tagline, m.category, m.developer].join(' ').toLowerCase().includes(q));
+  });
+}
+const showCount = () => { $('#storeCount').textContent = TN(storeList().length, '{n} app', '{n} apps') + (storeReading.trim() ? ' · ' + storeReading : ''); };
+
+function renderStore() {
+  const list = storeList();
+  $('#storeMsg').hidden = list.length > 0; $('#storeMsg').textContent = T('No app matches.');
+  $('#storeGrid').replaceChildren(...list.map(n => storeCard(n)));
+  showCount(); renderCats();
+}
+
+// Category buttons with how many apps each has, the biggest first. Rebuilt only when that changes.
+function renderCats() {
+  const n = {};
+  for (const a of storeApps) { const c = (metas[a] || {}).category; if (c) n[c] = (n[c] || 0) + 1; }
+  const cats = [['', storeApps.length], ...Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))];
+  const box = $('#storeCats'), key = JSON.stringify([cats, storeCat]);
+  if (box.dataset.key === key) return;
+  const focused = document.activeElement.closest && document.activeElement.closest('.chip');
+  box.dataset.key = key; box.hidden = cats.length < 2;
+  box.replaceChildren(...cats.map(([c, k]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.dataset.cat = c; b.setAttribute('aria-pressed', c === storeCat);
+    b.textContent = c || T('All');
+    const s = document.createElement('span'); s.className = 'n'; s.textContent = k; b.append(s);
+    return b;
+  }));
+  if (focused) box.querySelector(`[data-cat="${CSS.escape(focused.dataset.cat)}"]`)?.focus();
+}
+$('#storeCats').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { storeCat = b.dataset.cat; renderStore(); } });
+$('#storeQ').addEventListener('input', () => storeApps && renderStore());
+
+// A card in the list (made, or with only the found one returned); fillCard puts in whatever is known so far.
+function storeCard(name, find) {
+  if (find) return $('#storeGrid').querySelector(`[data-app="${CSS.escape(name)}"]`);
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'scard glass'; b.dataset.app = name; b.style.setProperty('--app', colorFor({ name }));
+  b.innerHTML = '<span class="shead"><span class="ico"><span class="letter"></span></span><span class="meta"><b></b><small></small></span></span><span class="desc"></span><span class="sfoot"><span class="tag"></span><span class="get"></span></span>';
+  b.querySelector('.letter').textContent = name[0].toUpperCase();
+  fillCard(b);
+  return b;
+}
+function fillCard(b) {
+  const name = b.dataset.app, m = metas[name] || {}, have = storeHave.has(slug(name));
+  b.querySelector('b').textContent = m.title || name;
+  b.querySelector('small').textContent = m.developer || '';
+  b.querySelector('.desc').textContent = m.tagline || '';
+  const tag = b.querySelector('.tag'); tag.textContent = m.category || ''; tag.hidden = !m.category;
+  const get = b.querySelector('.get'); get.textContent = T(have ? 'Installed' : 'Install'); get.classList.toggle('have', have);
+  if (m.icon && !b.querySelector('img')) {
+    const ico = b.querySelector('.ico'), letter = ico.firstElementChild, img = new Image();
+    img.alt = ''; img.loading = 'lazy'; img.onerror = () => img.replaceWith(letter);
+    img.src = m.icon; letter.replaceWith(img);
+  }
+}
+
+// Which store apps are here: their stacks are named after them.
+const stackMain = s => { const l = ctAll.filter(c => c.stack === s); return l.find(c => webUrl(c)) || l[0] || null; };
+async function refreshHave() {
+  await freshCts();
+  storeHave = new Set(ctAll.map(c => c.stack).filter(Boolean));
+  document.querySelectorAll('#storeGrid [data-app]').forEach(fillCard);
+}
 
 const appForm = $('#storeForm');
 appForm.elements.own.addEventListener('change', () => { $('#appIpLabel').hidden = !appForm.elements.own.checked; });
 
-$('#storeGrid').addEventListener('click', async e => {
-  const t = e.target.closest('[data-app]');
-  if (!t) return;
-  const name = t.dataset.app;
+// Facts as label/value boxes; empty values are left out. A value can be text or an element (a link).
+function addFacts(dl, pairs) {
+  for (const [k, v] of pairs) {
+    if (!v) continue;
+    const d = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = k; dd.append(v); d.append(dt, dd); dl.append(d);
+  }
+  dl.hidden = !dl.children.length;
+}
+const day = s => s && !isNaN(new Date(s)) ? new Date(s).toLocaleDateString(LOCALE, { year: 'numeric', month: 'short', day: 'numeric' }) : s;
+const outLink = (href, text, cls) => Object.assign(document.createElement('a'), { href, textContent: text, target: '_blank', rel: 'noopener noreferrer', className: cls || '' });
+
+async function openStoreApp(name) {
   let text;
   try { text = await storeFile(name); } catch (err) { return toast(T('Could not load {name} from the store ({error}).', { name, error: err.message })); }
-  const title = storeText(text, 'title') || name;
-  storeApp = { name: title, slug: slug(name), text, port: storePick(text, /^  port_map:\s*["']?(\d+)["']?\s*$/m),
-    main: storePick(text, /^  main:\s*["']?([\w.-]+)["']?\s*$/m), icon: `${STORE}${name}/icon.png`, tagline: storeText(text, 'tagline') };
+  const m = metas[name] = storeMeta(name, text);
+  await freshCts();
+  const c = stackMain(slug(name)), url = c && webUrl(c);
+  storeApp = { name: m.title, slug: slug(name), text, port: m.port, main: m.main, icon: m.icon, tagline: m.tagline };
   appForm.reset(); $('#appIpLabel').hidden = true; $('#appErr').hidden = true; $('#appStatus').textContent = '';
-  $('#appDlgST').textContent = title; $('#appTag').textContent = storeApp.tagline;
-  $('#appIco').src = storeApp.icon;
+  $('#appDlgST').textContent = m.title; $('#appTag').textContent = m.tagline;
+  $('#appCat').textContent = m.category; $('#appCat').hidden = !m.category;
+  $('#appIco').src = m.icon;
+  const shots = $('#appShots');
+  shots.replaceChildren(...m.shots.map((u, i) => {
+    const a = outLink(u, ''), img = new Image();
+    img.alt = T('Screenshot {n} of {name}', { n: i + 1, name: m.title }); img.loading = 'lazy';
+    img.onerror = () => { a.remove(); shots.hidden = !shots.children.length; };
+    img.src = u; a.append(img);
+    return a;
+  }));
+  shots.hidden = !m.shots.length;
+  const images = [...new Set([...text.matchAll(/^[ \t]*image:[ \t]*["']?([^\s"'#]+)/gm)].map(x => x[1]))];
+  $('#appFacts').replaceChildren();
+  addFacts($('#appFacts'), [[T('Category'), m.category], [T('Developer'), m.developer], [T('Packaged by'), m.author], [T('Version'), m.version],
+    [T('Updated'), day(m.updated)], [T('Platforms'), m.arch.join(', ')], [T('Web port'), m.port], [T('Images'), images.join('\n')]]);
+  const links = [[T('Website'), m.website], [T('Source code'), m.repo], [T('Documentation'), m.docs]].filter(l => l[1]);
+  $('#appLinks').replaceChildren(...links.map(([t, u]) => outLink(u, t + ' ↗', 'btn')));
+  $('#appLinks').hidden = !links.length;
   $('#appDesc').textContent = storeText(text, 'description') || T('No description in the store for this app.');
   const tips = storeText(text, 'before_install');
   $('#appTips').hidden = !tips; $('#appTips').textContent = tips;
+  // already here: open it or take it away instead of installing it again
+  $('#appGo').hidden = $('#appOwnLabel').hidden = !!c;
+  $('#appRemove').hidden = !c;
+  $('#appOpen').hidden = !url; if (url) $('#appOpen').href = url;
   $('#appDlgS').showModal();
-});
+}
+$('#storeGrid').addEventListener('click', e => { const t = e.target.closest('[data-app]'); if (t) openStoreApp(t.dataset.app); });
+$('#appRemove').onclick = async () => {
+  const c = stackMain(storeApp.slug);
+  if (c && await uninstall(c, storeApp.name)) $('#appDlgS').close();
+};
 
 // The whole compose file, for whoever wants to change ports, folders or variables first.
 $('#appCustom').onclick = async () => {
@@ -1398,7 +1609,8 @@ async function pollJobs() {
     jobSeen[j.id] = j.state;
     if (was && was !== j.state && j.state === 'done') {
       toast(T('{name} is installed.', { name: j.name }) + (j.url ? ' ' + T('Its tile is on the Apps page; it opens at {url}', { url: j.url }) : '') + (j.moved ? ' ' + T('(a port it wanted was busy, so it got a free one).') : ''), true);
-      load(); pollContainers();
+      load(); pollContainers(); ctAt = 0;
+      if (view === 'store') refreshHave();
     }
     if (was && was !== j.state && j.state === 'failed') toast(T('{name} could not be installed: {error}', { name: j.name, error: j.error.split('\n')[0] }));
     return li;
@@ -1470,6 +1682,184 @@ instForm.addEventListener('submit', async e => {
     $('#instDlg').close(); instForm.reset(); pollContainers();
   } catch (ex) { if (ex.message !== 'Cancelled') { err.textContent = ex.message; err.hidden = false; } }
   go.disabled = false; go.textContent = label;
+});
+
+/* right-click menu: on app tiles, containers and store apps. The keyboard's menu key (or Shift+F10) opens it too. */
+const menu = $('#menu');
+let menuBack = null;
+// Where to open it, taken at once (the menu itself may wait for the container list).
+function menuAt(e) {
+  e.preventDefault();
+  const r = e.target.getBoundingClientRect();
+  return e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: r.left + 16, y: r.top + r.height / 2 };
+}
+// items: { label, icon, run, danger }, '-' for a line; false and null are skipped.
+function openMenu(at, items) {
+  menuBack = document.activeElement;
+  const list = items.flat().filter(Boolean).filter((it, i, a) => it !== '-' || (i > 0 && i < a.length - 1 && a[i - 1] !== '-'));
+  menu.replaceChildren(...list.map(it => {
+    if (it === '-') return document.createElement('hr');
+    const b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('role', 'menuitem'); b.tabIndex = -1;
+    if (it.danger) b.className = 'danger';
+    b.innerHTML = svg(it.icon); b.append(it.label);
+    b.onclick = () => { closeMenu(); it.run(); };
+    return b;
+  }));
+  menu.hidden = false;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(at.x, innerWidth - r.width - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(at.y, innerHeight - r.height - 8)) + 'px';
+  menu.querySelector('button').focus();
+}
+function closeMenu(refocus) {
+  if (menu.hidden) return;
+  menu.hidden = true;
+  if (refocus && menuBack) menuBack.focus();
+}
+menu.addEventListener('keydown', e => {
+  const items = [...menu.querySelectorAll('button')], i = items.indexOf(document.activeElement);
+  const go = n => { e.preventDefault(); items[(n + items.length) % items.length].focus(); };
+  if (e.key === 'ArrowDown') go(i + 1);
+  else if (e.key === 'ArrowUp') go(i - 1);
+  else if (e.key === 'Home') go(0);
+  else if (e.key === 'End') go(-1);
+  else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(true); }
+});
+document.addEventListener('pointerdown', e => { if (!menu.contains(e.target)) closeMenu(); });
+addEventListener('scroll', () => closeMenu(), true);
+addEventListener('resize', () => closeMenu());
+addEventListener('blur', () => closeMenu());
+
+async function ctDo(c, act) {
+  try { await dockerApi('POST', `api/containers/${c.id}/${act}`); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+  ctAt = 0; pollContainers();
+}
+const ctItems = c => {
+  const on = c.state === 'running';
+  return [
+    { label: T(on ? 'Stop' : 'Start'), icon: on ? 'stop' : 'start', run: () => ctDo(c, on ? 'stop' : 'start') },
+    on && { label: T('Restart'), icon: 'restart', run: () => ctDo(c, 'restart') },
+    { label: T('Logs'), icon: 'logs', run: () => openLogs(c) },
+  ];
+};
+
+// Takes an app away: its container, or every container of its stack, and the tiles that pointed at them.
+// Folders and volumes stay, so installing it again finds its data.
+async function uninstall(c, name) {
+  if (!confirm(c.stack
+    ? T('Uninstall {name}? All containers of {stack} are deleted. Its folders and volumes are kept, so installing it again finds its data.', { name, stack: c.stack })
+    : T('Uninstall {name}? The container is deleted. Its folders and volumes are kept, so installing it again finds its data.', { name }))) return false;
+  const all = await freshCts(), mine = x => !!x && (c.stack ? x.stack === c.stack : x.id === c.id);
+  try { await dockerApi('DELETE', c.stack ? `api/stacks/${encodeURIComponent(c.stack)}` : `api/containers/${c.id}`); }
+  catch (err) { if (err.message !== 'Cancelled') toast(err.message); return false; }
+  const before = cfg.apps.length;
+  cfg.apps = cfg.apps.filter(a => !mine(linkedContainer(a, all)));
+  if (cfg.apps.length !== before) await save();
+  toast(T('{name} is uninstalled.', { name }), true);
+  ctAt = 0; pollContainers();
+  if (view === 'store') refreshHave();
+  return true;
+}
+
+function removeTile(i) {
+  if (!confirm(T('Delete {name}?', { name: cfg.apps[i].name }))) return;
+  cfg.apps.splice(i, 1); save();
+}
+
+// Everything known about a tile and the container behind it. Its ports, folders and options need the admin password:
+// shown at once when it was already given, else behind a button.
+let infoFor = null;
+async function showInfo(a, c) {
+  const name = a ? a.name : c.name, st = a && storeOf(a), s = a ? status[a.url] : undefined;
+  infoFor = c ? c.id : name;
+  $('#infoT').textContent = name;
+  const ico = $('#infoIco'), img = new Image();
+  ico.style.setProperty('--app', colorFor({ name }));
+  img.alt = ''; img.onerror = () => { const l = document.createElement('span'); l.className = 'letter'; l.textContent = (name[0] || '?').toUpperCase(); img.replaceWith(l); };
+  img.src = a ? iconSrc(a) : `${ICONS}/${slug(c.name)}.png`;
+  ico.replaceChildren(img);
+  const online = s === undefined ? '' : s === null ? T('Offline') : T('Online · {ms} ms', { ms: s });
+  $('#infoSub').textContent = c ? plainState(c)[0] + (autoNames.includes(c.name) ? ' · ' + T('updates itself') : '') : online;
+  const dl = $('#infoFacts');
+  dl.replaceChildren();
+  if (a) addFacts(dl, [[T('Address'), outLink(a.url, a.url)], [T('Group'), a.group || T('Apps')], [T('Status'), online]]);
+  if (c) addFacts(dl, [[T('Container'), a && c.name], [T('Image'), c.image], [T('Stack'), c.stack], [T('Published ports'), (c.ports || []).join(', ')],
+    [T('Own address'), c.web && c.web.ip], [T('CPU'), c.cpu != null && c.cpu.toFixed(1) + '%'], [T('Memory'), c.mem != null && size(c.mem)],
+    [T('Net in / out'), c.rx != null && `${size(c.rx)} / ${size(c.tx)}`], ['ID', c.id.slice(0, 12)]]);
+  const desc = $('#infoDesc');
+  desc.hidden = !!c; desc.textContent = T('Not linked to a container on this server.');
+  const acts = $('#infoActs'), url = a ? a.url : webUrl(c);
+  acts.replaceChildren();
+  if (url) acts.append(outLink(url, T('Open'), 'btn primary'));
+  if (c) {
+    const lg = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: T('Logs') });
+    const un = Object.assign(document.createElement('button'), { type: 'button', className: 'btn danger', textContent: T('Uninstall') });
+    lg.onclick = () => { $('#infoDlg').close(); openLogs(c); };
+    un.onclick = async () => { if (await uninstall(c, name)) $('#infoDlg').close(); };
+    acts.append(lg, un);
+  }
+  if (st) {
+    const v = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: T('View in the store') });
+    v.onclick = () => { $('#infoDlg').close(); openStoreApp(st); };
+    acts.append(v);
+  }
+  const more = $('#infoMore');
+  more.hidden = true;
+  $('#infoDlg').showModal();
+  if (!c) return;
+  const settingsFacts = x => {
+    if (infoFor !== c.id) return;
+    const restart = [...instForm.elements.restart.options].find(o => o.value === x.restart);
+    addFacts(dl, [[T('Ports'), x.ports.join('\n')], [T('Folders'), x.volumes.join('\n')], [T('Network'), x.network + (x.ip ? ' · ' + x.ip : '')], [T('Restart'), restart ? restart.text : x.restart]]);
+  };
+  const r = await fetch(`api/containers/${c.id}/settings`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } }).catch(() => null);
+  if (r && r.ok) return settingsFacts(await r.json());
+  more.hidden = !(r && r.status === 401) || infoFor !== c.id;
+  more.onclick = async () => {
+    try { settingsFacts(await dockerApi('GET', `api/containers/${c.id}/settings`)); more.hidden = true; }
+    catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+  };
+}
+
+groupsEl.addEventListener('contextmenu', async e => {
+  const t = e.target.closest('.tile[data-i]');
+  if (!t || editing) return;
+  const at = menuAt(e), i = +t.dataset.i, a = cfg.apps[i], c = linkedContainer(a, await freshCts());
+  openMenu(at, [
+    { label: T('Open'), icon: 'open', run: () => window.open(a.url, '_blank', 'noopener') },
+    { label: T('Details'), icon: 'info', run: () => showInfo(a, c) },
+    { label: T('Edit tile'), icon: 'edit', run: () => openApp(i) },
+    '-', c && ctItems(c), '-',
+    c && { label: T('Uninstall'), icon: 'remove', danger: true, run: () => uninstall(c, a.name) },
+    { label: T(c ? 'Remove only the tile' : 'Remove tile'), icon: 'x', danger: !c, run: () => removeTile(i) },
+  ]);
+});
+
+ctList.addEventListener('contextmenu', e => {
+  const row = e.target.closest('.ct');
+  if (!row) return;
+  const at = menuAt(e), c = cts.get(row.dataset.id), url = webUrl(c), a = cfg.apps.find(x => linkedContainer(x, [c]));
+  openMenu(at, [
+    url && { label: T('Open'), icon: 'open', run: () => window.open(url, '_blank', 'noopener') },
+    { label: T('Details'), icon: 'info', run: () => showInfo(a || null, c) },
+    '-', ctItems(c),
+    { label: T('Settings'), icon: 'settings', run: () => row.querySelector('[data-act=settings]').click() },
+    needsUpdate(c) && { label: T('Update to the newer image'), icon: 'update', run: () => row.querySelector('[data-act=update]').click() },
+    '-', { label: T('Uninstall'), icon: 'remove', danger: true, run: () => uninstall(c, a ? a.name : c.name) },
+  ]);
+});
+
+$('#storeGrid').addEventListener('contextmenu', e => {
+  const t = e.target.closest('[data-app]');
+  if (!t) return;
+  const at = menuAt(e), name = t.dataset.app, title = (metas[name] || {}).title || name, c = stackMain(slug(name)), url = c && webUrl(c);
+  openMenu(at, [
+    { label: T('Details'), icon: 'info', run: () => openStoreApp(name) },
+    url && { label: T('Open'), icon: 'open', run: () => window.open(url, '_blank', 'noopener') },
+    !c && { label: T('Install'), icon: 'update', run: () => openStoreApp(name) },
+    c && '-', c && { label: T('Uninstall'), icon: 'remove', danger: true, run: () => uninstall(c, title) },
+  ]);
 });
 
 /* search */

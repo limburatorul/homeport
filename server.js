@@ -201,7 +201,8 @@ async function takeSample() {
   const raw = new Map();
   let cpu = 0, mem = 0;
   latest = await Promise.all(list.map(async c => {
-    const o = { id: c.Id, name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: (c.Labels || {})['com.docker.compose.project'], web: webOf(c, lanNets) };
+    const o = { id: c.Id, name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: (c.Labels || {})['com.docker.compose.project'], web: webOf(c, lanNets),
+      ports: [...new Set((c.Ports || []).filter(p => p.PublicPort).map(p => p.PublicPort))] }; // the page matches tiles to containers by these
     if (c.State !== 'running') return o;
     // A container that stops meanwhile just has no numbers.
     const s = await docker('GET', `/containers/${c.Id}/stats?stream=false&one-shot=true`).then(JSON.parse).catch(() => null);
