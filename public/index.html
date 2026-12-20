@@ -412,7 +412,7 @@ dialog footer .spacer { flex: 1; }
 </main>
 
 <section id="jobs" class="glass" hidden aria-labelledby="jobsT">
-  <header><h2 id="jobsT">Installs</h2><button type="button" class="link" id="jobsClear">Clear finished</button></header>
+  <header><h2 id="jobsT">Installs and updates</h2><button type="button" class="link" id="jobsClear">Clear finished</button></header>
   <ul id="jobList"></ul>
 </section>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -1123,8 +1123,10 @@ $('#updBtn').onclick = async e => {
   b.disabled = false; b.textContent = T('Check for updates');
 };
 
+// Queued on the server like an install: the Installs and updates panel shows the download and says when it ends.
 async function updateOne(c) {
-  await dockerApi('POST', `api/containers/${c.id}/update`);
+  await dockerApi('POST', 'api/jobs', { kind: 'update', body: { id: c.id, name: c.name } });
+  pollJobs();
   updated.add(c.id); // the recreated container gets a new id, so this only hides the button until the next list
   upd[c.image] = [...cts.values()].some(o => o.id !== c.id && o.image === c.image && !updated.has(o.id));
 }
@@ -1236,7 +1238,7 @@ ctList.addEventListener('click', async e => {
   if (act === 'update') {
     if (!await ask(T('Update {name}? It is recreated with the newer image and restarts. Its settings and volumes are kept.', { name: c.name }), T('Update'))) return;
     btn.disabled = true;
-    try { await updateOne(c); toast(T('{name} updated.', { name: c.name }), true); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+    try { await updateOne(c); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
     btn.disabled = false;
     return pollContainers();
   }
@@ -1878,8 +1880,9 @@ async function pollJobs() {
     const li = document.createElement('li');
     li.innerHTML = '<div class="jt"><div><b></b><small></small></div><button type="button" class="btn icon">✕</button></div><progress max="1"></progress>';
     li.querySelector('b').textContent = j.name;
-    li.querySelector('small').textContent = j.state === 'queued' ? T('Waiting') : j.state === 'done' ? T('Installed') : j.state === 'failed' ? T('Failed')
-      : j.total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(j.done / j.total * 100), done: size(j.done), total: size(j.total) }) : T('Installing…');
+    const up = j.kind === 'update';
+    li.querySelector('small').textContent = j.state === 'queued' ? T('Waiting') : j.state === 'done' ? T(up ? 'Updated' : 'Installed') : j.state === 'failed' ? T('Failed')
+      : j.total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(j.done / j.total * 100), done: size(j.done), total: size(j.total) }) : T(up ? 'Updating…' : 'Installing…');
     const bar = li.querySelector('progress'), x = li.querySelector('button');
     if (j.state === 'running' && !j.total) bar.removeAttribute('value'); // still starting: a moving bar
     else bar.value = j.state === 'running' ? j.done / j.total : j.state === 'done' ? 1 : 0;
@@ -1891,12 +1894,13 @@ async function pollJobs() {
     // a change seen while this page was open is said out loud once
     const was = jobSeen[j.id];
     jobSeen[j.id] = j.state;
-    if (was && was !== j.state && j.state === 'done') {
+    if (was && was !== j.state && j.state === 'done' && up) { toast(T('{name} updated.', { name: j.name }), true); pollContainers(); ctAt = 0; }
+    else if (was && was !== j.state && j.state === 'done') {
       toast(T('{name} is installed.', { name: j.name }) + (j.url ? ' ' + T('Its tile is on the Apps page; it opens at {url}', { url: j.url }) : '') + (j.moved ? ' ' + T('(a port it wanted was busy, so it got a free one).') : ''), true);
       load(); pollContainers(); ctAt = 0;
       if (view === 'store') refreshHave();
     }
-    if (was && was !== j.state && j.state === 'failed') toast(T('{name} could not be installed: {error}', { name: j.name, error: j.error.split('\n')[0] }));
+    if (was && was !== j.state && j.state === 'failed') toast(T(up ? '{name} could not be updated: {error}' : '{name} could not be installed: {error}', { name: j.name, error: j.error.split('\n')[0] }));
     return li;
   }));
   if (list.some(j => j.state === 'queued' || j.state === 'running')) jobTimer = setTimeout(pollJobs, 1000);

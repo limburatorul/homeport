@@ -222,7 +222,6 @@
   "Details and graphs": "詳細資料和圖表",
   "Update to the newer image": "更新為較新的映像檔",
   "Remove": "移除",
-  "Installs": "安裝",
   "Clear finished": "清除已完成",
   "Waiting": "等待中",
   "Installed": "已安裝",
@@ -282,5 +281,8 @@
   "Community stores": "社群商店",
   "Open a file…": "開啟檔案…",
   "That file is too big for a compose file.": "此檔案太大，不像是 compose 檔案。",
-  "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "應用程式來自 GitHub 上的四個社群商店：CasaOS、LinuxServer、Coolstore 和 CasaOS Play。清單透過 protagonistlabs.app 讀取。在您確認之前不會安裝任何內容。"
+  "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "應用程式來自 GitHub 上的四個社群商店：CasaOS、LinuxServer、Coolstore 和 CasaOS Play。清單透過 protagonistlabs.app 讀取。在您確認之前不會安裝任何內容。",
+  "Installs and updates": "安裝與更新",
+  "Updating…": "正在更新…",
+  "{name} could not be updated: {error}": "無法更新 {name}：{error}"
 }

@@ -222,7 +222,6 @@
   "Details and graphs": "Ayrıntılar ve grafikler",
   "Update to the newer image": "Yeni görüntüye güncelleştir",
   "Remove": "Kaldır",
-  "Installs": "Yüklemeler",
   "Clear finished": "Bitenleri temizle",
   "Waiting": "Bekliyor",
   "Installed": "Yüklendi",
@@ -282,5 +281,8 @@
   "Community stores": "Topluluk mağazaları",
   "Open a file…": "Dosya aç…",
   "That file is too big for a compose file.": "Bu dosya bir compose dosyası için çok büyük.",
-  "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "Uygulamalar GitHub’daki dört topluluk mağazasından gelir: CasaOS, LinuxServer, Coolstore ve CasaOS Play. Listeleri protagonistlabs.app üzerinden okunur. Siz onaylamadan hiçbir şey yüklenmez."
+  "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "Uygulamalar GitHub’daki dört topluluk mağazasından gelir: CasaOS, LinuxServer, Coolstore ve CasaOS Play. Listeleri protagonistlabs.app üzerinden okunur. Siz onaylamadan hiçbir şey yüklenmez.",
+  "Installs and updates": "Yüklemeler ve güncellemeler",
+  "Updating…": "Güncelleniyor…",
+  "{name} could not be updated: {error}": "{name} güncellenemedi: {error}"
 }

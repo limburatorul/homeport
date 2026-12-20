@@ -141,7 +141,7 @@ async function hostWay() {
   if (Date.now() - way.at < 600e3) return way;
   const at = Date.now();
   try {
-    const self = JSON.parse(await docker('GET', `/containers/${os.hostname()}/json`));
+    const self = JSON.parse(await docker('GET', `/containers/${SELF}/json`));
     const driver = Object.fromEntries(JSON.parse(await docker('GET', '/networks')).map(n => [n.Name, n.Driver]));
     const mine = Object.entries((self.NetworkSettings || {}).Networks || {});
     const bridge = mine.find(([n, e]) => driver[n] === 'bridge' && e.Gateway);
@@ -394,7 +394,10 @@ async function updates() {
   return Object.fromEntries(images.map((im, i) => [im, res[i]]));
 }
 
-const isSelf = id => os.hostname().length >= 12 && id.startsWith(os.hostname());
+// Homeport's own container: Docker mounts its id's hostname file on /etc/hostname. The hostname alone is not enough:
+// on the host network it is the server's name. Outside a container this is the hostname, which Docker doesn't know.
+const SELF = (() => { try { return (fs.readFileSync('/proc/self/mountinfo', 'utf8').match(/\/containers\/([a-f0-9]{64})\/hostname \/etc\/hostname /) || [])[1]; } catch {} })() || os.hostname();
+const isSelf = id => SELF.length >= 12 && id.startsWith(SELF);
 const helper = process.argv[2] === '--recreate';
 // Homeport can't stop itself and carry on, so a short-lived copy of it (same image, same socket) does the recreate
 // and removes itself. If that fails, recreate() puts the old Homeport back. ponytail: the helper's errors go with it.
@@ -412,7 +415,10 @@ async function recreateSelf(c, edit) {
 // the new settings. The old container is kept until the new one starts.
 async function recreate(id, edit) {
   const c = JSON.parse(await docker('GET', `/containers/${id}/json`));
-  if (isSelf(c.Id) && !helper) return recreateSelf(c, edit);
+  if (isSelf(c.Id) && !helper) {
+    if (!edit) await pull(withTag(c.Config.Image)); // here, where the page sees its progress; the helper then finds it pulled
+    return recreateSelf(c, edit);
+  }
   const old = JSON.parse(await docker('GET', `/images/${c.Image}/json`)).Config || {};
   const spec = edit && installSpec(edit);
   if (!spec || spec.ref !== withTag(c.Config.Image)) await pull(spec ? spec.ref : withTag(c.Config.Image));
@@ -510,7 +516,7 @@ function lanFromRoutes(text) {
 // The dashboard's own container only sees Docker's network, so the host's /proc/net files are read by a short-lived
 // helper on the host network.
 async function hostRead(file) {
-  const self = await docker('GET', `/containers/${os.hostname()}/json`).then(JSON.parse).catch(() => null);
+  const self = await docker('GET', `/containers/${SELF}/json`).then(JSON.parse).catch(() => null);
   if (!self) return fs.readFileSync(file, 'utf8'); // not in a container: this is the host
   const made = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: ['cat', file], Cmd: [], HostConfig: { NetworkMode: 'host' } }));
   try {
@@ -625,7 +631,7 @@ function dockerBytes(method, path, body, max) {
 
 async function backup(id) {
   const c = JSON.parse(await docker('GET', `/containers/${id}/json`));
-  if (os.hostname().length >= 12 && c.Id.startsWith(os.hostname())) throw httpError(400, 'Homeport cannot back itself up while running. Copy its data volume instead.');
+  if (isSelf(c.Id)) throw httpError(400, 'Homeport cannot back itself up while running. Copy its data volume instead.');
   const s = await settings(id);
   // every folder it has, bind or volume, not only the Binds an install-form container has
   s.volumes = c.Mounts.map(m => `${m.Type === 'volume' ? m.Name : m.Source}:${m.Destination}${m.RW ? '' : ':ro'}`);
@@ -740,9 +746,11 @@ const jobs = [];
 let jobSeq = 0, jobsRunning = false;
 function addJob(b) {
   const { kind, body, tile } = b || {};
-  if (kind !== 'stack' && kind !== 'container' || !body || typeof body !== 'object') throw httpError(400, 'Invalid install');
+  if (!['stack', 'container', 'update'].includes(kind) || !body || typeof body !== 'object') throw httpError(400, 'Invalid install');
   if (kind === 'container') installSpec(body); // a bad form is refused now, not later in the queue
-  const name = String(kind === 'stack' ? body.name : body.name || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
+  // an update: a container moved to the newer image of its own, in the same queue so the page shows the download
+  if (kind === 'update' && !/^[a-f0-9]{12,64}$/.test(body.id)) throw httpError(400, 'Invalid container');
+  const name = String(kind === 'update' ? body.name || body.id.slice(0, 12) : kind === 'stack' ? body.name : body.name || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
   const job = { id: String(++jobSeq), kind, name, state: 'queued', body, tile: tile && typeof tile === 'object' ? tile : null };
   jobs.push(job);
   runJobs();
@@ -754,7 +762,7 @@ async function runJobs() {
   for (let j; (j = jobs.find(j => j.state === 'queued'));) {
     j.state = 'running';
     try {
-      j.result = j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
+      j.result = j.kind === 'update' ? await recreate(j.body.id) : j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
       j.state = 'done';
       addTile(j);
     } catch (e) { j.state = 'failed'; j.error = e.message; }
@@ -782,7 +790,7 @@ function addTile(j) {
   if (valid(next)) { writeConfig(next); j.url = url; }
 }
 function jobView(j) {
-  const v = { id: j.id, name: j.name, state: j.state, error: j.error, url: j.url, moved: !!j.result && Object.keys(j.result.moved || {}).length > 0 };
+  const v = { id: j.id, kind: j.kind, name: j.name, state: j.state, error: j.error, url: j.url, moved: !!j.result && Object.keys(j.result.moved || {}).length > 0 };
   if (j.state === 'running') {
     v.done = v.total = 0;
     for (const p of pulls.values()) { v.done += p.done; v.total += p.total; }
@@ -908,16 +916,10 @@ async function handle(req, res) {
     writeAuto(names);
     return send(200, { names });
   }
-  const lg = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/(logs|update)$/);
-  if (lg && get && lg[2] === 'logs') {
+  const lg = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/logs$/);
+  if (lg && get) {
     requireAdmin(req); // logs can contain secrets
     return send(200, { text: demux(await docker('GET', `/containers/${lg[1]}/logs?stdout=1&stderr=1&timestamps=1&tail=500`, null, true)) });
-  }
-  if (lg && req.method === 'POST' && lg[2] === 'update') {
-    requireAdmin(req);
-    await recreate(lg[1]);
-    await resample();
-    return send(200, { ok: true });
   }
   const st = url.match(/^\/api\/stacks\/([^/]+)$/);
   if (req.method === 'DELETE' && st) {

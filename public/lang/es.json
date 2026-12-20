@@ -222,7 +222,6 @@
   "Details and graphs": "Detalles y gráficos",
   "Update to the newer image": "Actualizar a la imagen más reciente",
   "Remove": "Quitar",
-  "Installs": "Instalaciones",
   "Clear finished": "Quitar las terminadas",
   "Waiting": "En espera",
   "Installed": "Instalada",
@@ -282,5 +281,8 @@
   "Community stores": "Tiendas de la comunidad",
   "Open a file…": "Abrir un archivo…",
   "That file is too big for a compose file.": "Ese archivo es demasiado grande para un archivo compose.",
-  "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "Las aplicaciones vienen de cuatro tiendas de la comunidad en GitHub: CasaOS, LinuxServer, Coolstore y CasaOS Play. Su lista se lee a través de protagonistlabs.app. No se instala nada hasta que confirme."
+  "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "Las aplicaciones vienen de cuatro tiendas de la comunidad en GitHub: CasaOS, LinuxServer, Coolstore y CasaOS Play. Su lista se lee a través de protagonistlabs.app. No se instala nada hasta que confirme.",
+  "Installs and updates": "Instalaciones y actualizaciones",
+  "Updating…": "Actualizando…",
+  "{name} could not be updated: {error}": "No se pudo actualizar {name}: {error}"
 }

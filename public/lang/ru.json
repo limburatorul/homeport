@@ -222,7 +222,6 @@
   "Details and graphs": "Подробности и графики",
   "Update to the newer image": "Обновить до более нового образа",
   "Remove": "Удалить",
-  "Installs": "Установки",
   "Clear finished": "Убрать завершённые",
   "Waiting": "Ожидает",
   "Installed": "Установлено",
@@ -282,5 +281,8 @@
   "Community stores": "Магазины сообщества",
   "Open a file…": "Открыть файл…",
   "That file is too big for a compose file.": "Этот файл слишком велик для файла compose.",
-  "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "Приложения берутся из четырёх магазинов сообщества на GitHub: CasaOS, LinuxServer, Coolstore и CasaOS Play. Их список загружается через protagonistlabs.app. Ничего не устанавливается, пока вы не подтвердите."
+  "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "Приложения берутся из четырёх магазинов сообщества на GitHub: CasaOS, LinuxServer, Coolstore и CasaOS Play. Их список загружается через protagonistlabs.app. Ничего не устанавливается, пока вы не подтвердите.",
+  "Installs and updates": "Установки и обновления",
+  "Updating…": "Обновление…",
+  "{name} could not be updated: {error}": "Не удалось обновить {name}: {error}"
 }

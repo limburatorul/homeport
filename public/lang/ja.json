@@ -222,7 +222,6 @@
   "Details and graphs": "詳細とグラフ",
   "Update to the newer image": "新しいイメージに更新",
   "Remove": "削除",
-  "Installs": "インストール",
   "Clear finished": "完了したものを消去",
   "Waiting": "待機中",
   "Installed": "インストール済み",
@@ -282,5 +281,8 @@
   "Community stores": "コミュニティストア",
   "Open a file…": "ファイルを開く…",
   "That file is too big for a compose file.": "Compose ファイルとしては大きすぎます。",
-  "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "アプリは GitHub 上の 4 つのコミュニティストア (CasaOS、LinuxServer、Coolstore、CasaOS Play) から提供されます。一覧は protagonistlabs.app を通じて読み込まれます。確認するまで何もインストールされません。"
+  "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "アプリは GitHub 上の 4 つのコミュニティストア (CasaOS、LinuxServer、Coolstore、CasaOS Play) から提供されます。一覧は protagonistlabs.app を通じて読み込まれます。確認するまで何もインストールされません。",
+  "Installs and updates": "インストールと更新",
+  "Updating…": "更新中…",
+  "{name} could not be updated: {error}": "{name} を更新できませんでした: {error}"
 }
