@@ -1,0 +1,15 @@
+[Unit]
+Description=Homeport, a start page and Docker manager for a home server
+Documentation=https://protagonistlabs.app/homeport/
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+# Root: Homeport needs the Docker socket, which is root-equivalent anyway.
+EnvironmentFile=-/etc/homeport/homeport.env
+ExecStart=/usr/bin/node /usr/lib/homeport/server.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

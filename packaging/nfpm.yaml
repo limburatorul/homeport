@@ -1,0 +1,61 @@
+# Native packages of Homeport: .deb, .rpm and Arch's .pkg.tar.zst, built from the repository root with
+#   nfpm pkg -f packaging/nfpm.yaml -p deb|rpm|archlinux
+# Homeport runs as a systemd service on the server itself (not in a container) and uses the server's Docker.
+# Installing the package pulls in Node.js, Docker and Docker Compose from the distribution's own repositories.
+name: homeport
+arch: all
+platform: linux
+version: 1.0.0
+release: 1
+section: admin
+maintainer: Protagonist Labs
+description: |
+  A start page for a home server: a tile for every service, Docker containers
+  installed, updated and given addresses on your network from the page, and
+  what each one uses.
+vendor: Protagonist Labs
+homepage: https://protagonistlabs.app/homeport/
+license: Proprietary
+
+overrides:
+  deb:
+    depends:
+      - nodejs (>= 18)
+      - docker.io | docker-ce
+      - docker-compose-v2 | docker-compose-plugin | docker-compose
+  rpm:
+    depends:
+      - nodejs >= 18
+      - (moby-engine or docker-ce)
+      - (docker-compose or docker-compose-plugin)
+  archlinux:
+    depends:
+      - nodejs>=18
+      - docker
+      - docker-compose
+
+contents:
+  - src: server.js
+    dst: /usr/lib/homeport/server.js
+  - src: public
+    dst: /usr/lib/homeport/public
+  # Homeport keeps its data beside server.js; on a native install that is /var/lib/homeport.
+  - src: /var/lib/homeport
+    dst: /usr/lib/homeport/data
+    type: symlink
+  - src: packaging/homeport.service
+    dst: /usr/lib/systemd/system/homeport.service
+  - src: packaging/homeport.env
+    dst: /etc/homeport/homeport.env
+    type: config|noreplace
+    file_info:
+      mode: 0600
+
+scripts:
+  postinstall: packaging/postinstall.sh
+  preremove: packaging/preremove.sh
+  postremove: packaging/postremove.sh
+
+archlinux:
+  scripts:
+    postupgrade: packaging/postinstall.sh

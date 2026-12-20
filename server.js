@@ -7,7 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 
-const PORT = 3000;
+const PORT = +process.env.PORT || 3000; // a native install can pick another in /etc/homeport/homeport.env
 // Managing containers is root on the host, so it stays off until a password is set.
 const PASSWORD = process.env.ADMIN_PASSWORD || '';
 const SOCK = process.env.DOCKER_SOCK || (process.platform === 'win32' ? '//./pipe/docker_engine' : '/var/run/docker.sock');
