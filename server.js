@@ -62,34 +62,44 @@ function writeConfig(c) {
   fs.renameSync(CONFIG + '.tmp', CONFIG); // atomic: a crash mid-write never leaves half a config
 }
 
-// Apps that update themselves: container names, kept apart from the page's config. Checked once a night.
+function writeJson(file, v) {
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(file + '.tmp', JSON.stringify(v));
+  fs.renameSync(file + '.tmp', file);
+}
+// Apps that update themselves: container names, kept apart from the page's config.
 const AUTO = path.join(DATA, 'auto-update.json');
 const readAuto = () => { try { const a = JSON.parse(fs.readFileSync(AUTO, 'utf8')); return Array.isArray(a) ? a.filter(n => typeof n === 'string') : []; } catch { return []; } };
-function writeAuto(names) {
-  fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(AUTO + '.tmp', JSON.stringify(names));
-  fs.renameSync(AUTO + '.tmp', AUTO);
-}
-// The last night's results, for the page: [{ name, ok, message, t }].
-let autoLast = [];
-let autoDay = '';
+const writeAuto = names => writeJson(AUTO, names);
+// When updates are looked for: every day at `time` on the server's clock, if `check`. Then `auto` says which
+// containers update by themselves: 'chosen' (ticked in their settings), 'all', or 'none'.
+const SCHED = path.join(DATA, 'update-schedule.json');
+const SCHED_DEFAULT = { check: true, time: '04:00', auto: 'chosen' };
+const validSched = s => !!s && typeof s.check === 'boolean' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) && ['chosen', 'all', 'none'].includes(s.auto);
+const readSched = () => { try { const s = JSON.parse(fs.readFileSync(SCHED, 'utf8')); if (validSched(s)) return s; } catch {} return SCHED_DEFAULT; };
+// The last check, for the page's Update buttons: { t, images }; and the last automatic updates: [{ name, ok, message, t }].
+let lastCheck = null, autoLast = [], autoDay = '';
 async function autoUpdate() {
-  const names = readAuto();
-  if (!names.length) return;
+  const s = readSched(), names = readAuto();
   const up = await updates(), out = [];
+  lastCheck = { t: Date.now(), images: up };
+  if (s.auto === 'none') return;
   // Homeport last: its helper stops it, which would cut off whatever came after.
   for (const c of (await containers()).sort((a, b) => isSelf(a.id) - isSelf(b.id))) {
-    if (!names.includes(c.name) || up[c.image] !== true) continue;
+    if (s.auto === 'chosen' && !names.includes(c.name) || up[c.image] !== true) continue;
     try { await recreate(c.id); out.push({ name: c.name, ok: true, t: Date.now() }); }
     catch (e) { out.push({ name: c.name, ok: false, message: e.message, t: Date.now() }); }
   }
   autoLast = out;
   if (out.length) await resample();
 }
-// ponytail: the server's clock (UTC in the container unless TZ is set); 4 o'clock either way is night-ish in Europe.
+// Once a day, in the 10 minutes after the set time: a restart later in the day doesn't run it again.
+// The server's clock: UTC in the container unless TZ is set, which is why the page shows it next to the setting.
+const clock = d => d.toTimeString().slice(0, 5);
 function autoTick() {
-  const now = new Date(), day = now.toISOString().slice(0, 10);
-  if (now.getHours() !== 4 || autoDay === day) return;
+  const s = readSched(), now = new Date(), day = now.toDateString();
+  const [h, m] = s.time.split(':').map(Number), late = now.getHours() * 60 + now.getMinutes() - (h * 60 + m);
+  if (!s.check || late < 0 || late >= 10 || autoDay === day) return;
   autoDay = day;
   autoUpdate().catch(e => console.error('auto-update failed:', e.message));
 }
@@ -849,7 +859,7 @@ async function handle(req, res) {
   const get = req.method === 'GET';
 
   if (get && url === '/api/containers') return send(200, await containers());
-  if (get && url === '/api/updates') return send(200, await updates());
+  if (get && url === '/api/updates') { const images = await updates(); lastCheck = { t: Date.now(), images }; return send(200, images); }
   if (get && url === '/api/history') {
     const id = new URL(req.url, 'http://x').searchParams.get('id');
     return send(200, { now: Date.now(), ...(id ? { rows: hist.ct.get(id) || [] } : { host: hist.host, total: hist.total, memTotal: os.totalmem() }) });
@@ -892,7 +902,14 @@ async function handle(req, res) {
     await resample();
     return send(200, { ok: true });
   }
-  if (get && url === '/api/auto') return send(200, { names: readAuto(), last: autoLast });
+  if (get && url === '/api/auto') return send(200, { names: readAuto(), last: autoLast, schedule: readSched(), checked: lastCheck, now: clock(new Date()) });
+  if (req.method === 'PUT' && url === '/api/auto/schedule') {
+    requireAdmin(req);
+    const b = await readJson(req), sch = b && { check: b.check, time: b.time, auto: b.auto };
+    if (!validSched(sch)) return send(400, { error: 'Invalid update schedule' });
+    writeJson(SCHED, sch);
+    return send(200, sch);
+  }
   if (req.method === 'POST' && url === '/api/restore') {
     requireAdmin(req);
     const r = await restore(await readBytes(req, BACKUP_MAX + 1e6));
@@ -986,7 +1003,7 @@ if (require.main === module && helper) {
   })).listen(PORT, () => console.log(`Homeport on http://localhost:${PORT}`));
   const tick = () => sample().catch(e => console.error('sample failed:', e.message));
   tick(); setInterval(tick, EVERY);
-  setInterval(autoTick, 5 * 60e3);
+  setInterval(autoTick, 60e3);
 }
 
-module.exports = { localAddrs, pictureType, valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { localAddrs, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

@@ -151,7 +151,12 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 #jobList b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 #jobList small { color: var(--muted); font-size: 12px; }
 #jobList .btn.icon { width: 28px; height: 28px; }
-#jobList progress { width: 100%; height: 6px; margin-top: 4px; accent-color: #8b9cff; }
+/* the bar moves on the compositor: width eases over the poll's second; the starting stripe slides with transform */
+.jbar { position: relative; height: 6px; margin-top: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
+.jbar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width 1s linear; }
+.jbar.busy i { width: 40%; transition: none; animation: jslide 1.4s ease-in-out infinite; will-change: transform; }
+@keyframes jslide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .jbar.busy i { animation: none; width: 100%; opacity: .5; } }
 #jobList .err { margin: 6px 0 0; font-size: 12px; padding: 6px 8px; }
 .link { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .ct .charts > .btn { grid-column: 1 / -1; justify-self: start; }
@@ -278,9 +283,14 @@ dialog { max-height: calc(100vh - 32px); overflow: auto; }
 .yamlrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
 .yamlrow .btn { height: 32px; font-size: 13px; }
 textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.updset { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+.updrow { grid-template-columns: 160px 1fr; }
+@media (max-width: 520px) { .updrow { grid-template-columns: 1fr; } }
+.updset > b { display: block; margin-bottom: 12px; font-size: 14px; }
 .wallrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 14px; }
 .wallrow .hint { flex: 1 1 200px; }
 dialog.wide { width: min(920px, calc(100vw - 32px)); }
+dialog.mid { width: min(640px, calc(100vw - 32px)); }
 #logPre { height: min(60vh, 520px); margin: 12px 0 0; padding: 12px; overflow: auto; border-radius: 12px; background: rgba(0,0,0,.35); font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .toast.ok { background: rgba(20,83,45,.94); }
 dialog textarea { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); font: 13px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
@@ -506,7 +516,7 @@ dialog footer .spacer { flex: 1; }
       <option value="on-failure">Only after a crash</option>
       <option value="no">Never</option>
     </select></label>
-    <label class="check" id="autoLabel" hidden><input type="checkbox" name="auto">Keep it up to date by itself (checked every night around 4)</label>
+    <label class="check" id="autoLabel" hidden><input type="checkbox" name="auto">Keep it up to date by itself (at the update time set in Settings)</label>
     <label class="check" id="tileLabel"><input type="checkbox" name="tile" checked>Add a tile for the first port to the dashboard</label>
     </fieldset>
     <div class="row">
@@ -581,7 +591,7 @@ dialog footer .spacer { flex: 1; }
   </form>
 </dialog>
 
-<dialog id="setDlg" aria-labelledby="setDlgT">
+<dialog id="setDlg" class="mid" aria-labelledby="setDlgT">
   <form id="setForm">
     <h2 id="setDlgT">Settings</h2>
     <label>Dashboard name<input name="title" required maxlength="100"></label>
@@ -592,6 +602,19 @@ dialog footer .spacer { flex: 1; }
       <small class="hint" id="wallNote" role="status">JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on the server.</small>
     </div>
     <label>Language<select id="langSel"></select></label>
+    <div class="updset">
+      <b>Updates</b>
+      <label class="check"><input type="checkbox" name="check">Look for updates every day</label>
+      <div class="row updrow">
+        <label>Time<input type="time" name="time" required></label>
+        <label>Then update by themselves<select name="auto">
+          <option value="chosen">Only the containers I chose in their settings</option>
+          <option value="all">All containers</option>
+          <option value="none">None: only show which ones have an update</option>
+        </select></label>
+      </div>
+      <small class="hint" id="clockNote"></small>
+    </div>
     <footer>
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Cancel</button>
@@ -811,14 +834,20 @@ const setForm = $('#setForm'), langSel = $('#langSel');
 langSel.replaceChildren(new Option(T('Automatic (like this browser)'), ''), ...Object.entries(LANGS).map(([c, n]) => Object.assign(new Option(n, c), { lang: c === 'zh' ? 'zh-CN' : c === 'zh-Hant' ? 'zh-TW' : c })));
 langSel.value = LANGS[localStorage.getItem('lang')] ? localStorage.getItem('lang') : '';
 langSel.onchange = () => { localStorage.setItem('lang', langSel.value); location.reload(); };
-$('#setBtn').onclick = () => {
+$('#setBtn').onclick = async () => {
   setForm.elements.title.value = cfg.title; setForm.elements.wallpaper.value = cfg.wallpaper;
+  await loadAuto(true);
   $('#wallNote').textContent = T('JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on the server.');
   $('#setDlg').showModal();
 };
 setForm.addEventListener('submit', async e => {
   e.preventDefault();
-  cfg.title = setForm.elements.title.value.trim(); cfg.wallpaper = setForm.elements.wallpaper.value.trim();
+  const f = setForm.elements, sch = { check: f.check.checked, time: f.time.value, auto: f.auto.value };
+  // the update settings change containers, so they ask for the password; the rest is saved either way
+  if (JSON.stringify(sch) !== JSON.stringify(schedule)) {
+    try { schedule = await dockerApi('PUT', 'api/auto/schedule', sch); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+  }
+  cfg.title = f.title.value.trim(); cfg.wallpaper = f.wallpaper.value.trim();
   $('#setDlg').close(); await save();
 });
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
@@ -937,11 +966,19 @@ function ctRow(id) {
   return translate(el);
 }
 
-let autoNames = [];
-async function loadAuto() {
+let autoNames = [], schedule = null;
+const updatesItself = c => !!schedule && schedule.check && (schedule.auto === 'all' || schedule.auto === 'chosen' && autoNames.includes(c.name));
+// What updates itself and when; the server's last check lights the Update buttons without pressing Check for updates.
+// forForm: only to fill in Settings, without the toasts.
+async function loadAuto(forForm) {
   try {
     const a = await (await fetch('api/auto')).json();
-    autoNames = a.names;
+    autoNames = a.names; schedule = a.schedule;
+    const f = setForm.elements;
+    f.check.checked = schedule.check; f.time.value = schedule.time; f.auto.value = schedule.auto;
+    $('#clockNote').textContent = T('On the server\'s clock, which says {time} now.', { time: a.now });
+    if (forForm) return;
+    if (a.checked && !Object.keys(upd).length) upd = a.checked.images;
     for (const r of a.last.filter(r => !r.ok && Date.now() - r.t < 864e5)) toast(T('{name} could not update itself last night: {error}', { name: r.name, error: r.message.split('\n')[0] }));
   } catch {}
 }
@@ -1016,7 +1053,7 @@ function renderContainers(list) {
     if (w) { a.href = w; a.title = T('Open {address}', { address: w }); }
     else { a.removeAttribute('href'); a.removeAttribute('title'); }
     const [words, problem] = plainState(c);
-    el.querySelector('.state').textContent = words + (autoNames.includes(c.name) ? ' · ' + T('updates itself') : '');
+    el.querySelector('.state').textContent = words + (updatesItself(c) ? ' · ' + T('updates itself') : '');
     el.classList.toggle('bad', !!problem);
     const warn = el.querySelector('.warn');
     warn.hidden = !problem; if (problem) warn.querySelector('span').textContent = problem;
@@ -1870,27 +1907,42 @@ appForm.addEventListener('submit', async e => {
 });
 /* installs: queued on the server, run one at a time; this panel shows them and says when each one ends */
 let jobTimer = null;
+const jobEls = new Map();
 const jobSeen = {};
 async function pollJobs() {
   clearTimeout(jobTimer);
   let list;
   try { list = await (await fetch('api/jobs')).json(); } catch { jobTimer = setTimeout(pollJobs, 5000); return; }
   $('#jobs').hidden = !list.length;
-  $('#jobList').replaceChildren(...list.map(j => {
-    const li = document.createElement('li');
-    li.innerHTML = '<div class="jt"><div><b></b><small></small></div><button type="button" class="btn icon">✕</button></div><progress max="1"></progress>';
+  // Each job keeps its row between polls and only its text and bar change: rebuilt every second, the bar restarted
+  // its animation each time and jumped from value to value.
+  const box = $('#jobList'), keep = new Set(list.map(j => j.id));
+  for (const [id, li] of jobEls) if (!keep.has(id)) { li.remove(); jobEls.delete(id); }
+  list.forEach((j, i) => {
+    let li = jobEls.get(j.id);
+    if (!li) {
+      li = document.createElement('li');
+      li.innerHTML = '<div class="jt"><div><b></b><small></small></div><button type="button" class="btn icon">✕</button></div><div class="jbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div>';
+      li.querySelector('.jbar').setAttribute('aria-label', j.name);
+      li.querySelector('button').onclick = async () => { try { await dockerApi('DELETE', `api/jobs/${j.id}`); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
+      jobEls.set(j.id, li);
+    }
+    if (box.children[i] !== li) box.insertBefore(li, box.children[i] || null);
     li.querySelector('b').textContent = j.name;
     const up = j.kind === 'update';
     li.querySelector('small').textContent = j.state === 'queued' ? T('Waiting') : j.state === 'done' ? T(up ? 'Updated' : 'Installed') : j.state === 'failed' ? T('Failed')
       : j.total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(j.done / j.total * 100), done: size(j.done), total: size(j.total) }) : T(up ? 'Updating…' : 'Installing…');
-    const bar = li.querySelector('progress'), x = li.querySelector('button');
-    if (j.state === 'running' && !j.total) bar.removeAttribute('value'); // still starting: a moving bar
-    else bar.value = j.state === 'running' ? j.done / j.total : j.state === 'done' ? 1 : 0;
-    bar.setAttribute('aria-label', j.name);
-    if (j.state === 'failed') { const e = document.createElement('p'); e.className = 'err'; e.textContent = j.error; bar.replaceWith(e); }
+    const bar = li.querySelector('.jbar'), x = li.querySelector('button');
+    if (bar) {
+      const busy = j.state === 'running' && !j.total; // still starting: a moving bar
+      const pct = j.state === 'running' && j.total ? j.done / j.total * 100 : j.state === 'done' ? 100 : 0;
+      bar.classList.toggle('busy', busy);
+      bar.firstChild.style.width = busy ? '' : pct + '%';
+      if (busy) bar.removeAttribute('aria-valuenow'); else bar.setAttribute('aria-valuenow', Math.floor(pct));
+      if (j.state === 'failed') { const e = document.createElement('p'); e.className = 'err'; e.textContent = j.error; bar.replaceWith(e); }
+    }
     x.hidden = j.state === 'running';
     x.title = T(j.state === 'queued' ? 'Remove from the queue' : 'Close'); x.setAttribute('aria-label', x.title);
-    x.onclick = async () => { try { await dockerApi('DELETE', `api/jobs/${j.id}`); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
     // a change seen while this page was open is said out loud once
     const was = jobSeen[j.id];
     jobSeen[j.id] = j.state;
@@ -1901,8 +1953,7 @@ async function pollJobs() {
       if (view === 'store') refreshHave();
     }
     if (was && was !== j.state && j.state === 'failed') toast(T(up ? '{name} could not be updated: {error}' : '{name} could not be installed: {error}', { name: j.name, error: j.error.split('\n')[0] }));
-    return li;
-  }));
+  });
   if (list.some(j => j.state === 'queued' || j.state === 'running')) jobTimer = setTimeout(pollJobs, 1000);
 }
 $('#jobsClear').onclick = async () => { try { await dockerApi('DELETE', 'api/jobs'); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
@@ -2068,7 +2119,7 @@ async function showInfo(a, c) {
   img.src = a ? iconSrc(a) : `${ICONS}/${slug(c.name)}.png`;
   ico.replaceChildren(img);
   const online = s === undefined ? '' : s === null ? T('Offline') : T('Online · {ms} ms', { ms: s });
-  $('#infoSub').textContent = c ? plainState(c)[0] + (autoNames.includes(c.name) ? ' · ' + T('updates itself') : '') : online;
+  $('#infoSub').textContent = c ? plainState(c)[0] + (updatesItself(c) ? ' · ' + T('updates itself') : '') : online;
   const dl = $('#infoFacts');
   dl.replaceChildren();
   if (a) addFacts(dl, [[T('Address'), outLink(a.url, a.url)], [T('Group'), a.group || T('Apps')], [T('Status'), online]]);

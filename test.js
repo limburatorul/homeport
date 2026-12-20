@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { localAddrs, pictureType, valid, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { localAddrs, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -115,3 +115,11 @@ Local:
      |-- 10.0.5.1
         /32 host LOCAL
 `), ['10.10.0.253', '10.0.5.1']);
+
+// the update schedule: a day time on the 24-hour clock, and one of three choices
+assert.ok(validSched({ check: true, time: '04:00', auto: 'chosen' }));
+assert.ok(validSched({ check: false, time: '23:59', auto: 'all' }));
+assert.ok(!validSched({ check: true, time: '24:00', auto: 'none' }));
+assert.ok(!validSched({ check: true, time: '4:00', auto: 'none' }));
+assert.ok(!validSched({ check: 'yes', time: '04:00', auto: 'none' }));
+assert.ok(!validSched({ check: true, time: '04:00', auto: 'some' }));

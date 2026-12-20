@@ -52,7 +52,6 @@
   "Always": "常に",
   "Only after a crash": "クラッシュ後のみ",
   "Never": "しない",
-  "Keep it up to date by itself (checked every night around 4)": "自動で最新に保つ (毎晩 4 時ごろに確認)",
   "Add a tile for the first port to the dashboard": "最初のポートのタイルをダッシュボードに追加",
   "Network": "ネットワーク",
   "Bridge (default)": "ブリッジ (既定)",
@@ -284,5 +283,14 @@
   "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "アプリは GitHub 上の 4 つのコミュニティストア (CasaOS、LinuxServer、Coolstore、CasaOS Play) から提供されます。一覧は protagonistlabs.app を通じて読み込まれます。確認するまで何もインストールされません。",
   "Installs and updates": "インストールと更新",
   "Updating…": "更新中…",
-  "{name} could not be updated: {error}": "{name} を更新できませんでした: {error}"
+  "{name} could not be updated: {error}": "{name} を更新できませんでした: {error}",
+  "Updates": "更新",
+  "Then update by themselves": "その後、自動で更新するもの",
+  "Only the containers I chose in their settings": "設定で選んだコンテナーのみ",
+  "All containers": "すべてのコンテナー",
+  "None: only show which ones have an update": "なし: 更新があるものを表示するだけ",
+  "On the server's clock, which says {time} now.": "サーバーの時計による時刻です (現在 {time})。",
+  "Keep it up to date by itself (at the update time set in Settings)": "自動で最新に保つ (設定の更新時刻に)",
+  "Look for updates every day": "毎日更新を確認",
+  "Time": "時刻"
 }

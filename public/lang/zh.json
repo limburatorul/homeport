@@ -52,7 +52,6 @@
   "Always": "始终",
   "Only after a crash": "仅在崩溃后",
   "Never": "从不",
-  "Keep it up to date by itself (checked every night around 4)": "自动保持最新（每晚 4 点左右检查）",
   "Add a tile for the first port to the dashboard": "在仪表板上为第一个端口添加磁贴",
   "Network": "网络",
   "Bridge (default)": "桥接（默认）",
@@ -284,5 +283,14 @@
   "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "应用来自 GitHub 上的四个社区商店：CasaOS、LinuxServer、Coolstore 和 CasaOS Play。应用列表通过 protagonistlabs.app 读取。在您确认之前不会安装任何内容。",
   "Installs and updates": "安装和更新",
   "Updating…": "正在更新…",
-  "{name} could not be updated: {error}": "无法更新 {name}：{error}"
+  "{name} could not be updated: {error}": "无法更新 {name}：{error}",
+  "Updates": "更新",
+  "Then update by themselves": "然后自动更新",
+  "Only the containers I chose in their settings": "仅我在其设置中选择的容器",
+  "All containers": "所有容器",
+  "None: only show which ones have an update": "无：仅显示哪些有更新",
+  "On the server's clock, which says {time} now.": "以服务器时钟为准，现在是 {time}。",
+  "Keep it up to date by itself (at the update time set in Settings)": "自动保持最新（在设置中的更新时间）",
+  "Look for updates every day": "每天检查更新",
+  "Time": "时间"
 }

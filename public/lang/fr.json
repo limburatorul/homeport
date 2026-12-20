@@ -52,7 +52,6 @@
   "Always": "Toujours",
   "Only after a crash": "Seulement après un plantage",
   "Never": "Jamais",
-  "Keep it up to date by itself (checked every night around 4)": "Le garder à jour automatiquement (vérifié chaque nuit vers 4 h)",
   "Add a tile for the first port to the dashboard": "Ajouter au tableau de bord une vignette pour le premier port",
   "Network": "Réseau",
   "Bridge (default)": "Pont (par défaut)",
@@ -284,5 +283,14 @@
   "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "Les applications viennent de quatre magasins communautaires sur GitHub : CasaOS, LinuxServer, Coolstore et CasaOS Play. Leur liste est lue via protagonistlabs.app. Rien n’est installé avant votre confirmation.",
   "Installs and updates": "Installations et mises à jour",
   "Updating…": "Mise à jour…",
-  "{name} could not be updated: {error}": "Impossible de mettre à jour {name} : {error}"
+  "{name} could not be updated: {error}": "Impossible de mettre à jour {name} : {error}",
+  "Updates": "Mises à jour",
+  "Then update by themselves": "Puis se mettent à jour seuls",
+  "Only the containers I chose in their settings": "Seulement les conteneurs choisis dans leurs paramètres",
+  "All containers": "Tous les conteneurs",
+  "None: only show which ones have an update": "Aucun : montrer seulement ceux qui ont une mise à jour",
+  "On the server's clock, which says {time} now.": "Selon l’horloge du serveur, qui indique {time} en ce moment.",
+  "Keep it up to date by itself (at the update time set in Settings)": "Le tenir à jour tout seul (à l’heure de mise à jour des Paramètres)",
+  "Look for updates every day": "Chercher les mises à jour chaque jour",
+  "Time": "Heure"
 }

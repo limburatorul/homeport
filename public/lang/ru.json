@@ -52,7 +52,6 @@
   "Always": "Всегда",
   "Only after a crash": "Только после сбоя",
   "Never": "Никогда",
-  "Keep it up to date by itself (checked every night around 4)": "Обновлять автоматически (проверка каждую ночь около 4:00)",
   "Add a tile for the first port to the dashboard": "Добавить на панель плитку для первого порта",
   "Network": "Сеть",
   "Bridge (default)": "Мост (по умолчанию)",
@@ -284,5 +283,14 @@
   "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "Приложения берутся из четырёх магазинов сообщества на GitHub: CasaOS, LinuxServer, Coolstore и CasaOS Play. Их список загружается через protagonistlabs.app. Ничего не устанавливается, пока вы не подтвердите.",
   "Installs and updates": "Установки и обновления",
   "Updating…": "Обновление…",
-  "{name} could not be updated: {error}": "Не удалось обновить {name}: {error}"
+  "{name} could not be updated: {error}": "Не удалось обновить {name}: {error}",
+  "Updates": "Обновления",
+  "Then update by themselves": "Затем обновляются сами",
+  "Only the containers I chose in their settings": "Только контейнеры, выбранные в их настройках",
+  "All containers": "Все контейнеры",
+  "None: only show which ones have an update": "Никакие: только показывать, у каких есть обновление",
+  "On the server's clock, which says {time} now.": "По часам сервера, на которых сейчас {time}.",
+  "Keep it up to date by itself (at the update time set in Settings)": "Обновлять самостоятельно (во время обновлений из настроек)",
+  "Look for updates every day": "Искать обновления каждый день",
+  "Time": "Время"
 }

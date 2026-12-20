@@ -52,7 +52,6 @@
   "Always": "Her zaman",
   "Only after a crash": "Yalnızca çökünce",
   "Never": "Hiçbir zaman",
-  "Keep it up to date by itself (checked every night around 4)": "Kendi kendini güncel tutsun (her gece saat 4 civarında denetlenir)",
   "Add a tile for the first port to the dashboard": "İlk bağlantı noktası için panoya bir kutucuk ekle",
   "Network": "Ağ",
   "Bridge (default)": "Köprü (varsayılan)",
@@ -284,5 +283,14 @@
   "Apps come from four community stores on GitHub: CasaOS, LinuxServer, Coolstore and CasaOS Play. Their list is read through protagonistlabs.app. Nothing is installed until you confirm.": "Uygulamalar GitHub’daki dört topluluk mağazasından gelir: CasaOS, LinuxServer, Coolstore ve CasaOS Play. Listeleri protagonistlabs.app üzerinden okunur. Siz onaylamadan hiçbir şey yüklenmez.",
   "Installs and updates": "Yüklemeler ve güncellemeler",
   "Updating…": "Güncelleniyor…",
-  "{name} could not be updated: {error}": "{name} güncellenemedi: {error}"
+  "{name} could not be updated: {error}": "{name} güncellenemedi: {error}",
+  "Updates": "Güncellemeler",
+  "Then update by themselves": "Sonra kendiliğinden güncellenenler",
+  "Only the containers I chose in their settings": "Yalnızca ayarlarında seçtiğim kapsayıcılar",
+  "All containers": "Tüm kapsayıcılar",
+  "None: only show which ones have an update": "Hiçbiri: yalnızca hangilerinde güncelleme olduğunu göster",
+  "On the server's clock, which says {time} now.": "Sunucunun saatine göre; şu an {time}.",
+  "Keep it up to date by itself (at the update time set in Settings)": "Kendiliğinden güncel tut (Ayarlar’daki güncelleme saatinde)",
+  "Look for updates every day": "Her gün güncelleme ara",
+  "Time": "Saat"
 }
