@@ -58,7 +58,7 @@ assert.equal(demux(Buffer.concat([frame(1, 'out line\n'), frame(2, 'err line\n')
 assert.equal(demux(Buffer.from('plain tty output, no frames\n')), 'plain tty output, no frames\n');
 assert.equal(demux(Buffer.alloc(0)), '');
 const lan = new Set(['lan']);
-assert.deepEqual(webOf({ Ports: [{ PrivatePort: 53, PublicPort: 53, Type: 'udp' }, { PrivatePort: 9000, PublicPort: 9443, Type: 'tcp' }, { PrivatePort: 8000, PublicPort: 8000, Type: 'tcp' }] }, lan), { port: 8000, https: false });
+assert.deepEqual(webOf({ Ports: [{ PrivatePort: 53, PublicPort: 53, Type: 'udp' }, { PrivatePort: 9000, PublicPort: 9443, Type: 'tcp' }, { PrivatePort: 8000, PublicPort: 8000, Type: 'tcp' }] }, lan), { port: 8000, https: false, tls: [8000, 9443] });
 assert.deepEqual(webOf({ Ports: [{ PrivatePort: 9443, PublicPort: 9443, Type: 'tcp' }] }, lan), { port: 9443, https: true });
 assert.deepEqual(webOf({ Ports: [{ PrivatePort: 80, Type: 'tcp' }], NetworkSettings: { Networks: { lan: { IPAddress: '10.10.0.3' } } } }, lan), { ip: '10.10.0.3', port: 80, https: false });
 assert.equal(webOf({ Ports: [], NetworkSettings: { Networks: { bridge: { IPAddress: '172.17.0.2' } } } }, lan), undefined);

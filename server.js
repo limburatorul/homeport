@@ -1,6 +1,7 @@
 // Homeport: zero dependencies, Node 18.15+.
 const http = require('node:http');
 const https = require('node:https');
+const tls = require('node:tls');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -290,6 +291,11 @@ async function takeSample() {
       web.https = (c.Labels || {})['homeport.https'] === 'true' || /443$/.test(String(web.port));
       delete web.alt;
     }
+    if (web && web.tls) {
+      const port = await tlsPort(c, web, way);
+      if (port) { web.port = port; web.https = true; }
+      delete web.tls;
+    }
     const o = { id: c.Id, name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: (c.Labels || {})['com.docker.compose.project'], web,
       ports: [...new Set((c.Ports || []).filter(p => p.PublicPort).map(p => p.PublicPort))] }; // the page matches tiles to containers by these
     if (c.State !== 'running') return o;
@@ -326,13 +332,34 @@ function webOf(c, lanNets, host) {
   const bound = pub && pub.IP && !['0.0.0.0', '::'].includes(pub.IP) ? pub.IP : host;
   const https = port => /443$/.test(String(port));
   const label = (c.Labels || {})['homeport.https'] === 'true'; // an app on HTTPS at a port that doesn't say so (Cron Labs' 47801)
-  if (pub) return { ...(bound && { addr: bound }), port: pub.PublicPort, https: label || https(pub.PublicPort) };
+  // several published: tls lists them, and one that speaks HTTPS is preferred (tlsPort)
+  const pubs = [...new Set(tcp.filter(p => p.PublicPort && !loop(p.IP)).map(p => p.PublicPort))];
+  if (pub) return { ...(bound && { addr: bound }), port: pub.PublicPort, https: label || https(pub.PublicPort), ...(pubs.length > 1 && { tls: pubs }) };
   // several ports and none published: alt lists them, and the one that answers is chosen (pickPort)
   const port = tcp[0] && tcp[0].PrivatePort, alt = tcp.length > 1 && { alt: tcp.map(p => p.PrivatePort) };
   if ((c.HostConfig || {}).NetworkMode === 'host') return port ? { ...(host && { addr: host }), port, https: label || https(port), ...alt } : undefined;
   const net = Object.entries((c.NetworkSettings || {}).Networks || {}).find(([n, v]) => lanNets.has(n) && v.IPAddress);
   if (!net) return undefined;
   return { ip: net[1].IPAddress, port, https: label || https(port), ...alt };
+}
+
+// Of a container's published ports, the first that speaks HTTPS, or none. Apps that publish an HTTP and an HTTPS port
+// (LinuxServer's desktop apps: KeePassXC, Altus) need the HTTPS one in the browser; a self-signed certificate is
+// accepted here, the browser asks about it once. Kept like pickPort's choice.
+const tlsSeen = new Map();
+async function tlsPort(c, w, way) {
+  let host = w.addr || way.bridge || '127.0.0.1';
+  if (way.gw && way.addrs.includes(host)) host = way.gw; // the server's own address, from Homeport on its own one
+  const key = `${c.Id} ${host} ${w.tls.join(',')}`, hit = tlsSeen.get(key);
+  if (hit && (hit.port || Date.now() - hit.at < 300e3)) return hit.port;
+  const ok = await Promise.all(w.tls.map(port => new Promise(done => {
+    const s = tls.connect({ host, port, rejectUnauthorized: false, timeout: 3000 }, () => { s.destroy(); done(true); });
+    s.on('error', () => done(false));
+    s.on('timeout', () => { s.destroy(); done(false); });
+  })));
+  const port = w.tls[ok.indexOf(true)];
+  tlsSeen.set(key, { port, at: Date.now() });
+  return port;
 }
 
 // An image's exposed ports, looked up once an image.
@@ -1064,4 +1091,4 @@ if (require.main === module && helper) {
   setInterval(autoTick, 60e3);
 }
 
-module.exports = { localAddrs, sameNet, movedTiles, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { localAddrs, sameNet, movedTiles, tlsPort, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
