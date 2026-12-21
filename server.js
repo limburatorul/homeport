@@ -146,7 +146,11 @@ function localAddrs(trie) {
 // server's address: Linux keeps the two apart, so apps installed on the server itself showed as down. If Homeport is
 // also on a bridge network, the server answers at that bridge's gateway, and checks for the server's own addresses go
 // there. ponytail: looked up every 10 minutes (a helper container each time); a tile named by a host name isn't matched.
-let way = { at: 0, gw: null, addrs: [] };
+let way = { at: 0, gw: null, bridge: null, addrs: [], host: null };
+// Networks that give containers addresses on the home network; qnet is QNAP Container Station's own.
+const LAN_DRIVERS = ['macvlan', 'ipvlan', 'qnet'];
+const ipInt = a => a.split('.').reduce((n, o) => n * 256 + +o, 0);
+const sameNet = (a, b, bits) => Math.floor(ipInt(a) / 2 ** (32 - bits)) === Math.floor(ipInt(b) / 2 ** (32 - bits));
 async function hostWay() {
   if (Date.now() - way.at < 600e3) return way;
   const at = Date.now();
@@ -155,9 +159,12 @@ async function hostWay() {
     const driver = Object.fromEntries(JSON.parse(await docker('GET', '/networks')).map(n => [n.Name, n.Driver]));
     const mine = Object.entries((self.NetworkSettings || {}).Networks || {});
     const bridge = mine.find(([n, e]) => driver[n] === 'bridge' && e.Gateway);
-    const onLan = mine.some(([n]) => driver[n] === 'macvlan' || driver[n] === 'ipvlan');
-    way = onLan && bridge ? { at, gw: bridge[1].Gateway, addrs: localAddrs(await hostRead('/proc/net/fib_trie')) } : { at, gw: null, addrs: [] };
-  } catch { way = { at, gw: null, addrs: [] }; } // not in a container, or Docker not reachable: check as before
+    const lan = mine.find(([n, e]) => LAN_DRIVERS.includes(driver[n]) && e.IPAddress);
+    const addrs = lan ? localAddrs(await hostRead('/proc/net/fib_trie')) : [];
+    // host: the server's address on the same home network, where its published ports are (the page opens apps there)
+    way = { at, gw: lan && bridge ? bridge[1].Gateway : null, bridge: bridge ? bridge[1].Gateway : null, addrs,
+      host: lan && addrs.find(a => sameNet(a, lan[1].IPAddress, lan[1].IPPrefixLen)) || null };
+  } catch { way = { at, gw: null, bridge: null, addrs: [], host: null }; } // not in a container, or Docker not reachable: check as before
   return way;
 }
 
@@ -256,11 +263,21 @@ async function takeSample() {
   let list;
   try { list = JSON.parse(await docker('GET', '/containers/json?all=1')); latestErr = null; }
   catch (e) { latest = null; latestErr = e; return; }
-  const lanNets = new Set(await docker('GET', '/networks').then(JSON.parse).then(ns => ns.filter(n => n.Driver === 'macvlan' || n.Driver === 'ipvlan').map(n => n.Name)).catch(() => []));
+  const way = await hostWay();
+  const lanNets = new Set(await docker('GET', '/networks').then(JSON.parse).then(ns => ns.filter(n => LAN_DRIVERS.includes(n.Driver)).map(n => n.Name)).catch(() => []));
   const raw = new Map();
   let cpu = 0, mem = 0;
   latest = await Promise.all(list.map(async c => {
-    const o = { id: c.Id, name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: (c.Labels || {})['com.docker.compose.project'], web: webOf(c, lanNets),
+    const hostMode = (c.HostConfig || {}).NetworkMode === 'host';
+    // on the host's network, or on a home-network one alone, Docker lists no ports: the image's exposed ones stand in
+    const listed = (c.Ports || []).some(p => p.Type === 'tcp');
+    const web = webOf(hostMode || !listed ? { ...c, Ports: await imagePorts(c.ImageID) } : c, lanNets, way.host);
+    if (web && web.alt) {
+      web.port = await pickPort(c, web, way);
+      web.https = (c.Labels || {})['homeport.https'] === 'true' || /443$/.test(String(web.port));
+      delete web.alt;
+    }
+    const o = { id: c.Id, name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: (c.Labels || {})['com.docker.compose.project'], web,
       ports: [...new Set((c.Ports || []).filter(p => p.PublicPort).map(p => p.PublicPort))] }; // the page matches tiles to containers by these
     if (c.State !== 'running') return o;
     // A container that stops meanwhile just has no numbers.
@@ -285,20 +302,46 @@ async function takeSample() {
   for (const id of hist.ct.keys()) if (!list.some(c => c.Id === id)) hist.ct.delete(id);
 }
 
-// Where a container's web page probably is: its first published TCP port on the server (ip left out: the browser uses
-// the address it reached Homeport at), or its own address on a macvlan/ipvlan network with its first exposed port.
+// Where a container's web page probably is: its first published TCP port on the server (at host, the server's address,
+// when Homeport has its own address on the home network; else the browser uses the address it reached Homeport at), or its own address on a macvlan/ipvlan network with its first exposed port.
 // ponytail: "first port" and "ends in 443 = https" are guesses; a per-container override if they're often wrong.
-function webOf(c, lanNets) {
-  // 53 is DNS (Net Labs Home, Pi-hole), never the page
-  const tcp = (c.Ports || []).filter(p => p.Type === 'tcp' && p.PrivatePort !== 53).sort((a, b) => a.PrivatePort - b.PrivatePort);
-  const pub = tcp.find(p => p.PublicPort);
+function webOf(c, lanNets, host) {
+  // 53 is DNS (Net Labs Home, Pi-hole) and 22 SSH (Gitea), never the page
+  const tcp = (c.Ports || []).filter(p => p.Type === 'tcp' && p.PrivatePort !== 53 && p.PrivatePort !== 22).sort((a, b) => a.PrivatePort - b.PrivatePort);
+  // a port published on one address only is opened there (as Portainer does); one kept to the server itself is no page
+  const loop = ip => /^127\.|^::1$/.test(ip || ''), pub = tcp.find(p => p.PublicPort && !loop(p.IP));
+  const bound = pub && pub.IP && !['0.0.0.0', '::'].includes(pub.IP) ? pub.IP : host;
   const https = port => /443$/.test(String(port));
   const label = (c.Labels || {})['homeport.https'] === 'true'; // an app on HTTPS at a port that doesn't say so (Cron Labs' 47801)
-  if (pub) return { port: pub.PublicPort, https: label || https(pub.PublicPort) };
+  if (pub) return { ...(bound && { addr: bound }), port: pub.PublicPort, https: label || https(pub.PublicPort) };
+  // several ports and none published: alt lists them, and the one that answers is chosen (pickPort)
+  const port = tcp[0] && tcp[0].PrivatePort, alt = tcp.length > 1 && { alt: tcp.map(p => p.PrivatePort) };
+  if ((c.HostConfig || {}).NetworkMode === 'host') return port ? { ...(host && { addr: host }), port, https: label || https(port), ...alt } : undefined;
   const net = Object.entries((c.NetworkSettings || {}).Networks || {}).find(([n, v]) => lanNets.has(n) && v.IPAddress);
   if (!net) return undefined;
-  const port = tcp[0] && tcp[0].PrivatePort;
-  return { ip: net[1].IPAddress, port, https: label || https(port) };
+  return { ip: net[1].IPAddress, port, https: label || https(port), ...alt };
+}
+
+// An image's exposed ports, looked up once an image.
+const exposed = new Map();
+function imagePorts(id) {
+  if (!exposed.has(id)) exposed.set(id, docker('GET', `/images/${encodeURIComponent(id)}/json`).then(JSON.parse)
+    .then(i => Object.keys((i.Config || {}).ExposedPorts || {}).map(k => ({ PrivatePort: +k.split('/')[0], Type: k.split('/')[1] }))).catch(() => []));
+  return exposed.get(id);
+}
+
+// Of a container's ports, the first that answers HTTP (Net Labs Home exposes 80 and 443 too, its page is on 3000).
+// Asked at its own address, else the server's (through the bridge's gateway when Homeport is in a container).
+// A choice is kept; when none answers, the first port, asked again after 5 minutes.
+const probed = new Map();
+async function pickPort(c, w, way) {
+  const target = w.ip || w.addr || way.bridge || '127.0.0.1', key = `${c.Id} ${target}`, hit = probed.get(key);
+  if (hit && (hit.port || Date.now() - hit.at < 300e3)) return hit.port || w.port;
+  const h = target.includes(':') ? `[${target}]` : target;
+  const ms = await Promise.all(w.alt.map(p => ping(`${/443$/.test(String(p)) ? 'https' : 'http'}://${h}:${p}/`, way)));
+  const port = w.alt[ms.findIndex(m => m != null)];
+  probed.set(key, { port, at: Date.now() });
+  return port || w.port;
 }
 
 async function containers() {
@@ -1006,4 +1049,4 @@ if (require.main === module && helper) {
   setInterval(autoTick, 60e3);
 }
 
-module.exports = { localAddrs, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { localAddrs, sameNet, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

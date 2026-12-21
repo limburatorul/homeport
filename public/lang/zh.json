@@ -299,5 +299,8 @@
   "Arrange containers": "容器排列",
   "List": "列表",
   "Compact": "紧凑",
-  "Cards": "卡片"
+  "Cards": "卡片",
+  "By stack": "按堆栈",
+  "On their own": "独立容器",
+  "{run} of {n} running": "{n} 个中 {run} 个正在运行"
 }

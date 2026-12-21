@@ -136,6 +136,10 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .ct .ico .dot { top: auto; right: -3px; bottom: -3px; width: 10px; height: 10px; border: 2px solid #12141f; }
 .cthead .seg { margin: 0; }
 .cthead .field { width: auto; }
+.ctgroup { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; margin: 22px 4px 0; font-size: 15px; font-weight: 650; }
+.ctgroup:first-child { margin-top: 4px; }
+.ctgroup small { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+#ctList.cards .ctgroup { margin-bottom: -4px; }
 /* Compact: one slim line a container, the labels beside the numbers */
 #ctList.compact > .ct { margin-top: 6px; padding: 6px 10px 6px 12px; border-radius: 14px; }
 #ctList.compact { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) max-content auto; }
@@ -403,6 +407,7 @@ dialog footer .spacer { flex: 1; }
         <div class="seg" id="ctLayout" role="group" aria-label="Arrange containers">
           <button type="button" data-v="" aria-pressed="true">List</button><button type="button" data-v="compact" aria-pressed="false">Compact</button><button type="button" data-v="cards" aria-pressed="false">Cards</button>
         </div>
+        <button type="button" class="btn" id="ctGroup" aria-pressed="false">By stack</button>
         <button class="btn" id="updAll" hidden></button>
         <button class="btn" id="updBtn">Check for updates</button>
         <button class="btn" id="restoreBtn" title="Put back an app from a backup file">Restore…</button>
@@ -1032,7 +1037,7 @@ function plainState(c) {
 function webUrl(c) {
   const w = c.state === 'running' && c.web;
   if (!w) return '';
-  const host = w.ip || location.hostname, h = host.includes(':') ? `[${host}]` : host;
+  const host = w.ip || w.addr || location.hostname, h = host.includes(':') ? `[${host}]` : host;
   return `${w.https ? 'https' : 'http'}://${h}${w.port ? ':' + w.port : ''}/`;
 }
 
@@ -1052,7 +1057,7 @@ function linkedContainer(a, list) {
   let u;
   try { u = new URL(a.url); } catch { return null; }
   const port = +(u.port || (u.protocol === 'https:' ? 443 : 80)), st = storeOf(a);
-  const here = [location.hostname, 'localhost', '127.0.0.1'].includes(u.hostname);
+  const here = [location.hostname, 'localhost', '127.0.0.1', ...list.map(c => c.web && c.web.addr)].includes(u.hostname);
   return list.find(c => c.web && c.web.ip === u.hostname)
     || (here && list.find(c => (c.ports || []).includes(port)))
     || (st && (list.find(c => c.stack === slug(st) && c.web) || list.find(c => c.stack === slug(st))))
@@ -1097,20 +1102,38 @@ function setLayout(v) {
   ctList.className = ctLayout;
   $('#ctLayout').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === ctLayout));
 }
+let ctGroup = localStorage.getItem('ctGroup') === '1';
+const groupBtn = $('#ctGroup');
+groupBtn.setAttribute('aria-pressed', ctGroup);
+groupBtn.onclick = () => { ctGroup = !ctGroup; localStorage.setItem('ctGroup', ctGroup ? '1' : ''); groupBtn.setAttribute('aria-pressed', ctGroup); renderContainers(ctAll); };
+const groupHeads = new Map(); // stack ('' for containers on their own) -> its heading, kept between refreshes
 $('#ctLayout').onclick = e => { const b = e.target.closest('button'); if (b) setLayout(b.dataset.v); };
 setLayout(ctLayout);
 
 function renderContainers(list) {
   ctAll = list; ctAt = Date.now();
-  list.sort(CT_SORT[ctSort]);
+  // grouped: stacks A to Z, then the containers on their own; the chosen order inside each
+  list.sort((a, b) => ctGroup && (!a.stack - !b.stack || (a.stack || '').localeCompare(b.stack || '')) || CT_SORT[ctSort](a, b));
+  const used = new Set();
+  let pos = 0;
+  const place = el => { if (ctList.children[pos] !== el) ctList.insertBefore(el, ctList.children[pos] || null); pos++; };
   const tiles = new Map();
   for (const a of cfg.apps) { const c = linkedContainer(a, list); if (c && !tiles.has(c.id)) tiles.set(c.id, a); }
   cts.clear();
   let cpu = 0, mem = 0, limit = 0, run = 0;
   list.forEach((c, n) => {
     cts.set(c.id, c);
+    const g = c.stack || '';
+    if (ctGroup && (n === 0 || (list[n - 1].stack || '') !== g)) {
+      let h = groupHeads.get(g);
+      if (!h) { h = document.createElement('h3'); h.className = 'ctgroup'; h.innerHTML = '<span></span><small></small>'; groupHeads.set(g, h); }
+      const mine = list.filter(x => (x.stack || '') === g);
+      h.firstChild.textContent = g || T('On their own');
+      h.lastChild.textContent = T('{run} of {n} running', { run: mine.filter(x => x.state === 'running').length, n: mine.length });
+      used.add(h); place(h);
+    }
     const el = ctList.querySelector(`[data-id="${c.id}"]`) || ctRow(c.id);
-    if (ctList.children[n] !== el) ctList.insertBefore(el, ctList.children[n] || null);
+    place(el);
     const on = c.state === 'running', has = c.cpu !== undefined;
     if (on) run++;
     if (has) { cpu += c.cpu; mem += c.mem; limit = Math.max(limit, c.memLimit); }
@@ -1142,7 +1165,7 @@ function renderContainers(list) {
     const t = el.querySelector('[data-act=toggle]'), k = on ? 'stop' : 'start';
     if (t.dataset.k !== k) { t.dataset.k = k; t.innerHTML = svg(k); t.title = T(k === 'stop' ? 'Stop' : 'Start'); t.setAttribute('aria-label', t.title); }
   });
-  [...ctList.children].forEach(el => cts.has(el.dataset.id) || el.remove());
+  [...ctList.children].forEach(el => (el.dataset.id ? cts.has(el.dataset.id) : used.has(el)) || el.remove());
   setRing('ctCpu', cpu, cpu.toFixed(1) + '%');
   setRing('ctMem', limit ? mem / limit * 100 : 0, size(mem)); $('#ctMemS').textContent = limit ? T('of {size}', { size: size(limit) }) : '';
   $('#ctRunT').textContent = `${run} / ${list.length}`;
@@ -1883,6 +1906,13 @@ const appForm = $('#storeForm');
 appForm.elements.own.addEventListener('change', () => { $('#appIpLabel').hidden = !appForm.elements.own.checked; });
 
 // Facts as label/value boxes; empty values are left out. A value can be text or an element (a link).
+// Every published port as a link, like the Open button's address (Portainer shows them all).
+function portLinks(c) {
+  if (!(c.ports || []).length) return '';
+  const host = (c.web && c.web.addr) || location.hostname, h = host.includes(':') ? `[${host}]` : host, f = document.createDocumentFragment();
+  c.ports.forEach((p, i) => { if (i) f.append(', '); f.append(outLink(`${/443$/.test(String(p)) ? 'https' : 'http'}://${h}:${p}/`, String(p), 'link')); });
+  return f;
+}
 function addFacts(dl, pairs) {
   for (const [k, v] of pairs) {
     if (!v) continue;
@@ -2193,7 +2223,7 @@ async function showInfo(a, c) {
   const dl = $('#infoFacts');
   dl.replaceChildren();
   if (a) addFacts(dl, [[T('Address'), outLink(a.url, a.url)], [T('Group'), a.group || T('Apps')], [T('Status'), online]]);
-  if (c) addFacts(dl, [[T('Container'), a && c.name], [T('Image'), c.image], [T('Stack'), c.stack], [T('Published ports'), (c.ports || []).join(', ')],
+  if (c) addFacts(dl, [[T('Container'), a && c.name], [T('Image'), c.image], [T('Stack'), c.stack], [T('Published ports'), portLinks(c)],
     [T('Own address'), c.web && c.web.ip], [T('CPU'), c.cpu != null && c.cpu.toFixed(1) + '%'], [T('Memory'), c.mem != null && size(c.mem)],
     [T('Net in / out'), c.rx != null && `${size(c.rx)} / ${size(c.tx)}`], ['ID', c.id.slice(0, 12)]]);
   const desc = $('#infoDesc');

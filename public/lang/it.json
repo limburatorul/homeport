@@ -299,5 +299,8 @@
   "Arrange containers": "Disponi i container",
   "List": "Elenco",
   "Compact": "Compatta",
-  "Cards": "Schede"
+  "Cards": "Schede",
+  "By stack": "Per stack",
+  "On their own": "Singoli",
+  "{run} of {n} running": "{run} di {n} attivi"
 }

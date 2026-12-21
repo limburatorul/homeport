@@ -299,5 +299,8 @@
   "Arrange containers": "Organizar contenedores",
   "List": "Lista",
   "Compact": "Compacta",
-  "Cards": "Tarjetas"
+  "Cards": "Tarjetas",
+  "By stack": "Por stack",
+  "On their own": "Sueltos",
+  "{run} of {n} running": "{run} de {n} en marcha"
 }

@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { localAddrs, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { localAddrs, sameNet, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -62,6 +62,16 @@ assert.deepEqual(webOf({ Ports: [{ PrivatePort: 53, PublicPort: 53, Type: 'udp' 
 assert.deepEqual(webOf({ Ports: [{ PrivatePort: 9443, PublicPort: 9443, Type: 'tcp' }] }, lan), { port: 9443, https: true });
 assert.deepEqual(webOf({ Ports: [{ PrivatePort: 80, Type: 'tcp' }], NetworkSettings: { Networks: { lan: { IPAddress: '10.10.0.3' } } } }, lan), { ip: '10.10.0.3', port: 80, https: false });
 assert.equal(webOf({ Ports: [], NetworkSettings: { Networks: { bridge: { IPAddress: '172.17.0.2' } } } }, lan), undefined);
+// published on one address: opened there; published on the loopback only: no page
+assert.deepEqual(webOf({ Ports: [{ IP: '10.10.0.5', PrivatePort: 3000, PublicPort: 3000, Type: 'tcp' }] }, lan, '10.10.0.2'), { addr: '10.10.0.5', port: 3000, https: false });
+assert.equal(webOf({ Ports: [{ IP: '127.0.0.1', PrivatePort: 3000, PublicPort: 3000, Type: 'tcp' }] }, lan), undefined);
+// several unpublished ports: listed for pickPort, SSH and DNS left out; on the host's network, at the server
+assert.deepEqual(webOf({ Ports: [{ PrivatePort: 22, Type: 'tcp' }, { PrivatePort: 3000, Type: 'tcp' }, { PrivatePort: 80, Type: 'tcp' }], NetworkSettings: { Networks: { lan: { IPAddress: '10.10.0.3' } } } }, lan), { ip: '10.10.0.3', port: 80, https: false, alt: [80, 3000] });
+assert.deepEqual(webOf({ HostConfig: { NetworkMode: 'host' }, Ports: [{ PrivatePort: 3000, Type: 'tcp' }] }, lan, '10.10.0.2'), { addr: '10.10.0.2', port: 3000, https: false });
+assert.equal(webOf({ HostConfig: { NetworkMode: 'host' }, Ports: [] }, lan), undefined);
+// Homeport on its own home-network address: published ports open at the server's address
+assert.deepEqual(webOf({ Ports: [{ PrivatePort: 3000, PublicPort: 3000, Type: 'tcp' }] }, lan, '10.10.0.2'), { addr: '10.10.0.2', port: 3000, https: false });
+assert.ok(sameNet('10.10.0.2', '10.10.0.4', 24) && !sameNet('172.17.0.1', '10.10.0.4', 24) && sameNet('10.10.3.9', '10.10.0.4', 16) && !sameNet('10.10.1.2', '10.10.0.4', 24));
 const cf = 'services:\n  a:\n    devices:\n      - /dev/dri:/dev/dri\n      - /dev/vcsm:/dev/vcsm\n    ports:\n      - target: 80\n        published: "8097"\n      - "9000:9000"\n';
 const noDev = fixCompose(cf, 'Error response from daemon: error gathering device information while adding custom device "/dev/vcsm": no such file or directory', new Set());
 assert(!noDev.text.includes('vcsm') && noDev.text.includes('/dev/dri'));

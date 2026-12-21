@@ -299,5 +299,8 @@
   "Arrange containers": "Kapsayıcıları düzenle",
   "List": "Liste",
   "Compact": "Sıkı",
-  "Cards": "Kartlar"
+  "Cards": "Kartlar",
+  "By stack": "Yığına göre",
+  "On their own": "Tek başına",
+  "{run} of {n} running": "{n} kapsayıcıdan {run} tanesi çalışıyor"
 }

@@ -299,5 +299,8 @@
   "Arrange containers": "コンテナーの配置",
   "List": "一覧",
   "Compact": "コンパクト",
-  "Cards": "カード"
+  "Cards": "カード",
+  "By stack": "スタック別",
+  "On their own": "単独",
+  "{run} of {n} running": "{n} 個中 {run} 個が実行中"
 }

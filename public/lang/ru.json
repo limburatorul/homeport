@@ -299,5 +299,8 @@
   "Arrange containers": "Расположение контейнеров",
   "List": "Список",
   "Compact": "Компактно",
-  "Cards": "Карточки"
+  "Cards": "Карточки",
+  "By stack": "По стекам",
+  "On their own": "Отдельные",
+  "{run} of {n} running": "Запущено {run} из {n}"
 }
