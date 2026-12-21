@@ -292,5 +292,12 @@
   "On the server's clock, which says {time} now.": "Sunucunun saatine göre; şu an {time}.",
   "Keep it up to date by itself (at the update time set in Settings)": "Kendiliğinden güncel tut (Ayarlar’daki güncelleme saatinde)",
   "Look for updates every day": "Her gün güncelleme ara",
-  "Time": "Saat"
+  "Time": "Saat",
+  "Sort containers": "Kapsayıcıları sırala",
+  "Running first": "Önce çalışanlar",
+  "CPU": "CPU",
+  "Arrange containers": "Kapsayıcıları düzenle",
+  "List": "Liste",
+  "Compact": "Sıkı",
+  "Cards": "Kartlar"
 }

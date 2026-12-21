@@ -292,5 +292,12 @@
   "On the server's clock, which says {time} now.": "サーバーの時計による時刻です (現在 {time})。",
   "Keep it up to date by itself (at the update time set in Settings)": "自動で最新に保つ (設定の更新時刻に)",
   "Look for updates every day": "毎日更新を確認",
-  "Time": "時刻"
+  "Time": "時刻",
+  "Sort containers": "コンテナーの並べ替え",
+  "Running first": "実行中を先頭に",
+  "CPU": "CPU",
+  "Arrange containers": "コンテナーの配置",
+  "List": "一覧",
+  "Compact": "コンパクト",
+  "Cards": "カード"
 }

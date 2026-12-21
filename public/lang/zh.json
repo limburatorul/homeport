@@ -292,5 +292,12 @@
   "On the server's clock, which says {time} now.": "以服务器时钟为准，现在是 {time}。",
   "Keep it up to date by itself (at the update time set in Settings)": "自动保持最新（在设置中的更新时间）",
   "Look for updates every day": "每天检查更新",
-  "Time": "时间"
+  "Time": "时间",
+  "Sort containers": "容器排序",
+  "Running first": "运行中的优先",
+  "CPU": "CPU",
+  "Arrange containers": "容器排列",
+  "List": "列表",
+  "Compact": "紧凑",
+  "Cards": "卡片"
 }

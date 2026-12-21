@@ -292,5 +292,12 @@
   "On the server's clock, which says {time} now.": "Secondo l’orologio del server, che ora segna {time}.",
   "Keep it up to date by itself (at the update time set in Settings)": "Tienilo aggiornato da solo (all’ora di aggiornamento delle Impostazioni)",
   "Look for updates every day": "Cerca aggiornamenti ogni giorno",
-  "Time": "Ora"
+  "Time": "Ora",
+  "Sort containers": "Ordina i container",
+  "Running first": "Prima quelli attivi",
+  "CPU": "CPU",
+  "Arrange containers": "Disponi i container",
+  "List": "Elenco",
+  "Compact": "Compatta",
+  "Cards": "Schede"
 }
