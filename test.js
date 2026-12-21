@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { localAddrs, sameNet, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { localAddrs, sameNet, movedTiles, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -132,4 +132,11 @@ assert.ok(validSched({ check: false, time: '23:59', auto: 'all' }));
 assert.ok(!validSched({ check: true, time: '24:00', auto: 'none' }));
 assert.ok(!validSched({ check: true, time: '4:00', auto: 'none' }));
 assert.ok(!validSched({ check: 'yes', time: '04:00', auto: 'none' }));
+// tiles at Homeport's own address move to the server's, except Homeport itself; other addresses stay
+{
+  const apps = [{ name: 'a', url: 'http://10.10.0.4:3002' }, { name: 'b', url: 'http://10.10.0.4:80/x' }, { name: 'h', url: 'http://10.10.0.4:3000' },
+    { name: 'c', url: 'http://10.10.0.40:8080' }, { name: 'd', url: 'http://10.10.0.4' }];
+  assert.deepEqual(movedTiles(apps, '10.10.0.4', '10.10.0.253', 3000).map(a => a.url),
+    ['http://10.10.0.253:3002', 'http://10.10.0.253:80/x', 'http://10.10.0.4:3000', 'http://10.10.0.40:8080', 'http://10.10.0.253']);
+}
 assert.ok(!validSched({ check: true, time: '04:00', auto: 'some' }));

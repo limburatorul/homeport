@@ -146,7 +146,16 @@ function localAddrs(trie) {
 // server's address: Linux keeps the two apart, so apps installed on the server itself showed as down. If Homeport is
 // also on a bridge network, the server answers at that bridge's gateway, and checks for the server's own addresses go
 // there. ponytail: looked up every 10 minutes (a helper container each time); a tile named by a host name isn't matched.
-let way = { at: 0, gw: null, bridge: null, addrs: [], host: null };
+let way = { at: 0, gw: null, bridge: null, addrs: [], host: null, self: null };
+// Store installs used to name the app at the address the page was opened at; with Homeport on an address of its own,
+// that is Homeport's, not the server's. A tile there at any port but Homeport's own is moved to the server's address.
+function movedTiles(apps, self, host, port) {
+  const at = new RegExp(`^(https?://)${self.replace(/\./g, '\\.')}(?::(\\d+))?(?=[/?#]|$)`);
+  return apps.map(a => {
+    const m = String(a.url).match(at);
+    return m && (m[2] || (m[1] === 'https://' ? '443' : '80')) !== String(port) ? { ...a, url: a.url.replace(at, `$1${host}${m[2] ? ':' + m[2] : ''}`) } : a;
+  });
+}
 // Networks that give containers addresses on the home network; qnet is QNAP Container Station's own.
 const LAN_DRIVERS = ['macvlan', 'ipvlan', 'qnet'];
 const ipInt = a => a.split('.').reduce((n, o) => n * 256 + +o, 0);
@@ -163,8 +172,12 @@ async function hostWay() {
     const addrs = lan ? localAddrs(await hostRead('/proc/net/fib_trie')) : [];
     // host: the server's address on the same home network, where its published ports are (the page opens apps there)
     way = { at, gw: lan && bridge ? bridge[1].Gateway : null, bridge: bridge ? bridge[1].Gateway : null, addrs,
-      host: lan && addrs.find(a => sameNet(a, lan[1].IPAddress, lan[1].IPPrefixLen)) || null };
-  } catch { way = { at, gw: null, bridge: null, addrs: [], host: null }; } // not in a container, or Docker not reachable: check as before
+      host: lan && addrs.find(a => sameNet(a, lan[1].IPAddress, lan[1].IPPrefixLen)) || null, self: lan ? lan[1].IPAddress : null };
+    if (way.host) { // tiles saved at Homeport's own address with another app's port: that app is on the server
+      const cfg = readConfig(), apps = movedTiles(cfg.apps, way.self, way.host, PORT);
+      if (apps.some((a, i) => a !== cfg.apps[i])) writeConfig({ ...cfg, apps });
+    }
+  } catch { way = { at, gw: null, bridge: null, addrs: [], host: null, self: null }; } // not in a container, or Docker not reachable: check as before
   return way;
 }
 
@@ -817,6 +830,7 @@ async function runJobs() {
     try {
       j.result = j.kind === 'update' ? await recreate(j.body.id) : j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
       j.state = 'done';
+      await hostWay();
       addTile(j);
     } catch (e) { j.state = 'failed'; j.error = e.message; }
     delete j.body; // it can hold passwords in its options; nothing needs it now
@@ -831,7 +845,8 @@ function addTile(j) {
   let url = typeof t.url === 'string' ? t.url : '';
   if (!url) {
     const port = /^\d{1,5}$/.test(t.port) ? (r.moved || {})[t.port] || t.port : null;
-    const host = typeof t.host === 'string' && /^[\w.:-]{1,253}$/.test(t.host) ? (t.host.includes(':') ? `[${t.host}]` : t.host) : null;
+    const asked = way.host && t.host === way.self ? way.host : t.host; // published ports are on the server, not on Homeport's own address
+    const host = typeof asked === 'string' && /^[\w.:-]{1,253}$/.test(asked) ? (asked.includes(':') ? `[${asked}]` : asked) : null;
     const proto = t.https === true ? 'https' : 'http';
     url = r.ip ? `${proto}://${r.ip}${r.port ? ':' + r.port : ''}` : port && host ? `${proto}://${host}:${port}` : '';
   }
@@ -1049,4 +1064,4 @@ if (require.main === module && helper) {
   setInterval(autoTick, 60e3);
 }
 
-module.exports = { localAddrs, sameNet, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { localAddrs, sameNet, movedTiles, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
