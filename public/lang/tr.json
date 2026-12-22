@@ -303,5 +303,7 @@
   "By stack": "Yığına göre",
   "On their own": "Tek başına",
   "{run} of {n} running": "{n} kapsayıcıdan {run} tanesi çalışıyor",
-  "Online: its container is running": "Çevrimiçi: kapsayıcısı çalışıyor"
+  "Online: its container is running": "Çevrimiçi: kapsayıcısı çalışıyor",
+  "Uninstall stack": "Yığını kaldır",
+  "Uninstall the stack {stack}": "{stack} yığınını kaldır"
 }

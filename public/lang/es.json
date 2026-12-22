@@ -303,5 +303,7 @@
   "By stack": "Por stack",
   "On their own": "Sueltos",
   "{run} of {n} running": "{run} de {n} en marcha",
-  "Online: its container is running": "En línea: su contenedor está en marcha"
+  "Online: its container is running": "En línea: su contenedor está en marcha",
+  "Uninstall stack": "Desinstalar stack",
+  "Uninstall the stack {stack}": "Desinstalar el stack {stack}"
 }

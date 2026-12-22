@@ -303,5 +303,7 @@
   "By stack": "Według stosu",
   "On their own": "Pojedyncze",
   "{run} of {n} running": "Uruchomione: {run} z {n}",
-  "Online: its container is running": "Online: jego kontener działa"
+  "Online: its container is running": "Online: jego kontener działa",
+  "Uninstall stack": "Odinstaluj stos",
+  "Uninstall the stack {stack}": "Odinstaluj stos {stack}"
 }

@@ -139,6 +139,7 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .ctgroup { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; margin: 22px 4px 0; font-size: 15px; font-weight: 650; }
 .ctgroup:first-child { margin-top: 4px; }
 .ctgroup small { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.ctgroup .btn { margin-left: auto; height: 30px; padding: 0 12px; font-size: 13px; }
 #ctList.cards .ctgroup { margin-bottom: -4px; }
 /* Compact: one slim line a container, the labels beside the numbers */
 #ctList.compact > .ct { margin-top: 6px; padding: 6px 10px 6px 12px; border-radius: 14px; }
@@ -1128,10 +1129,18 @@ function renderContainers(list) {
     const g = c.stack || '';
     if (ctGroup && (n === 0 || (list[n - 1].stack || '') !== g)) {
       let h = groupHeads.get(g);
-      if (!h) { h = document.createElement('h3'); h.className = 'ctgroup'; h.innerHTML = '<span></span><small></small>'; groupHeads.set(g, h); }
+      if (!h) {
+        h = document.createElement('h3'); h.className = 'ctgroup'; h.innerHTML = '<span></span><small></small>';
+        if (g) { // every container of the stack at once, and its tiles, as Uninstall in the menu does
+          const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn danger', textContent: T('Uninstall stack') });
+          b.onclick = () => { const c = ctAll.find(x => x.stack === g); if (c) uninstall(c, g); };
+          h.append(b);
+        }
+        groupHeads.set(g, h);
+      }
       const mine = list.filter(x => (x.stack || '') === g);
       h.firstChild.textContent = g || T('On their own');
-      h.lastChild.textContent = T('{run} of {n} running', { run: mine.filter(x => x.state === 'running').length, n: mine.length });
+      h.querySelector('small').textContent = T('{run} of {n} running', { run: mine.filter(x => x.state === 'running').length, n: mine.length });
       used.add(h); place(h);
     }
     const el = ctList.querySelector(`[data-id="${c.id}"]`) || ctRow(c.id);
@@ -2287,7 +2296,7 @@ ctList.addEventListener('contextmenu', e => {
     '-', ctItems(c),
     { label: T('Settings'), icon: 'settings', run: () => row.querySelector('[data-act=settings]').click() },
     needsUpdate(c) && { label: T('Update to the newer image'), icon: 'update', run: () => row.querySelector('[data-act=update]').click() },
-    '-', { label: T('Uninstall'), icon: 'remove', danger: true, run: () => uninstall(c, a ? a.name : c.name) },
+    '-', { label: c.stack ? T('Uninstall the stack {stack}', { stack: c.stack }) : T('Uninstall'), icon: 'remove', danger: true, run: () => uninstall(c, a ? a.name : c.name) },
   ]);
 });
 

@@ -303,5 +303,7 @@
   "By stack": "Par stack",
   "On their own": "Seuls",
   "{run} of {n} running": "{run} sur {n} en cours",
-  "Online: its container is running": "En ligne : son conteneur tourne"
+  "Online: its container is running": "En ligne : son conteneur tourne",
+  "Uninstall stack": "Désinstaller la stack",
+  "Uninstall the stack {stack}": "Désinstaller la stack {stack}"
 }

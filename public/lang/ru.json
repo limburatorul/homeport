@@ -303,5 +303,7 @@
   "By stack": "По стекам",
   "On their own": "Отдельные",
   "{run} of {n} running": "Запущено {run} из {n}",
-  "Online: its container is running": "В сети: его контейнер запущен"
+  "Online: its container is running": "В сети: его контейнер запущен",
+  "Uninstall stack": "Удалить стек",
+  "Uninstall the stack {stack}": "Удалить стек {stack}"
 }

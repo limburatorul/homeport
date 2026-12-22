@@ -303,5 +303,7 @@
   "By stack": "スタック別",
   "On their own": "単独",
   "{run} of {n} running": "{n} 個中 {run} 個が実行中",
-  "Online: its container is running": "オンライン: コンテナーが実行中"
+  "Online: its container is running": "オンライン: コンテナーが実行中",
+  "Uninstall stack": "スタックをアンインストール",
+  "Uninstall the stack {stack}": "スタック {stack} をアンインストール"
 }

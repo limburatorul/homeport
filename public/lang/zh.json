@@ -303,5 +303,7 @@
   "By stack": "按堆栈",
   "On their own": "独立容器",
   "{run} of {n} running": "{n} 个中 {run} 个正在运行",
-  "Online: its container is running": "在线：其容器正在运行"
+  "Online: its container is running": "在线：其容器正在运行",
+  "Uninstall stack": "卸载堆栈",
+  "Uninstall the stack {stack}": "卸载堆栈 {stack}"
 }

@@ -303,5 +303,7 @@
   "By stack": "Nach Stack",
   "On their own": "Einzeln",
   "{run} of {n} running": "{run} von {n} laufen",
-  "Online: its container is running": "Online: sein Container läuft"
+  "Online: its container is running": "Online: sein Container läuft",
+  "Uninstall stack": "Stack deinstallieren",
+  "Uninstall the stack {stack}": "Stack {stack} deinstallieren"
 }
