@@ -302,5 +302,6 @@
   "Cards": "Schede",
   "By stack": "Per stack",
   "On their own": "Singoli",
-  "{run} of {n} running": "{run} di {n} attivi"
+  "{run} of {n} running": "{run} di {n} attivi",
+  "Online: its container is running": "Online: il suo container è attivo"
 }

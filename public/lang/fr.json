@@ -302,5 +302,6 @@
   "Cards": "Cartes",
   "By stack": "Par stack",
   "On their own": "Seuls",
-  "{run} of {n} running": "{run} sur {n} en cours"
+  "{run} of {n} running": "{run} sur {n} en cours",
+  "Online: its container is running": "En ligne : son conteneur tourne"
 }

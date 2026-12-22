@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { localAddrs, sameNet, movedTiles, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { localAddrs, sameNet, movedTiles, byContainer, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -144,3 +144,11 @@ assert.ok(!validSched({ check: 'yes', time: '04:00', auto: 'none' }));
     ['http://10.10.0.253:3002', 'http://10.10.0.253:80/x', 'http://10.10.0.4:3000', 'http://10.10.0.40:8080', 'http://10.10.0.253']);
 }
 assert.ok(!validSched({ check: true, time: '04:00', auto: 'some' }));
+// a tile on the server's address is up when a running, healthy container publishes its port
+{
+  const way = { host: '10.10.0.253', addrs: ['10.10.0.253', '172.17.0.1'] };
+  const list = [{ state: 'running', status: 'Up 2 hours', ports: [3002] }, { state: 'running', status: 'Up 1 minute (health: starting)', ports: [8005] }, { state: 'exited', status: 'Exited (0)', ports: [8081] }];
+  assert.ok(byContainer('http://10.10.0.253:3002', way, list));
+  assert.ok(!byContainer('http://10.10.0.253:8005', way, list) && !byContainer('http://10.10.0.253:8081', way, list));
+  assert.ok(!byContainer('http://10.10.0.9:3002', way, list) && !byContainer('nonsense', way, list));
+}

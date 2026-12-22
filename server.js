@@ -337,6 +337,15 @@ function webOf(c, lanNets, host) {
   return { ip: net[1].IPAddress, port, https: label || https(port), ...alt };
 }
 
+// Whether a running, healthy container publishes the port a tile on the server's own address points at.
+function byContainer(url, way, list) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  if (u.hostname !== way.host && !way.addrs.includes(u.hostname)) return false;
+  const port = +(u.port || (u.protocol === 'https:' ? 443 : 80));
+  return list.some(c => c.state === 'running' && !/\((unhealthy|health: starting)\)/.test(c.status) && (c.ports || []).includes(port));
+}
+
 // An image's exposed ports, looked up once an image.
 const exposed = new Map();
 function imagePorts(id) {
@@ -1042,6 +1051,12 @@ async function handle(req, res) {
     const urls = [...new Set(readConfig().apps.map(a => a.url))];
     const w = await hostWay();
     const ms = await Promise.all(urls.map(u => ping(u, w)));
+    // With its own address on the home network, Homeport can't reach ports other containers publish on the server
+    // (Docker keeps its networks apart): there the container's own state answers, running and not unhealthy.
+    if (w.host) {
+      const list = await containers().catch(() => []);
+      urls.forEach((u, i) => { if (ms[i] === null && byContainer(u, w, list)) ms[i] = 'container'; });
+    }
     return send(200, Object.fromEntries(urls.map((u, i) => [u, ms[i]])));
   }
   if (req.method === 'PUT' && url === '/api/config') {
@@ -1066,4 +1081,4 @@ if (require.main === module && helper) {
   setInterval(autoTick, 60e3);
 }
 
-module.exports = { localAddrs, sameNet, movedTiles, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { localAddrs, sameNet, movedTiles, byContainer, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

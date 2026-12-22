@@ -302,5 +302,6 @@
   "Cards": "Карточки",
   "By stack": "По стекам",
   "On their own": "Отдельные",
-  "{run} of {n} running": "Запущено {run} из {n}"
+  "{run} of {n} running": "Запущено {run} из {n}",
+  "Online: its container is running": "В сети: его контейнер запущен"
 }

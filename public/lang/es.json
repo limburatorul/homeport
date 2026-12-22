@@ -302,5 +302,6 @@
   "Cards": "Tarjetas",
   "By stack": "Por stack",
   "On their own": "Sueltos",
-  "{run} of {n} running": "{run} de {n} en marcha"
+  "{run} of {n} running": "{run} de {n} en marcha",
+  "Online: its container is running": "En línea: su contenedor está en marcha"
 }

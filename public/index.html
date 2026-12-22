@@ -787,7 +787,7 @@ function renderStatus() {
     if (s === undefined) return;
     t.querySelector('.dot').className = 'dot ' + (s === null ? 'down' : 'up');
     t.querySelector('.status').textContent = s === null ? ', offline' : ', online';
-    t.title = s === null ? T('Offline') : T('Online · {ms} ms', { ms: s });
+    t.title = s === null ? T('Offline') : s === 'container' ? T('Online: its container is running') : T('Online · {ms} ms', { ms: s });
   });
 }
 
@@ -2220,7 +2220,7 @@ async function showInfo(a, c) {
   const row = c && ctList.querySelector(`[data-id="${c.id}"]`);
   img.src = a ? iconSrc(a) : (row && row.dataset.src) || `${ICONS}/${slug(c.name)}.png`;
   ico.replaceChildren(img);
-  const online = s === undefined ? '' : s === null ? T('Offline') : T('Online · {ms} ms', { ms: s });
+  const online = s === undefined ? '' : s === null ? T('Offline') : s === 'container' ? T('Online: its container is running') : T('Online · {ms} ms', { ms: s });
   $('#infoSub').textContent = c ? plainState(c)[0] + (updatesItself(c) ? ' · ' + T('updates itself') : '') : online;
   const dl = $('#infoFacts');
   dl.replaceChildren();
