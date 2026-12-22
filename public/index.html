@@ -316,6 +316,8 @@ textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .wallrow .hint { flex: 1 1 200px; }
 dialog.wide { width: min(920px, calc(100vw - 32px)); }
 dialog.mid { width: min(640px, calc(100vw - 32px)); }
+/* the Compose editor takes most of the screen's height, lines unwrapped as YAML needs them */
+#instDlg textarea[name=compose] { height: max(260px, calc(100vh - 430px)); white-space: pre; overflow: auto; }
 #logPre { height: min(60vh, 520px); margin: 12px 0 0; padding: 12px; overflow: auto; border-radius: 12px; background: rgba(0,0,0,.35); font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .toast.ok { background: rgba(20,83,45,.94); }
 dialog textarea { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); font: 13px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
@@ -518,7 +520,7 @@ dialog footer .spacer { flex: 1; }
 
 <div class="menu glass" id="menu" role="menu" hidden></div>
 
-<dialog id="instDlg" aria-labelledby="instDlgT">
+<dialog id="instDlg" class="wide" aria-labelledby="instDlgT">
   <form id="instForm">
     <h2 id="instDlgT">Install container</h2>
     <p class="err" id="instErr" role="alert" hidden></p>
@@ -530,7 +532,7 @@ dialog footer .spacer { flex: 1; }
     <fieldset id="instStack" disabled hidden>
       <label>Stack name<input name="stack" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, dash, underscore" placeholder="media" autocomplete="off" spellcheck="false"></label>
       <div class="yamlrow"><span>Compose file</span><button type="button" class="btn" id="yamlOpen">Open a file…</button><input type="file" id="yamlFile" accept=".yml,.yaml,text/yaml,application/yaml" hidden></div>
-      <label><span class="sr">Compose file</span><textarea name="compose" required rows="12" placeholder="services:&#10;  sonarr:&#10;    image: lscr.io/linuxserver/sonarr:latest&#10;    ports:&#10;      - 8989:8989&#10;    volumes:&#10;      - /srv/sonarr:/config&#10;    restart: unless-stopped" spellcheck="false"></textarea></label>
+      <label><span class="sr">Compose file</span><textarea name="compose" required rows="12" wrap="off" placeholder="services:&#10;  sonarr:&#10;    image: lscr.io/linuxserver/sonarr:latest&#10;    ports:&#10;      - 8989:8989&#10;    volumes:&#10;      - /srv/sonarr:/config&#10;    restart: unless-stopped" spellcheck="false"></textarea></label>
       <small class="hint">Paste it, open a .yml file or drop one on the box. Images are pulled first, which can take a few minutes. Use absolute host paths or named volumes: relative paths like ./config will not point where you expect. Installing again under the same name updates the stack.</small>
     </fieldset>
     <fieldset id="instOne">
