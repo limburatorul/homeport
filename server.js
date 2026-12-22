@@ -291,7 +291,9 @@ async function takeSample() {
       delete web.alt;
     }
     const o = { id: c.Id, name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: (c.Labels || {})['com.docker.compose.project'], web,
-      ports: [...new Set((c.Ports || []).filter(p => p.PublicPort).map(p => p.PublicPort))] }; // the page matches tiles to containers by these
+      service: (c.Labels || {})['com.docker.compose.service'],
+      ports: [...new Set((c.Ports || []).filter(p => p.PublicPort).map(p => p.PublicPort))], // the page matches tiles to containers by these
+      inside: Object.fromEntries((c.Ports || []).filter(p => p.PublicPort && p.Type === 'tcp').map(p => [p.PublicPort, p.PrivatePort])) };
     if (c.State !== 'running') return o;
     // A container that stops meanwhile just has no numbers.
     const s = await docker('GET', `/containers/${c.Id}/stats?stream=false&one-shot=true`).then(JSON.parse).catch(() => null);
@@ -828,7 +830,7 @@ function addJob(b) {
   // an update: a container moved to the newer image of its own, in the same queue so the page shows the download
   if (kind === 'update' && !/^[a-f0-9]{12,64}$/.test(body.id)) throw httpError(400, 'Invalid container');
   const name = String(kind === 'update' ? body.name || body.id.slice(0, 12) : kind === 'stack' ? body.name : body.name || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
-  const job = { id: String(++jobSeq), kind, name, state: 'queued', body, tile: tile && typeof tile === 'object' ? tile : null };
+  const job = { id: String(++jobSeq), kind, name, state: 'queued', body, main: body.main, tile: tile && typeof tile === 'object' ? tile : null };
   jobs.push(job);
   runJobs();
   return job;
@@ -842,6 +844,7 @@ async function runJobs() {
       j.result = j.kind === 'update' ? await recreate(j.body.id) : j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
       j.state = 'done';
       await hostWay();
+      await resample().catch(() => {}); // the tile's address is read from the container just made
       addTile(j);
     } catch (e) { j.state = 'failed'; j.error = e.message; }
     delete j.body; // it can hold passwords in its options; nothing needs it now
@@ -849,23 +852,46 @@ async function runJobs() {
   }
   jobsRunning = false;
 }
+// The address a store app's container really has, when the store's port isn't it: the store names a port the
+// container doesn't publish, or the plain HTTP twin of the HTTPS one (80 beside 443, LinuxServer's 3000 beside 3001).
+// A store's port that is published is kept otherwise: of several, the store knows which is the page.
+function realWeb(port, list, main) {
+  const pub = list.filter(c => Object.keys(c.inside || {}).length), at = pub.find(c => c.inside[port]);
+  const c = at || pub.find(c => c.web && c.service === main) || pub.find(c => c.web);
+  if (!c || !c.web || !c.web.port) return null;
+  if (!at) return c.web;
+  return c.web.https && c.inside[c.web.port] === { 80: 443, 3000: 3001 }[c.inside[port]] ? c.web : null;
+}
+// Puts a tile among the others. An app installed again keeps its tile (its name, icon and place), moved to the new
+// address, and exact copies of that tile go; only tiles on this server (hosts) count as the app's own.
+function placeTile(apps, app, hosts) {
+  const mine = a => { try { return a.name === app.name && hosts.includes(new URL(a.url).hostname); } catch { return false; } };
+  const old = apps.find(mine);
+  if (!old) return [...apps, app];
+  return apps.filter(a => a === old || !(mine(a) && a.url === old.url)).map(a => a === old ? { ...a, url: app.url } : a);
+}
 // The tile the page asked for, once the address is known: its own on the network, or the server's with the port it got.
 function addTile(j) {
   const t = j.tile, r = j.result || {};
   if (!t || typeof t.name !== 'string' || !t.name.trim()) return;
   let url = typeof t.url === 'string' ? t.url : '';
+  const all = latest || [], own = all.filter(c => j.kind === 'stack' ? c.stack === j.name : c.id === r.id);
+  if (url && way.host) try { const u = new URL(url); if (u.hostname === way.self) { u.hostname = way.host; url = u.href.replace(/\/$/, ''); } } catch { /* valid() refuses it below */ }
   if (!url) {
     const port = /^\d{1,5}$/.test(t.port) ? (r.moved || {})[t.port] || t.port : null;
     const asked = way.host && t.host === way.self ? way.host : t.host; // published ports are on the server, not on Homeport's own address
-    const host = typeof asked === 'string' && /^[\w.:-]{1,253}$/.test(asked) ? (asked.includes(':') ? `[${asked}]` : asked) : null;
-    const proto = t.https === true ? 'https' : 'http';
-    url = r.ip ? `${proto}://${r.ip}${r.port ? ':' + r.port : ''}` : port && host ? `${proto}://${host}:${port}` : '';
+    const web = !r.ip && port && realWeb(port, own, j.main), name = web && web.addr || asked;
+    const host = typeof name === 'string' && /^[\w.:-]{1,253}$/.test(name) ? (name.includes(':') ? `[${name}]` : name) : null;
+    const proto = t.https === true || web && web.https ? 'https' : 'http';
+    url = r.ip ? `${proto}://${r.ip}${r.port ? ':' + r.port : ''}` : port && host ? `${proto}://${host}:${web ? web.port : port}` : '';
   }
   if (!url) return;
   const app = { name: t.name.trim().slice(0, 100), url };
   if (typeof t.icon === 'string' && t.icon) app.icon = t.icon;
   if (typeof t.description === 'string' && t.description) app.description = t.description.slice(0, 200);
-  const cfg = readConfig(), next = { ...cfg, apps: [...cfg.apps, app] };
+  // a second copy of the same app, under another name, gets a tile of its own
+  const twin = all.some(c => !own.includes(c) && own.some(o => o.image === c.image));
+  const cfg = readConfig(), next = { ...cfg, apps: twin ? [...cfg.apps, app] : placeTile(cfg.apps, app, [way.host, way.self, ...(way.addrs || []), t.host, r.ip].filter(Boolean)) };
   if (valid(next)) { writeConfig(next); j.url = url; }
 }
 function jobView(j) {
@@ -1081,4 +1107,4 @@ if (require.main === module && helper) {
   setInterval(autoTick, 60e3);
 }
 
-module.exports = { localAddrs, sameNet, movedTiles, byContainer, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

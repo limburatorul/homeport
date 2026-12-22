@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { localAddrs, sameNet, movedTiles, byContainer, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -151,4 +151,21 @@ assert.ok(!validSched({ check: true, time: '04:00', auto: 'some' }));
   assert.ok(byContainer('http://10.10.0.253:3002', way, list));
   assert.ok(!byContainer('http://10.10.0.253:8005', way, list) && !byContainer('http://10.10.0.253:8081', way, list));
   assert.ok(!byContainer('http://10.10.0.9:3002', way, list) && !byContainer('nonsense', way, list));
+}
+
+// a store app's tile goes where its container really is
+{
+  const kp = { service: 'app', inside: { 3003: 3000, 3004: 3001 }, web: { port: 3004, https: true } };
+  assert.equal(realWeb('3003', [kp], 'app'), kp.web);
+  const st = { service: 'app', inside: { 8088: 80 }, web: { port: 8088, https: false } }, db = { service: 'db', inside: { 5432: 5432 }, web: { port: 5432, https: false } };
+  assert.equal(realWeb('80', [db, st], 'app'), st.web); // the store's port isn't published: the main service's
+  const npm = { service: 'app', inside: { 80: 80, 81: 81, 443: 443 }, web: { port: 443, https: true } };
+  assert.equal(realWeb('81', [npm], 'app'), null); // its page is on 81, as the store says
+  assert.equal(realWeb('8123', [{ service: 'app', inside: {}, web: { port: 8123 } }], 'app'), null); // host network: nothing published
+}
+// installed again: the same tile, moved; its exact copy goes, other servers' tiles and other addresses stay
+{
+  const a = { name: 'K', url: 'http://10.10.0.253:3003', icon: 'mine' }, far = { name: 'K', url: 'http://192.168.1.10:3003' }, app = { name: 'K', url: 'https://10.10.0.253:3004', icon: 'store' };
+  assert.deepEqual(placeTile([far, a, { ...a }], app, ['10.10.0.253']), [far, { ...a, url: app.url }]);
+  assert.deepEqual(placeTile([far], app, ['10.10.0.253']), [far, app]);
 }
