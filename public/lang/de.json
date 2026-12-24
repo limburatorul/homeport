@@ -272,7 +272,7 @@
   "JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on the server.": "JPEG, PNG, WebP, GIF oder AVIF, bis 20 MB. Es wird auf dem Server gespeichert.",
   "{name} is uploaded. Press Save to use it.": "{name} ist hochgeladen. Klicken Sie auf Speichern, um es zu verwenden.",
   "Paste it, open a .yml file or drop one on the box. Images are pulled first, which can take a few minutes. Use absolute host paths or named volumes: relative paths like ./config will not point where you expect. Installing again under the same name updates the stack.": "Einfügen, eine .yml-Datei öffnen oder auf das Feld ziehen. Zuerst werden die Images heruntergeladen, das kann einige Minuten dauern. Verwenden Sie absolute Pfade auf dem Host oder benannte Volumes: relative Pfade wie ./config zeigen nicht dorthin, wo Sie es erwarten. Eine erneute Installation unter demselben Namen aktualisiert den Stack.",
-  "This file comes from the {store} community store and was not checked by Homeport. Store apps keep their data under /DATA on the server.": "Diese Datei stammt aus dem Community-Store {store} und wurde von Homeport nicht geprüft. Store-Apps speichern ihre Daten auf dem Server unter /DATA.",
+  "This file comes from the {store} community store and was not checked by Homeport. Store apps keep their data under /DATA on the server (on a QNAP, in the Container shared folder).": "Diese Datei stammt aus dem Community-Store {store} und wurde von Homeport nicht geprüft. Store-Apps speichern ihre Daten auf dem Server unter /DATA (auf einem QNAP im freigegebenen Ordner Container).",
   "Install from YAML…": "Aus YAML installieren…",
   "A to Z": "A bis Z",
   "Recently updated": "Zuletzt aktualisiert",

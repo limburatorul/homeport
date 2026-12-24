@@ -455,7 +455,8 @@ async function imageInfo(image) {
     taken.add(host);
     return `${host}:${num}${proto === 'udp' ? '/udp' : ''}`;
   });
-  return { ports, volumes: Object.keys(cfg.Volumes || {}) };
+  const volumes = Object.keys(cfg.Volumes || {});
+  return { ports, volumes, data: volumes.length ? await dataDir() : '' };
 }
 
 // true = the registry has a newer image, false = up to date, null = cannot tell (local image, registry unreachable).
@@ -490,6 +491,16 @@ async function recreateSelf(c, edit) {
   await docker('POST', `/containers/${made.Id}/start`);
 }
 
+// A container's HostConfig with every volume by name. A volume Docker made for a folder only the image declares, or for
+// a mount with no source (compose's "- /data"), is named in c.Mounts alone: a container made from the plain HostConfig
+// gets a new empty one instead.
+function hostOf(c) {
+  const h = c.HostConfig, binds = h.Binds || [], mounts = (h.Mounts || []).filter(m => m.Type !== 'volume' || m.Source);
+  const listed = [...binds.map(b => b.split(':')[1] || b), ...mounts.map(m => m.Target)].map(p => path.posix.resolve('/', p));
+  const rest = (c.Mounts || []).filter(m => m.Type === 'volume' && !listed.includes(m.Destination));
+  return { ...h, Mounts: mounts, Binds: [...binds, ...rest.map(m => `${m.Name}:${m.Destination}${m.RW ? '' : ':ro'}`)] };
+}
+
 // Recreate a container: with no `edit` it only moves to the newer image, with `edit` (install-form shape) it also takes
 // the new settings. The old container is kept until the new one starts.
 async function recreate(id, edit) {
@@ -515,7 +526,7 @@ async function recreate(id, edit) {
       nets[n] = { IPAMConfig: e.IPAMConfig, Links: e.Links, DriverOpts: e.DriverOpts, ...(aliases.length ? { Aliases: aliases } : {}) };
     }
   }
-  const host = { ...c.HostConfig };
+  const host = hostOf(c);
   if (spec) {
     cfg.Image = spec.ref; cfg.Env = spec.body.Env;
     cfg.ExposedPorts = { ...cfg.ExposedPorts, ...spec.body.ExposedPorts };
@@ -594,16 +605,41 @@ function lanFromRoutes(text) {
 
 // The dashboard's own container only sees Docker's network, so the host's /proc/net files are read by a short-lived
 // helper on the host network.
-async function hostRead(file) {
+async function hostRead(file, binds) {
   const self = await docker('GET', `/containers/${SELF}/json`).then(JSON.parse).catch(() => null);
   if (!self) return fs.readFileSync(file, 'utf8'); // not in a container: this is the host
-  const made = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: ['cat', file], Cmd: [], HostConfig: { NetworkMode: 'host' } }));
+  const made = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: ['cat', file], Cmd: [], HostConfig: { NetworkMode: 'host', Binds: binds } }));
   try {
     await docker('POST', `/containers/${made.Id}/start`);
     await docker('POST', `/containers/${made.Id}/wait`);
     return demux(await docker('GET', `/containers/${made.Id}/logs?stdout=1`, null, true));
   } finally { await docker('DELETE', `/containers/${made.Id}?force=1&v=1`).catch(() => {}); } // v=1: the image declares a data volume
 }
+
+// Where the stores' /DATA goes on this server. QNAP's system runs from memory: a folder made at / is gone at the next
+// restart, and fills that small disk until then. There it goes beside Docker's own files, which are on a real disk: on a
+// QNAP, in the Container shared folder. null = in memory, and Docker's disk holds nothing but Docker.
+// mounts is a container's /proc/self/mountinfo, with the server's / at HOST; Docker's disk is the one its hostname file is on.
+const HOST = '/homeport-host';
+function dataRoot(mounts) {
+  const all = mounts.split('\n').map(l => l.match(/^\S+ \S+ (\S+) (\S+) (\S+) .*? - (\S+) /)).filter(Boolean).map(([, dev, root, at, type]) => ({ dev, root, at, type }));
+  const host = all.filter(m => (m.at + '/').startsWith(HOST + '/')).map(m => ({ ...m, at: m.at.slice(HOST.length) || '/' }));
+  const data = host.findLast(m => m.at === '/DATA') || host.findLast(m => m.at === '/');
+  if (!data || !/^(tmpfs|ramfs|rootfs)$/.test(data.type)) return '/DATA';
+  const file = all.find(m => m.at === '/etc/hostname'), docker = file ? file.root.replace(/\/containers\/[^/]+\/hostname$/, '') : '';
+  const disk = file && host.filter(m => m.dev === file.dev && (docker + '/').startsWith(path.posix.join(m.root, '/'))).sort((a, b) => a.root.length - b.root.length)[0];
+  const way = disk ? docker.slice(disk.root.length).split('/').filter(Boolean) : [];
+  return way.length ? path.posix.join(disk.at, way.length > 1 ? way[0] : '', 'DATA') : null;
+}
+let dataAt; // looked up once: it takes a helper container
+async function dataDir() {
+  if (dataAt === undefined) try { dataAt = dataRoot(await hostRead('/proc/self/mountinfo', [`/:${HOST}:ro`])); }
+  catch (e) { console.error('could not tell where /DATA is kept:', e.message); return '/DATA'; } // Docker may refuse to mount /
+  if (!dataAt) throw httpError(409, 'This server\'s system runs from memory, so /DATA would be lost at its next restart. Use a folder on one of its disks instead.');
+  return dataAt;
+}
+// The server's side of the folders in a store's compose file; what the app sees inside (target:, after the colon) stays.
+const moveData = (text, root) => text.replace(/^([ \t]*(?:-[ \t]+)?source:[ \t]*["']?|[ \t]*-[ \t]+["']?(?=[^\n]*:\/))\/DATA(?=[\/:"'\s]|$)/gm, (_, before) => before + root);
 
 async function networks() {
   const list = JSON.parse(await docker('GET', '/networks'));
@@ -639,7 +675,7 @@ async function settings(id) {
     }
   }
   return {
-    name: c.Name.replace(/^\//, ''), image: c.Config.Image, ports, volumes: c.HostConfig.Binds || [],
+    name: c.Name.replace(/^\//, ''), image: c.Config.Image, ports, volumes: hostOf(c).Binds,
     env: (c.Config.Env || []).filter(e => !(old.Env || []).includes(e)),
     network: netOf(c), ip: ipOf(c) || '', restart: c.HostConfig.RestartPolicy.Name || 'no',
     stack: (c.Config.Labels || {})['com.docker.compose.project'],
@@ -741,6 +777,8 @@ async function restore(buf) {
   const s = meta.settings || {};
   const exists = await docker('GET', `/containers/${encodeURIComponent(s.name)}/json`).then(() => true, e => e.status === 404 ? false : Promise.reject(e));
   if (exists) throw httpError(409, `An app named ${s.name} is already here. Remove it first, then restore.`);
+  // an app backed up from a /DATA in memory comes back on the disk
+  if (lines(s.volumes) && s.volumes.some(v => /^\/DATA[/:]/.test(v))) { const root = await dataDir(); s.volumes = s.volumes.map(v => v.replace(/^\/DATA(?=[/:])/, () => root)); }
   const spec = installSpec({ ...s, ip: s.ip || undefined });
   try { await pull(spec.ref); } catch (e) { throw plain(e); }
   const created = JSON.parse(await docker('POST', `/containers/create?name=${spec.name}`, { Image: spec.ref, ...spec.body }));
@@ -916,6 +954,7 @@ async function installStack(b) {
   // Ports other containers publish; one held by a program outside Docker shows up as an error and is moved then.
   const taken = await takenPorts();
   let text = b.compose;
+  if (moveData(text, '') !== text) text = moveData(text, await dataDir());
   const moved = {};
   // ponytail: images written with ${VARIABLES} are left to compose to pull, without progress.
   for (const m of new Set([...text.matchAll(/^[ \t]*image:[ \t]*["']?([^\s"'#]+)/gm)].map(m => m[1]).filter(i => !i.includes('$') && IMAGE.test(i)))) {
@@ -1107,4 +1146,4 @@ if (require.main === module && helper) {
   setInterval(autoTick, 60e3);
 }
 
-module.exports = { localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

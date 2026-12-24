@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -168,4 +168,25 @@ assert.ok(!validSched({ check: true, time: '04:00', auto: 'some' }));
   const a = { name: 'K', url: 'http://10.10.0.253:3003', icon: 'mine' }, far = { name: 'K', url: 'http://192.168.1.10:3003' }, app = { name: 'K', url: 'https://10.10.0.253:3004', icon: 'store' };
   assert.deepEqual(placeTile([far, a, { ...a }], app, ['10.10.0.253']), [far, { ...a, url: app.url }]);
   assert.deepEqual(placeTile([far], app, ['10.10.0.253']), [far, app]);
+}
+// a recreated container keeps the volumes Docker named itself: the image's own, and compose's "- /extra"
+{
+  const vol = (Name, Destination, RW = true) => ({ Type: 'volume', Name, Destination, RW });
+  const c = { HostConfig: { Binds: ['/srv/a:/config', 'named:/named/:rw'], Mounts: [{ Type: 'volume', Target: '/extra' }, { Type: 'volume', Source: 'kept', Target: '/kept' }, { Type: 'tmpfs', Target: '/tmp' }], Memory: 5 },
+    Mounts: [{ Type: 'bind', Source: '/srv/a', Destination: '/config', RW: true }, vol('named', '/named'), vol('aaa', '/extra'), vol('kept', '/kept'), vol('bbb', '/data'), vol('ccc', '/ro', false)] };
+  assert.deepEqual(hostOf(c), { Binds: ['/srv/a:/config', 'named:/named/:rw', 'aaa:/extra', 'bbb:/data', 'ccc:/ro:ro'], Mounts: [{ Type: 'volume', Source: 'kept', Target: '/kept' }, { Type: 'tmpfs', Target: '/tmp' }], Memory: 5 });
+  assert.deepEqual(hostOf({ HostConfig: { Binds: null }, Mounts: [] }).Binds, []);
+  assert.deepEqual(hostOf({ HostConfig: { Binds: ['/lone'] }, Mounts: [vol(undefined, '/lone')] }).Binds, ['/lone']); // Docker takes a bare path too, and doesn't name it
+}
+// the stores' /DATA: kept as it is, unless the server's system runs from memory (QNAP), then on Docker's disk
+{
+  const mounts = (...host) => ['700 600 0:90 / / rw - overlay overlay rw', ...host, '720 700 253:0 /Container/container-station-data/lib/docker/containers/abc/hostname /etc/hostname rw,relatime - ext4 /dev/mapper/cachedev1 rw'].join('\n');
+  const ram = '710 700 0:2 / /homeport-host ro,relatime master:1 - tmpfs none rw,size=409600k', disk = '711 710 253:0 / /homeport-host/share/CACHEDEV1_DATA rw,relatime master:9 - ext4 /dev/mapper/cachedev1 rw';
+  assert.equal(dataRoot(mounts(ram, disk)), '/share/CACHEDEV1_DATA/Container/DATA');
+  assert.equal(dataRoot(mounts('710 700 253:0 / /homeport-host ro - ext4 /dev/sda1 rw')), '/DATA');
+  assert.equal(dataRoot(mounts(ram, disk, '712 710 8:1 / /homeport-host/DATA rw - ext4 /dev/sdb1 rw')), '/DATA'); // a disk mounted there
+  assert.equal(dataRoot(mounts(ram, disk).replace('/Container/container-station-data/lib/docker', '')), null); // Docker's disk image, as on Unraid
+  assert.equal(dataRoot('22 1 0:2 / / rw - tmpfs none rw'), '/DATA'); // Homeport not in a container: as before
+  const yml = 'services:\n  a:\n    volumes:\n      - type: bind\n        source: /DATA/AppData/$AppID/db\n        target: /DATA\n      - /DATA/Media:/DATA/Media:ro\n      - "/DATA:/files"\n      - source: "/DATA/x y"\n      - /DATABASE:/d\n      - named:/DATA\n    command:\n      - /DATA/run\nx-casaos:\n  volumes:\n    - container: /DATA\n';
+  assert.equal(moveData(yml, '/s/$1'), 'services:\n  a:\n    volumes:\n      - type: bind\n        source: /s/$1/AppData/$AppID/db\n        target: /DATA\n      - /s/$1/Media:/DATA/Media:ro\n      - "/s/$1:/files"\n      - source: "/s/$1/x y"\n      - /DATABASE:/d\n      - named:/DATA\n    command:\n      - /DATA/run\nx-casaos:\n  volumes:\n    - container: /DATA\n');
 }

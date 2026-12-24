@@ -272,7 +272,7 @@
   "JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on the server.": "JPEG、PNG、WebP、GIF 或 AVIF，最大 20 MB。儲存在伺服器上。",
   "{name} is uploaded. Press Save to use it.": "已上傳 {name}。按「儲存」即可使用。",
   "Paste it, open a .yml file or drop one on the box. Images are pulled first, which can take a few minutes. Use absolute host paths or named volumes: relative paths like ./config will not point where you expect. Installing again under the same name updates the stack.": "貼上內容、開啟 .yml 檔案或將檔案拖曳到此方塊。會先下載映像檔，可能需要幾分鐘。請使用主機上的絕對路徑或具名磁碟區：像 ./config 這樣的相對路徑不會指向您預期的位置。以相同名稱再次安裝會更新該堆疊。",
-  "This file comes from the {store} community store and was not checked by Homeport. Store apps keep their data under /DATA on the server.": "此檔案來自社群商店 {store}，未經 Homeport 檢查。商店應用程式將資料保存在伺服器的 /DATA 下。",
+  "This file comes from the {store} community store and was not checked by Homeport. Store apps keep their data under /DATA on the server (on a QNAP, in the Container shared folder).": "此檔案來自社群商店 {store}，未經 Homeport 檢查。商店應用程式將資料保存在伺服器的 /DATA 下（QNAP 上為共用資料夾 Container）。",
   "Install from YAML…": "從 YAML 安裝…",
   "A to Z": "依名稱",
   "Recently updated": "最近更新",

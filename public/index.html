@@ -1991,7 +1991,7 @@ $('#appCustom').onclick = async () => {
   try { text = ownBlanks(text, appForm.elements.pw.value); } catch {} // not opened by the server's address: the blank stays for them to fill
   instForm.elements.stack.value = a.slug; instForm.elements.compose.value = text;
   const note = $('#instNote');
-  note.textContent = `${a.name}${a.tagline ? ': ' + a.tagline : ''}. ` + (a.ours ? T('This file comes from Protagonist Labs, the makers of Homeport.') : T('This file comes from the {store} community store and was not checked by Homeport. Store apps keep their data under /DATA on the server.', { store: a.store }));
+  note.textContent = `${a.name}${a.tagline ? ': ' + a.tagline : ''}. ` + (a.ours ? T('This file comes from Protagonist Labs, the makers of Homeport.') : T('This file comes from the {store} community store and was not checked by Homeport. Store apps keep their data under /DATA on the server (on a QNAP, in the Container shared folder).', { store: a.store }));
   note.hidden = false;
 };
 
@@ -2091,7 +2091,7 @@ instForm.elements.image.addEventListener('change', async () => {
     if (f.image.value.trim() !== image || f.ports.value || f.volumes.value) return;
     const name = f.cname.value.trim() || slug(image.split('/').pop().split(/[:@]/)[0]);
     f.ports.value = info.ports.join('\n');
-    f.volumes.value = info.volumes.map(v => `/DATA/AppData/${name}${v.startsWith('/') ? v : '/' + v}:${v}`).join('\n');
+    f.volumes.value = info.volumes.map(v => `${info.data}/AppData/${name}${v.startsWith('/') ? v : '/' + v}:${v}`).join('\n');
     for (const p of PAIRS) p.load();
     hint.textContent = info.ports.length || info.volumes.length
       ? T('Filled in from the app: {ports} and {folders}. Change them if you like.', { ports: TN(info.ports.length, '{n} port', '{n} ports'), folders: TN(info.volumes.length, '{n} folder', '{n} folders') })
