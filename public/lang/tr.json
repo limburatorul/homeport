@@ -305,5 +305,18 @@
   "{run} of {n} running": "{n} kapsayıcıdan {run} tanesi çalışıyor",
   "Online: its container is running": "Çevrimiçi: kapsayıcısı çalışıyor",
   "Uninstall stack": "Yığını kaldır",
-  "Uninstall the stack {stack}": "{stack} yığınını kaldır"
+  "Uninstall the stack {stack}": "{stack} yığınını kaldır",
+  "The server whose containers and store you see": "Kapsayıcılarını ve mağazasını gördüğünüz sunucu",
+  "Servers": "Sunucular",
+  "Other servers with Homeport, managed from this page.": "Bu sayfadan yönetilen, Homeport kurulu diğer sunucular.",
+  "Servers…": "Sunucular…",
+  "Install Homeport on each of your servers, then add them here. You can then see, manage and install their containers from this page, by picking the server at the top.": "Homeport'u sunucularınızın her birine kurun, sonra buraya ekleyin. Ardından üstten sunucuyu seçerek kapsayıcılarını bu sayfadan görebilir, yönetebilir ve kurabilirsiniz.",
+  "Optional": "İsteğe bağlı",
+  "Its Homeport's address": "Oradaki Homeport'un adresi",
+  "Its admin password": "Yönetici parolası",
+  "The password is kept on this server, in Homeport's data folder. Whoever knows this Homeport's password can manage the servers added here.": "Parola bu sunucuda, Homeport'un veri klasöründe saklanır. Bu Homeport'un parolasını bilen herkes burada eklenen sunucuları yönetebilir.",
+  "Add server": "Sunucu ekle",
+  "This server": "Bu sunucu",
+  "Remove {name} from the list? Its containers keep running; you just no longer manage them from here.": "{name} listeden kaldırılsın mı? Kapsayıcıları çalışmaya devam eder; yalnızca artık buradan yönetmezsiniz.",
+  "Added. Pick it at the top of the page.": "Eklendi. Sayfanın üstünden seçin."
 }

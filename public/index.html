@@ -55,7 +55,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .tabs { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: rgba(0,0,0,.22); }
 .tab { height: 32px; padding: 0 14px; border-radius: 10px; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 550; cursor: pointer; }
 .tab[aria-pressed="true"] { background: var(--glass-2); color: var(--text); }
-.btn.icon { width: 38px; padding: 0; justify-content: center; }
+.btn.icon { width: 38px; padding: 0; justify-content: center; flex: none; }
 .btn.primary { background: var(--accent); border-color: transparent; color: #0b1020; }
 .btn.primary:hover { background: #a5b2ff; }
 .btn.danger { color: var(--bad); }
@@ -311,6 +311,17 @@ dialog { max-height: calc(100vh - 32px); overflow: auto; }
 textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .updset { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
 .updrow { grid-template-columns: 160px 1fr; }
+#srvList { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+#srvList li { display: flex; align-items: center; gap: 12px; }
+#srvList li div { flex: 1; min-width: 0; display: grid; }
+#srvList a { overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+#srvSel { max-width: 170px; min-width: 0; }
+@media (max-width: 520px) { /* a row of its own: which server the page acts on must be readable */
+  .top:has(#srvSel:not([hidden])) { grid-template-columns: auto 1fr auto auto; }
+  .top:has(#srvSel:not([hidden])) .actions { display: contents; }
+  .top:has(#srvSel:not([hidden])) .tabs { justify-self: center; }
+  #srvSel { order: 1; grid-column: 1 / -1; max-width: none; }
+}
 @media (max-width: 520px) { .updrow { grid-template-columns: 1fr; } }
 .updset > b { display: block; margin-bottom: 12px; font-size: 14px; }
 .wallrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 14px; }
@@ -370,6 +381,7 @@ dialog footer .spacer { flex: 1; }
     <button class="tab" data-view="store" aria-pressed="false">Store</button>
   </nav>
   <div class="actions">
+    <select class="field" id="srvSel" aria-label="Server" title="The server whose containers and store you see" hidden></select>
     <button class="btn" id="editBtn" aria-pressed="false" aria-label="Edit apps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span class="lbl">Edit</span></button>
     <button class="btn icon" id="setBtn" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
@@ -648,10 +660,35 @@ dialog footer .spacer { flex: 1; }
       </div>
       <small class="hint" id="clockNote"></small>
     </div>
+    <div class="updset">
+      <b>Servers</b>
+      <small class="hint">Other servers with Homeport, managed from this page.</small>
+      <div><button type="button" class="btn" id="srvBtn">Servers…</button></div>
+    </div>
     <footer>
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Cancel</button>
       <button class="btn primary">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="srvDlg" class="mid" aria-labelledby="srvDlgT">
+  <form id="srvForm">
+    <h2 id="srvDlgT">Servers</h2>
+    <p class="hint" style="margin:0 0 14px">Install Homeport on each of your servers, then add them here. You can then see, manage and install their containers from this page, by picking the server at the top.</p>
+    <ul id="srvList"></ul>
+    <p class="err" id="srvErr" role="alert" hidden></p>
+    <div class="row">
+      <label>Name<input name="name" maxlength="60" placeholder="Optional" autocomplete="off"></label>
+      <label>Its Homeport's address<input name="url" required maxlength="300" placeholder="http://192.168.1.11:3000" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <label>Its admin password<input name="password" type="password" required maxlength="500" autocomplete="off"></label>
+    <small class="hint">The password is kept on this server, in Homeport's data folder. Whoever knows this Homeport's password can manage the servers added here.</small>
+    <footer>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+      <button class="btn primary" id="srvAdd">Add server</button>
     </footer>
   </form>
 </dialog>
@@ -815,7 +852,9 @@ function setRing(id, pct, text) {
 
 async function pollStats() {
   try {
-    const s = await (await fetch('api/stats')).json();
+    const r = await api('api/stats');
+    if (!r.ok) return;
+    const s = await r.json();
     const set = setRing;
     set('cpu', s.cpu * 100, `${s.cores} cores`);
     set('mem', s.memUsed / s.memTotal * 100, size(s.memUsed)); $('#memS').textContent = T('of {size}', { size: size(s.memTotal) });
@@ -971,8 +1010,22 @@ function askPassword(wrong) {
   });
 }
 
+// The server the page works with: '' is this one, else the id of another Homeport added in Settings. Requests about
+// containers, the store and updates go to it, through this one; tiles, wallpaper and title are always this one's.
+let servers = [], srv = '';
+const srvOf = id => servers.find(s => s.id === id);
+const srvHost = () => srv ? new URL(srvOf(srv).url).hostname : location.hostname;
+const at = path => srv && !/^api\/(on|servers|config|status|wallpaper)\b/.test(path) ? path.replace(/^api/, `api/on/${srv}/api`) : path;
+// An answer that arrives after another server was picked is about the wrong one, so it is dropped.
+async function api(path, opts) {
+  const was = srv, r = await fetch(at(path), opts), b = await r.blob();
+  if (srv !== was) throw new Error('Cancelled');
+  return new Response(b, { status: r.status, headers: r.headers });
+}
+
 // Container changes need the admin password; it is asked once and kept until the page is reloaded.
 async function dockerApi(method, path, body) {
+  path = at(path); // the server picked when it was asked for, whatever happens while the password is typed
   for (;;) {
     const raw = body instanceof Blob; // a file goes as it is
     const r = await fetch(path, { method, headers: { 'Content-Type': raw ? body.type || 'application/octet-stream' : 'application/json', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: raw ? body : body && JSON.stringify(body) });
@@ -1005,11 +1058,13 @@ const updatesItself = c => !!schedule && schedule.check && (schedule.auto === 'a
 // forForm: only to fill in Settings, without the toasts.
 async function loadAuto(forForm) {
   try {
-    const a = await (await fetch('api/auto')).json();
+    const r = await api('api/auto');
+    if (!r.ok) return;
+    const a = await r.json();
     autoNames = a.names; schedule = a.schedule;
     const f = setForm.elements;
     f.check.checked = schedule.check; f.time.value = schedule.time; f.auto.value = schedule.auto;
-    $('#clockNote').textContent = T('On the server\'s clock, which says {time} now.', { time: a.now });
+    $('#clockNote').textContent = (srv ? srvOf(srv).name + ': ' : '') + T('On the server\'s clock, which says {time} now.', { time: a.now });
     if (forForm) return;
     if (a.checked && !Object.keys(upd).length) upd = a.checked.images;
     for (const r of a.last.filter(r => !r.ok && Date.now() - r.t < 864e5)) toast(T('{name} could not update itself last night: {error}', { name: r.name, error: r.message.split('\n')[0] }));
@@ -1040,7 +1095,7 @@ function plainState(c) {
 function webUrl(c) {
   const w = c.state === 'running' && c.web;
   if (!w) return '';
-  const host = w.ip || w.addr || location.hostname, h = host.includes(':') ? `[${host}]` : host;
+  const host = w.ip || w.addr || srvHost(), h = host.includes(':') ? `[${host}]` : host;
   return `${w.https ? 'https' : 'http'}://${h}${w.port ? ':' + w.port : ''}/`;
 }
 
@@ -1048,22 +1103,24 @@ function webUrl(c) {
 let ctAll = [], ctAt = 0;
 async function freshCts() {
   if (Date.now() - ctAt > 5000) {
-    try { const r = await fetch('api/containers'); if (r.ok) { ctAll = await r.json(); ctAt = Date.now(); } } catch {}
+    try { const r = await api('api/containers'); if (r.ok) { ctAll = await r.json(); ctAt = Date.now(); } } catch {}
   }
   return ctAll;
 }
 
 // The container behind a tile: one with the tile's address on the network, one publishing the tile's port on this
 // server, or the stack of the store app its icon came from. ponytail: a guess by address; a stored link if it misleads.
+const tileSrv = a => { try { const h = new URL(a.url).hostname; return h !== location.hostname && servers.find(s => new URL(s.url).hostname === h); } catch { return null; } };
 const storeOf = a => (String(a.icon || '').match(/CasaOS-AppStore(?:@main|\/main)\/Apps\/([^/]+)\//) || [])[1];
 function linkedContainer(a, list) {
   let u;
   try { u = new URL(a.url); } catch { return null; }
   const port = +(u.port || (u.protocol === 'https:' ? 443 : 80)), st = storeOf(a);
-  const here = [location.hostname, 'localhost', '127.0.0.1', ...list.map(c => c.web && c.web.addr)].includes(u.hostname);
+  const here = [srvHost(), ...(srv ? [] : ['localhost', '127.0.0.1']), ...list.map(c => c.web && c.web.addr)].includes(u.hostname);
   return list.find(c => c.web && c.web.ip === u.hostname)
     || (here && list.find(c => (c.ports || []).includes(port)))
-    || (st && (list.find(c => c.stack === slug(st) && c.web) || list.find(c => c.stack === slug(st))))
+    // the same app can be on several servers: by its name alone only when the address isn't another server's
+    || (st && (here || !srv && !tileSrv(a)) && (list.find(c => c.stack === slug(st) && c.web) || list.find(c => c.stack === slug(st))))
     || null;
 }
 
@@ -1228,7 +1285,7 @@ for (const f of Object.values(hostCharts)) { f.classList.add('glass'); $('#hostC
 
 async function pollHistory() {
   try {
-    const h = await (await fetch('api/history')).json();
+    const h = await (await api('api/history')).json();
     drawChart(hostCharts.cpu, h.host, 1, pct, 100, h.now);
     drawChart(hostCharts.mem, h.host, 2, size, h.memTotal, h.now);
     hostCharts.temp.hidden = !h.host.some(r => r[3] != null);
@@ -1238,7 +1295,7 @@ async function pollHistory() {
     drawChart(hostCharts.cmem, h.total, 2, size, h.memTotal, h.now);
     for (const el of ctList.querySelectorAll('.ct')) {
       if (!el.panel) continue;
-      const { rows, now } = await (await fetch('api/history?id=' + el.dataset.id)).json();
+      const { rows, now } = await (await api('api/history?id=' + el.dataset.id)).json();
       drawChart(el.panel[0], rows, 1, pct, 0, now); drawChart(el.panel[1], rows, 2, size, 0, now);
       drawChart(el.panel[2], rows, 3, rate, 0, now); drawChart(el.panel[3], rows, 4, rate, 0, now);
     }
@@ -1254,12 +1311,12 @@ $('#updBtn').onclick = async e => {
   const b = e.currentTarget;
   b.disabled = true; b.textContent = T('Checking…');
   try {
-    const r = await fetch('api/updates'), j = await r.json();
+    const r = await api('api/updates'), j = await r.json();
     if (!r.ok) throw new Error(j.error);
     upd = j; updated.clear(); renderContainers([...cts.values()]);
     const n = [...cts.values()].filter(needsUpdate).length, unknown = Object.values(j).filter(v => v === null).length;
     toast((n ? TN(n, '{n} container has a newer image.', '{n} containers have a newer image.') : T('Everything checked is up to date.')) + (unknown ? ' ' + TN(unknown, '{n} image could not be checked.', '{n} images could not be checked.') : ''), true);
-  } catch (err) { toast(err.message); }
+  } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
   b.disabled = false; b.textContent = T('Check for updates');
 };
 
@@ -1274,8 +1331,10 @@ async function updateOne(c) {
 $('#updAll').onclick = async e => {
   const todo = [...cts.values()].filter(needsUpdate);
   if (!await ask(TN(todo.length, 'Update {n} container? It is recreated with the newer image and restarts.', 'Update {n} containers? Each one is recreated with the newer image and restarts.'), T('Update'))) return;
+  const was = srv;
   $('#updAll').disabled = true;
   for (const c of todo) {
+    if (srv !== was) break;
     try { await updateOne(c); } catch (err) { if (err.message === 'Cancelled') break; toast(`${c.name}: ${err.message}`); }
   }
   $('#updAll').disabled = false;
@@ -1306,15 +1365,19 @@ $('#logDlg').addEventListener('close', () => clearInterval(logTimer));
 async function pollContainers() {
   if (view !== 'containers' || ctBusy) return;
   ctBusy = true;
-  const msg = $('#ctMsg');
+  const msg = $('#ctMsg'), was = srv;
   try {
-    const r = await fetch('api/containers'), j = await r.json();
+    const r = await api('api/containers'), j = await r.json();
     if (!r.ok) throw new Error(j.error);
     renderContainers(j);
     msg.hidden = j.length > 0; msg.textContent = T('No containers yet. Install your first one.');
-  } catch (e) { ctList.replaceChildren(); msg.textContent = e.message; msg.hidden = false; }
+  } catch (e) {
+    if (e.message === 'Cancelled') { ctBusy = false; return pollContainers(); } // another server was picked meanwhile
+    ctList.replaceChildren(); msg.textContent = e.message; msg.hidden = false;
+  }
   await pollHistory();
   ctBusy = false;
+  if (srv !== was) pollContainers();
 }
 
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
@@ -1343,7 +1406,7 @@ ctList.addEventListener('click', async e => {
     try {
       let r;
       for (;;) {
-        r = await fetch(`api/containers/${c.id}/backup`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } });
+        r = await api(`api/containers/${c.id}/backup`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } });
         if (r.status !== 401) break;
         const p = await askPassword(pw !== '');
         if (p === null) throw new Error('Cancelled');
@@ -1434,7 +1497,7 @@ $('#restoreFile').onchange = async e => {
   try {
     let r;
     for (;;) {
-      r = await withProgress(fetch('api/restore', { method: 'POST', headers: { 'Content-Type': 'application/x-tar', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: file }), b, T('Restoring…'));
+      r = await withProgress(api('api/restore', { method: 'POST', headers: { 'Content-Type': 'application/x-tar', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: file }), b, T('Restoring…'));
       if (r.status !== 401) break;
       const p = await askPassword(pw !== '');
       if (p === null) throw new Error('Cancelled');
@@ -1453,7 +1516,7 @@ let nets = [], editId = null;
 const isLan = n => n && (n.driver === 'macvlan' || n.driver === 'ipvlan');
 
 async function loadNetworks(selected = 'bridge') {
-  try { nets = await (await fetch('api/networks')).json(); if (!Array.isArray(nets)) nets = []; } catch { nets = []; }
+  try { nets = await (await api('api/networks')).json(); if (!Array.isArray(nets)) nets = []; } catch { nets = []; }
   if (!nets.some(n => n.name === 'bridge')) nets.unshift({ name: 'bridge', driver: 'bridge', subnet: '' });
   const label = n => n.name === 'bridge' ? T('Bridge (default)') : n.name === 'host' ? T('Host (the server\'s own network)')
     : isLan(n) ? T('{name}: own address in {subnet}', { name: n.name, subnet: n.subnet || T('my network') }) : T('{name}: custom network {subnet}', { name: n.name, subnet: n.subnet });
@@ -1474,7 +1537,7 @@ const NEWLAN = '\u0000newlan';
 // (ipvlan, which also works on a VM or on Wi-Fi). Only if they can't be read does the form for them open.
 // The home network, made from what the server's routes say; the name of a macvlan/ipvlan network when there is one.
 async function ensureLan() {
-  try { nets = await (await fetch('api/networks')).json(); } catch { nets = []; }
+  try { nets = await (await api('api/networks')).json(); } catch { nets = []; }
   const have = nets.find(isLan);
   if (have) return have.name;
   const g = await dockerApi('GET', 'api/lan-guess');
@@ -1708,8 +1771,8 @@ x-casaos:
 // The blanks of our files, filled in: refused when the page was not opened by the server's address.
 function ownBlanks(text, pw) {
   if (text.includes('${LAN_IP}')) {
-    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(location.hostname) || location.hostname.startsWith('127.')) throw new Error(T('This app needs the server\'s address on your home network. Open Homeport by that address (like http://192.168.1.10:3000), or use Customize… and put it in place of {v}.', { v: '${LAN_IP}' }));
-    text = text.replaceAll('${LAN_IP}', location.hostname);
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(srvHost()) || srvHost().startsWith('127.')) throw new Error(T('This app needs the server\'s address on your home network. Open Homeport by that address (like http://192.168.1.10:3000), or use Customize… and put it in place of {v}.', { v: '${LAN_IP}' }));
+    text = text.replaceAll('${LAN_IP}', srvHost());
   }
   // a JSON string is a YAML string too; $ doubled, or compose reads it as a variable
   if (pw) text = text.replaceAll('${APP_PASSWORD}', () => JSON.stringify(pw).replaceAll('$', '$$$$'));
@@ -1920,7 +1983,7 @@ appForm.elements.own.addEventListener('change', () => { $('#appIpLabel').hidden 
 // Every published port as a link, like the Open button's address (Portainer shows them all).
 function portLinks(c) {
   if (!(c.ports || []).length) return '';
-  const host = (c.web && c.web.addr) || location.hostname, h = host.includes(':') ? `[${host}]` : host, f = document.createDocumentFragment();
+  const host = (c.web && c.web.addr) || srvHost(), h = host.includes(':') ? `[${host}]` : host, f = document.createDocumentFragment();
   c.ports.forEach((p, i) => { if (i) f.append(', '); f.append(outLink(`${/443$/.test(String(p)) ? 'https' : 'http'}://${h}:${p}/`, String(p), 'link')); });
   return f;
 }
@@ -2008,7 +2071,7 @@ appForm.addEventListener('submit', async e => {
       catch (x) { if (x.message === 'Cancelled') throw x; throw new Error(T('Homeport could not read your network\'s settings. Use Customize… and choose the network there.')); }
       if (f.ip.value.trim()) body.ip = f.ip.value.trim();
     }
-    await dockerApi('POST', 'api/jobs', { kind: 'stack', body, tile: { name: a.name, icon: a.icon, description: a.tagline || '', port: a.port || '', host: location.hostname, https: a.https } });
+    await dockerApi('POST', 'api/jobs', { kind: 'stack', body, tile: { name: a.name, icon: a.icon, description: a.tagline || '', port: a.port || '', host: srvHost(), https: a.https } });
     $('#appDlgS').close(); pollJobs();
   } catch (x) {
     if (x.message !== 'Cancelled') { err.textContent = x.message; err.hidden = false; }
@@ -2022,7 +2085,7 @@ const jobSeen = {};
 async function pollJobs() {
   clearTimeout(jobTimer);
   let list;
-  try { list = await (await fetch('api/jobs')).json(); } catch { jobTimer = setTimeout(pollJobs, 5000); return; }
+  try { list = await (await api('api/jobs')).json(); if (!Array.isArray(list)) throw new Error(list.error); } catch { jobTimer = setTimeout(pollJobs, 5000); return; }
   $('#jobs').hidden = !list.length;
   // Each job keeps its row between polls and only its text and bar change: rebuilt every second, the bar restarted
   // its animation each time and jumped from value to value.
@@ -2060,6 +2123,7 @@ async function pollJobs() {
     else if (was && was !== j.state && j.state === 'done') {
       toast(T('{name} is installed.', { name: j.name }) + (j.url ? ' ' + T('Its tile is on the Apps page; it opens at {url}', { url: j.url }) : '') + (j.moved ? ' ' + T('(a port it wanted was busy, so it got a free one).') : ''), true);
       load(); pollContainers(); ctAt = 0;
+      if (srv) setTimeout(load, 3000); // this Homeport hears of the other server's address a moment later
       if (view === 'store') refreshHave();
     }
     if (was && was !== j.state && j.state === 'failed') toast(T(up ? '{name} could not be updated: {error}' : '{name} could not be installed: {error}', { name: j.name, error: j.error.split('\n')[0] }));
@@ -2074,7 +2138,7 @@ async function withProgress(work, el, label) {
   el.textContent = label;
   const timer = setInterval(async () => {
     try {
-      const all = Object.values(await (await fetch('api/pulls')).json());
+      const all = Object.values(await (await api('api/pulls')).json());
       const done = all.reduce((a, p) => a + p.done, 0), total = all.reduce((a, p) => a + p.total, 0);
       el.textContent = total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(done / total * 100), done: size(done), total: size(total) }) : label;
     } catch {}
@@ -2118,11 +2182,11 @@ instForm.addEventListener('submit', async e => {
     if (!editId) {
       let tile;
       // a store app's tile gets its address once the server knows it (its own on the network, or a moved port)
-      if (stack && storeApp) tile = { name: storeApp.name, icon: storeApp.icon, port: storeApp.port || '', host: location.hostname };
+      if (stack && storeApp) tile = { name: storeApp.name, icon: storeApp.icon, port: storeApp.port || '', host: srvHost() };
       if (!stack && f.tile.checked && (body.ports.length || body.ip)) {
         // On the LAN network the container answers on its own address and its own (container-side) port.
         const [hostPort, ctPort] = (body.ports[0] || '').split('/')[0].split(':').slice(-2); // an address may come first
-        const url = body.ip ? `http://${body.ip}${ctPort ? ':' + ctPort : ''}` : `http://${location.hostname}:${hostPort}`;
+        const url = body.ip ? `http://${body.ip}${ctPort ? ':' + ctPort : ''}` : `http://${srvHost()}:${hostPort}`;
         tile = { name: body.name || body.image.split('/').pop().split(/[:@]/)[0], url };
       }
       await dockerApi('POST', 'api/jobs', { kind: stack ? 'stack' : 'container', body, tile });
@@ -2199,8 +2263,9 @@ async function uninstall(c, name) {
   if (!await ask(c.stack
     ? T('Uninstall {name}? All containers of {stack} are deleted. Its folders and volumes are kept, so installing it again finds its data.', { name, stack: c.stack })
     : T('Uninstall {name}? The container is deleted. Its folders and volumes are kept, so installing it again finds its data.', { name }), T('Uninstall'), true)) return false;
+  const path = at(c.stack ? `api/stacks/${encodeURIComponent(c.stack)}` : `api/containers/${c.id}`); // stacks can have the same name on two servers
   const all = await freshCts(), mine = x => !!x && (c.stack ? x.stack === c.stack : x.id === c.id);
-  try { await dockerApi('DELETE', c.stack ? `api/stacks/${encodeURIComponent(c.stack)}` : `api/containers/${c.id}`); }
+  try { await dockerApi('DELETE', path); }
   catch (err) { if (err.message !== 'Cancelled') toast(err.message); return false; }
   const before = cfg.apps.length;
   cfg.apps = cfg.apps.filter(a => !mine(linkedContainer(a, all)));
@@ -2263,7 +2328,7 @@ async function showInfo(a, c) {
     const restart = [...instForm.elements.restart.options].find(o => o.value === x.restart);
     addFacts(dl, [[T('Ports'), x.ports.join('\n')], [T('Folders'), x.volumes.join('\n')], [T('Network'), x.network + (x.ip ? ' · ' + x.ip : '')], [T('Restart'), restart ? restart.text : x.restart]]);
   };
-  const r = await fetch(`api/containers/${c.id}/settings`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } }).catch(() => null);
+  const r = await api(`api/containers/${c.id}/settings`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } }).catch(() => null);
   if (r && r.ok) return settingsFacts(await r.json());
   more.hidden = !(r && r.status === 401) || infoFor !== c.id;
   more.onclick = async () => {
@@ -2275,8 +2340,10 @@ async function showInfo(a, c) {
 groupsEl.addEventListener('contextmenu', async e => {
   const t = e.target.closest('.tile[data-i]');
   if (!t || editing) return;
-  const at = menuAt(e), i = +t.dataset.i, a = cfg.apps[i], c = linkedContainer(a, await freshCts());
-  openMenu(at, [
+  const pos = menuAt(e), i = +t.dataset.i, a = cfg.apps[i], on = tileSrv(a);
+  if (on ? on.id !== srv : srv && !linkedContainer(a, ctAll)) setServer(on ? on.id : ''); // the menu acts on the tile's own server
+  const c = linkedContainer(a, await freshCts());
+  openMenu(pos, [
     { label: T('Open'), icon: 'open', run: () => window.open(a.url, '_blank', 'noopener') },
     { label: T('Details'), icon: 'info', run: () => showInfo(a, c) },
     { label: T('Edit tile'), icon: 'edit', run: () => openApp(i) },
@@ -2289,8 +2356,8 @@ groupsEl.addEventListener('contextmenu', async e => {
 ctList.addEventListener('contextmenu', e => {
   const row = e.target.closest('.ct');
   if (!row) return;
-  const at = menuAt(e), c = cts.get(row.dataset.id), url = webUrl(c), a = cfg.apps.find(x => linkedContainer(x, [c]));
-  openMenu(at, [
+  const pos = menuAt(e), c = cts.get(row.dataset.id), url = webUrl(c), a = cfg.apps.find(x => linkedContainer(x, [c]));
+  openMenu(pos, [
     url && { label: T('Open'), icon: 'open', run: () => window.open(url, '_blank', 'noopener') },
     { label: T('Details'), icon: 'info', run: () => showInfo(a || null, c) },
     '-', ctItems(c),
@@ -2303,8 +2370,8 @@ ctList.addEventListener('contextmenu', e => {
 $('#storeGrid').addEventListener('contextmenu', e => {
   const t = e.target.closest('[data-app]');
   if (!t) return;
-  const at = menuAt(e), name = t.dataset.app, title = (metas[name] || {}).title || name, c = stackMain(slug(name)), url = c && webUrl(c);
-  openMenu(at, [
+  const pos = menuAt(e), name = t.dataset.app, title = (metas[name] || {}).title || name, c = stackMain(slug(name)), url = c && webUrl(c);
+  openMenu(pos, [
     { label: T('Details'), icon: 'info', run: () => openStoreApp(name) },
     url && { label: T('Open'), icon: 'open', run: () => window.open(url, '_blank', 'noopener') },
     !c && { label: T('Install'), icon: 'update', run: () => openStoreApp(name) },
@@ -2325,6 +2392,51 @@ $('#searchForm').addEventListener('submit', e => {
 document.addEventListener('keydown', e => {
   if (e.key === '/' && !e.target.closest('input, textarea, dialog')) { e.preventDefault(); $('#q').focus(); }
 });
+
+/* servers */
+function showServers(list) {
+  servers = list;
+  if (srv && !srvOf(srv)) setServer('');
+  const sel = $('#srvSel');
+  sel.replaceChildren(new Option(T('This server'), ''), ...servers.map(s => new Option(s.name, s.id)));
+  sel.value = srv; sel.hidden = !servers.length;
+  $('#srvList').replaceChildren(...servers.map(s => {
+    const li = document.createElement('li'), d = document.createElement('div'), b = document.createElement('b'), a = outLink(s.url, s.url, 'link');
+    const x = Object.assign(document.createElement('button'), { type: 'button', className: 'btn danger', textContent: T('Remove') });
+    b.textContent = s.name; d.append(b, a); li.append(d, x);
+    x.setAttribute('aria-label', T('Remove') + ' ' + s.name);
+    x.onclick = async () => {
+      if (!await ask(T('Remove {name} from the list? Its containers keep running; you just no longer manage them from here.', { name: s.name }), T('Remove'), true)) return;
+      try { showServers(await dockerApi('DELETE', 'api/servers/' + s.id)); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+    };
+    return li;
+  }));
+}
+// Another server: everything known about the last one's containers is forgotten before anything can act on it.
+function setServer(id) {
+  srv = id; $('#srvSel').value = id;
+  ctAll = []; ctAt = 0; cts.clear(); ctList.replaceChildren(); upd = {}; updated.clear(); autoNames = []; schedule = null; nets = [];
+  for (const [k, li] of jobEls) { li.remove(); jobEls.delete(k); }
+  for (const k in jobSeen) delete jobSeen[k];
+  $('#jobs').hidden = true; $('#updAll').hidden = true;
+  for (const k of ['cpu', 'mem', 'disk', 'up', 'ctCpu', 'ctMem', 'ctRun']) $('#' + k + 'T').textContent = '–';
+  $('#ctMsg').textContent = T('Loading…'); $('#ctMsg').hidden = false;
+  pollStats(); pollContainers(); pollJobs(); loadAuto();
+  if (view === 'store') { storeHave = new Set(); refreshHave(); }
+}
+$('#srvSel').onchange = e => setServer(e.target.value);
+$('#srvBtn').onclick = () => { $('#srvForm').reset(); $('#srvErr').hidden = true; $('#srvDlg').showModal(); };
+$('#srvForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target.elements, go = $('#srvAdd'), err = $('#srvErr');
+  go.disabled = true; err.hidden = true;
+  try {
+    showServers(await dockerApi('POST', 'api/servers', { name: f.name.value.trim(), url: f.url.value.trim(), password: f.password.value }));
+    e.target.reset(); toast(T('Added. Pick it at the top of the page.'), true);
+  } catch (x) { if (x.message !== 'Cancelled') { err.textContent = x.message; err.hidden = false; } }
+  go.disabled = false;
+});
+fetch('api/servers').then(r => r.json()).then(showServers).catch(() => {});
 
 tick(); setInterval(tick, 1000);
 load().then(pollStatus); setInterval(pollStatus, 30000);

@@ -62,9 +62,9 @@ function writeConfig(c) {
   fs.renameSync(CONFIG + '.tmp', CONFIG); // atomic: a crash mid-write never leaves half a config
 }
 
-function writeJson(file, v) {
+function writeJson(file, v, mode) {
   fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(file + '.tmp', JSON.stringify(v));
+  fs.writeFileSync(file + '.tmp', JSON.stringify(v), { mode });
   fs.renameSync(file + '.tmp', file);
 }
 // Apps that update themselves: container names, kept apart from the page's config.
@@ -233,6 +233,110 @@ function requireAdmin(req) {
     throw httpError(401, 'Wrong password');
   }
   guesses.delete(who);
+}
+
+// Other servers with a Homeport of their own, managed from this one: { id, name, url, password }, the password being
+// that Homeport's. The page talks only to this server, which passes its requests on (forward) and never shows a password.
+const SERVERS = path.join(DATA, 'servers.json');
+const readServers = () => { try { const a = JSON.parse(fs.readFileSync(SERVERS, 'utf8')); return Array.isArray(a) ? a : []; } catch { return []; } };
+const shownServers = () => readServers().map(({ id, name, url }) => ({ id, name, url }));
+
+// "10.10.0.2:3000" or a full address, as the address requests go to; null when it isn't one.
+function serverUrl(text) {
+  if (typeof text !== 'string' || text.length > 300) return null;
+  let u;
+  try { u = new URL(/^[a-z]+:\/\//i.test(text.trim()) ? text.trim() : 'http://' + text.trim()); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || !u.hostname || u.username || u.password) return null;
+  return u.origin + u.pathname.replace(/\/+$/, '');
+}
+
+// A request to another Homeport. Only connecting has a time limit: a backup or an update can take minutes to answer.
+function toServer(s, method, path, headers = {}) {
+  const u = new URL(s.url + path), out = (u.protocol === 'https:' ? https : http).request(u, { method, headers });
+  const t = setTimeout(() => out.destroy(new Error('no answer in 5 seconds')), 5000);
+  out.on('socket', k => { const ok = () => clearTimeout(t); if (k.connecting) k.once('connect', ok); else ok(); });
+  out.on('close', () => clearTimeout(t));
+  return out;
+}
+const bearer = s => 'Bearer ' + encodeURIComponent(s.password);
+const noAnswer = (s, e) => httpError(502, `${s.name} does not answer: ${e.message}`);
+function askServer(s, method, path, body) {
+  return new Promise((resolve, reject) => {
+    const out = toServer(s, method, path, { Authorization: bearer(s), ...(body && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }) });
+    out.setTimeout(30e3, () => out.destroy(new Error('no answer in 30 seconds')));
+    out.on('error', e => reject(noAnswer(s, e)));
+    out.on('response', res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('error', e => reject(noAnswer(s, e)));
+      res.on('end', () => { let json = null; try { json = JSON.parse(Buffer.concat(chunks)); } catch {} resolve({ status: res.statusCode, json }); });
+    });
+    out.end(body);
+  });
+}
+
+async function addServer(b) {
+  const url = serverUrl(b && b.url);
+  if (!url) throw httpError(400, 'Invalid address. Use the one you open that Homeport at, like http://192.168.1.11:3000');
+  if (typeof b.password !== 'string' || !b.password || b.password.length > 500) throw httpError(400, 'Enter the admin password of that Homeport');
+  const list = readServers(), name = String(b.name || '').trim().slice(0, 60) || new URL(url).hostname;
+  if (list.some(s => s.url === url)) throw httpError(409, 'This server is already in the list');
+  const s = { id: crypto.randomBytes(4).toString('hex'), name, url, password: b.password };
+  const hi = await askServer(s, 'GET', '/api/auto');
+  if (hi.status !== 200 || !hi.json || !Array.isArray(hi.json.names) || !hi.json.schedule) throw httpError(400, 'No Homeport answers at this address, or it is too old: update it first');
+  // a container that can't exist: "not found" comes only after the password was accepted
+  const pw = await askServer(s, 'GET', '/api/containers/000000000000/logs');
+  if (pw.status === 401) throw httpError(400, 'That Homeport does not accept this password');
+  if (pw.status === 403 || pw.status === 429) throw httpError(400, `${name}: ${(pw.json || {}).error}`);
+  writeJson(SERVERS, [...readServers(), s], 0o600);
+}
+
+// Passes one of the page's requests to another server. Its password goes along only when the request carries this
+// Homeport's own; without it, that server answers as it would to anyone (and asks for a password where it needs one).
+const FORWARD = /^\/api\/on\/([a-f0-9]{8})(\/api\/(?:containers|updates|history|jobs|pulls|image-info|networks|lan-guess|auto|restore|stacks|stats)(?:[/?].*)?)$/;
+async function forward(req, res, id, path) {
+  const s = readServers().find(x => x.id === id);
+  if (!s) throw httpError(404, 'This server is no longer in the list');
+  if (/\.\.|%2e/i.test(path.split('?')[0])) throw httpError(400, 'Invalid address'); // or it would leave the allowed routes
+  const signed = /^Bearer ./.test(req.headers.authorization || '');
+  if (signed) requireAdmin(req);
+  const headers = signed ? { Authorization: bearer(s) } : {};
+  for (const h of ['content-type', 'content-length']) if (req.headers[h]) headers[h] = req.headers[h];
+  if (signed && req.method === 'POST' && path === '/api/jobs') { // an install: its tile is wanted on this page too
+    const b = await readJson(req), r = await askServer(s, 'POST', path, JSON.stringify(b));
+    if (r.status === 200 && r.json && b && b.tile) tileFrom(s, b.tile, r.json.id);
+    res.writeHead(r.status === 401 ? 502 : r.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(r.status === 401 ? { error: changed(s) } : r.json));
+  }
+  await new Promise((resolve, reject) => {
+    const out = toServer(s, req.method, path, headers);
+    out.on('error', e => { if (res.headersSent) { res.destroy(); resolve(); } else reject(noAnswer(s, e)); });
+    out.on('response', r => {
+      if (signed && r.statusCode === 401) { r.resume(); return reject(httpError(502, changed(s))); }
+      const tar = r.headers['content-type'] === 'application/x-tar';
+      res.writeHead(r.statusCode, { 'Content-Type': tar ? 'application/x-tar' : 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(r.headers['content-length'] && { 'Content-Length': r.headers['content-length'] }) });
+      r.on('error', () => res.destroy());
+      r.pipe(res);
+      r.on('end', resolve);
+    });
+    res.on('close', () => { out.destroy(); resolve(); });
+    req.pipe(out);
+  });
+}
+const changed = s => `${s.name} no longer accepts its saved password. Remove it from the list and add it again.`;
+
+// The tile of an app installed on another server, once that server says where it opens.
+// ponytail: kept in memory; if Homeport restarts meanwhile, the tile is only on the other server's page.
+async function tileFrom(s, tile, id) {
+  for (let left = 1800, bare = 0; left > 0; left--) {
+    await new Promise(r => setTimeout(r, 1000));
+    const r = await askServer(s, 'GET', '/api/jobs').catch(() => null), j = r && Array.isArray(r.json) && r.json.find(x => x.id === id);
+    if (!r || r.status !== 200) continue;
+    if (!j || j.state === 'failed') return;
+    if (j.state !== 'done') continue;
+    if (j.url) return saveTile(tile, j.url, [new URL(s.url).hostname]);
+    if (++bare > 10) return; // an older Homeport says done a moment before the address; after that, it has none
+  }
 }
 
 // Docker Engine API over the local socket.
@@ -880,10 +984,10 @@ async function runJobs() {
     j.state = 'running';
     try {
       j.result = j.kind === 'update' ? await recreate(j.body.id) : j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
-      j.state = 'done';
       await hostWay();
       await resample().catch(() => {}); // the tile's address is read from the container just made
       addTile(j);
+      j.state = 'done'; // last, so whoever sees it done also sees its address
     } catch (e) { j.state = 'failed'; j.error = e.message; }
     delete j.body; // it can hold passwords in its options; nothing needs it now
     await resample().catch(() => {});
@@ -924,13 +1028,19 @@ function addTile(j) {
     url = r.ip ? `${proto}://${r.ip}${r.port ? ':' + r.port : ''}` : port && host ? `${proto}://${host}:${web ? web.port : port}` : '';
   }
   if (!url) return;
+  // a second copy of the same app, under another name, gets a tile of its own
+  const twin = all.some(c => !own.includes(c) && own.some(o => o.image === c.image));
+  if (saveTile(t, url, [way.host, way.self, ...(way.addrs || []), t.host, r.ip].filter(Boolean), twin)) j.url = url;
+}
+function saveTile(t, url, hosts, twin) {
+  if (typeof t.name !== 'string' || !t.name.trim()) return false;
   const app = { name: t.name.trim().slice(0, 100), url };
   if (typeof t.icon === 'string' && t.icon) app.icon = t.icon;
   if (typeof t.description === 'string' && t.description) app.description = t.description.slice(0, 200);
-  // a second copy of the same app, under another name, gets a tile of its own
-  const twin = all.some(c => !own.includes(c) && own.some(o => o.image === c.image));
-  const cfg = readConfig(), next = { ...cfg, apps: twin ? [...cfg.apps, app] : placeTile(cfg.apps, app, [way.host, way.self, ...(way.addrs || []), t.host, r.ip].filter(Boolean)) };
-  if (valid(next)) { writeConfig(next); j.url = url; }
+  const cfg = readConfig(), next = { ...cfg, apps: twin ? [...cfg.apps, app] : placeTile(cfg.apps, app, hosts) };
+  if (!valid(next)) return false;
+  writeConfig(next);
+  return true;
 }
 function jobView(j) {
   const v = { id: j.id, kind: j.kind, name: j.name, state: j.state, error: j.error, url: j.url, moved: !!j.result && Object.keys(j.result.moved || {}).length > 0 };
@@ -992,6 +1102,20 @@ async function handle(req, res) {
   const url = req.url.split('?')[0];
   const get = req.method === 'GET';
 
+  const on = req.url.match(FORWARD);
+  if (on) return forward(req, res, on[1], on[2]);
+  if (get && url === '/api/servers') return send(200, shownServers());
+  if (req.method === 'POST' && url === '/api/servers') {
+    requireAdmin(req);
+    await addServer(await readJson(req));
+    return send(200, shownServers());
+  }
+  const sv = url.match(/^\/api\/servers\/([a-f0-9]{8})$/);
+  if (sv && req.method === 'DELETE') {
+    requireAdmin(req);
+    writeJson(SERVERS, readServers().filter(s => s.id !== sv[1]), 0o600);
+    return send(200, shownServers());
+  }
   if (get && url === '/api/containers') return send(200, await containers());
   if (get && url === '/api/updates') { const images = await updates(); lastCheck = { t: Date.now(), images }; return send(200, images); }
   if (get && url === '/api/history') {
@@ -1146,4 +1270,4 @@ if (require.main === module && helper) {
   setInterval(autoTick, 60e3);
 }
 
-module.exports = { hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

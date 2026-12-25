@@ -305,5 +305,18 @@
   "{run} of {n} running": "{n} 個中 {run} 個が実行中",
   "Online: its container is running": "オンライン: コンテナーが実行中",
   "Uninstall stack": "スタックをアンインストール",
-  "Uninstall the stack {stack}": "スタック {stack} をアンインストール"
+  "Uninstall the stack {stack}": "スタック {stack} をアンインストール",
+  "The server whose containers and store you see": "コンテナーとストアを表示するサーバー",
+  "Servers": "サーバー",
+  "Other servers with Homeport, managed from this page.": "このページから管理する、Homeport の入った他のサーバー。",
+  "Servers…": "サーバー…",
+  "Install Homeport on each of your servers, then add them here. You can then see, manage and install their containers from this page, by picking the server at the top.": "各サーバーに Homeport をインストールしてから、ここに追加してください。上でサーバーを選ぶと、このページからそのコンテナーの表示、管理、インストールができます。",
+  "Optional": "省略可",
+  "Its Homeport's address": "その Homeport のアドレス",
+  "Its admin password": "その管理者パスワード",
+  "The password is kept on this server, in Homeport's data folder. Whoever knows this Homeport's password can manage the servers added here.": "パスワードはこのサーバーの Homeport のデータフォルダーに保存されます。この Homeport のパスワードを知っている人は、ここに追加したサーバーを管理できます。",
+  "Add server": "サーバーを追加",
+  "This server": "このサーバー",
+  "Remove {name} from the list? Its containers keep running; you just no longer manage them from here.": "{name} を一覧から削除しますか？コンテナーは動き続けます。ここから管理できなくなるだけです。",
+  "Added. Pick it at the top of the page.": "追加しました。ページの上部で選んでください。"
 }

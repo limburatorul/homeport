@@ -305,5 +305,18 @@
   "{run} of {n} running": "{run} de {n} en marcha",
   "Online: its container is running": "En línea: su contenedor está en marcha",
   "Uninstall stack": "Desinstalar stack",
-  "Uninstall the stack {stack}": "Desinstalar el stack {stack}"
+  "Uninstall the stack {stack}": "Desinstalar el stack {stack}",
+  "The server whose containers and store you see": "El servidor cuyos contenedores y tienda ves",
+  "Servers": "Servidores",
+  "Other servers with Homeport, managed from this page.": "Otros servidores con Homeport, gestionados desde esta página.",
+  "Servers…": "Servidores…",
+  "Install Homeport on each of your servers, then add them here. You can then see, manage and install their containers from this page, by picking the server at the top.": "Instala Homeport en cada uno de tus servidores y añádelos aquí. Después podrás ver, gestionar e instalar sus contenedores desde esta página, eligiendo el servidor arriba.",
+  "Optional": "Opcional",
+  "Its Homeport's address": "Dirección de su Homeport",
+  "Its admin password": "Su contraseña de administrador",
+  "The password is kept on this server, in Homeport's data folder. Whoever knows this Homeport's password can manage the servers added here.": "La contraseña se guarda en este servidor, en la carpeta de datos de Homeport. Quien conozca la contraseña de este Homeport puede gestionar los servidores añadidos aquí.",
+  "Add server": "Añadir servidor",
+  "This server": "Este servidor",
+  "Remove {name} from the list? Its containers keep running; you just no longer manage them from here.": "¿Quitar {name} de la lista? Sus contenedores siguen en marcha; solo dejas de gestionarlos desde aquí.",
+  "Added. Pick it at the top of the page.": "Añadido. Elígelo en la parte superior de la página."
 }

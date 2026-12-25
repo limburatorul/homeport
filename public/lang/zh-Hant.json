@@ -305,5 +305,18 @@
   "{run} of {n} running": "{n} 個中 {run} 個正在執行",
   "Online: its container is running": "線上：其容器正在執行",
   "Uninstall stack": "解除安裝堆疊",
-  "Uninstall the stack {stack}": "解除安裝堆疊 {stack}"
+  "Uninstall the stack {stack}": "解除安裝堆疊 {stack}",
+  "The server whose containers and store you see": "目前顯示其容器和商店的伺服器",
+  "Servers": "伺服器",
+  "Other servers with Homeport, managed from this page.": "從此頁面管理的其他裝有 Homeport 的伺服器。",
+  "Servers…": "伺服器…",
+  "Install Homeport on each of your servers, then add them here. You can then see, manage and install their containers from this page, by picking the server at the top.": "在您的每台伺服器上安裝 Homeport，然後在此新增。之後在頂端選擇伺服器，即可從此頁面檢視、管理和安裝其容器。",
+  "Optional": "選填",
+  "Its Homeport's address": "該伺服器上 Homeport 的位址",
+  "Its admin password": "其管理員密碼",
+  "The password is kept on this server, in Homeport's data folder. Whoever knows this Homeport's password can manage the servers added here.": "密碼儲存在此伺服器的 Homeport 資料夾中。知道此 Homeport 密碼的人都可以管理在此新增的伺服器。",
+  "Add server": "新增伺服器",
+  "This server": "此伺服器",
+  "Remove {name} from the list? Its containers keep running; you just no longer manage them from here.": "要從清單中移除 {name} 嗎？其容器會繼續執行，只是不再從這裡管理。",
+  "Added. Pick it at the top of the page.": "已新增。請在頁面頂端選擇它。"
 }

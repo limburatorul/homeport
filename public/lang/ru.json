@@ -305,5 +305,18 @@
   "{run} of {n} running": "Запущено {run} из {n}",
   "Online: its container is running": "В сети: его контейнер запущен",
   "Uninstall stack": "Удалить стек",
-  "Uninstall the stack {stack}": "Удалить стек {stack}"
+  "Uninstall the stack {stack}": "Удалить стек {stack}",
+  "The server whose containers and store you see": "Сервер, контейнеры и магазин которого показаны",
+  "Servers": "Серверы",
+  "Other servers with Homeport, managed from this page.": "Другие серверы с Homeport, управляемые с этой страницы.",
+  "Servers…": "Серверы…",
+  "Install Homeport on each of your servers, then add them here. You can then see, manage and install their containers from this page, by picking the server at the top.": "Установите Homeport на каждый из своих серверов и добавьте их сюда. После этого, выбрав сервер вверху, можно просматривать, устанавливать его контейнеры и управлять ими с этой страницы.",
+  "Optional": "Необязательно",
+  "Its Homeport's address": "Адрес его Homeport",
+  "Its admin password": "Его пароль администратора",
+  "The password is kept on this server, in Homeport's data folder. Whoever knows this Homeport's password can manage the servers added here.": "Пароль хранится на этом сервере, в папке данных Homeport. Тот, кто знает пароль этого Homeport, может управлять добавленными здесь серверами.",
+  "Add server": "Добавить сервер",
+  "This server": "Этот сервер",
+  "Remove {name} from the list? Its containers keep running; you just no longer manage them from here.": "Убрать {name} из списка? Его контейнеры продолжат работать; просто вы больше не будете управлять ими отсюда.",
+  "Added. Pick it at the top of the page.": "Добавлено. Выберите его вверху страницы."
 }

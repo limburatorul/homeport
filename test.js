@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -190,3 +190,10 @@ assert.ok(!validSched({ check: true, time: '04:00', auto: 'some' }));
   const yml = 'services:\n  a:\n    volumes:\n      - type: bind\n        source: /DATA/AppData/$AppID/db\n        target: /DATA\n      - /DATA/Media:/DATA/Media:ro\n      - "/DATA:/files"\n      - source: "/DATA/x y"\n      - /DATABASE:/d\n      - named:/DATA\n    command:\n      - /DATA/run\nx-casaos:\n  volumes:\n    - container: /DATA\n';
   assert.equal(moveData(yml, '/s/$1'), 'services:\n  a:\n    volumes:\n      - type: bind\n        source: /s/$1/AppData/$AppID/db\n        target: /DATA\n      - /s/$1/Media:/DATA/Media:ro\n      - "/s/$1:/files"\n      - source: "/s/$1/x y"\n      - /DATABASE:/d\n      - named:/DATA\n    command:\n      - /DATA/run\nx-casaos:\n  volumes:\n    - container: /DATA\n');
 }
+
+// another server's address, and which requests are passed on to it
+assert.equal(serverUrl('10.10.0.2:3000'), 'http://10.10.0.2:3000');
+assert.equal(serverUrl(' https://home.example/port/ '), 'https://home.example/port');
+for (const bad of ['', 'ftp://a', 'http://u:p@a', 'file:///etc', null]) assert.equal(serverUrl(bad), null);
+assert.equal('/api/on/0123abcd/api/history?id=1'.match(FORWARD)[2], '/api/history?id=1');
+for (const no of ['servers', 'config', 'status', 'wallpaper', 'on/0123abcd/api/stats', '../api/servers', 'statsx']) assert.ok(!FORWARD.test('/api/on/0123abcd/api/' + no), no);
