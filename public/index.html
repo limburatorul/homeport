@@ -122,11 +122,11 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 /* containers */
 .cthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 34px 4px 12px; }
 .cthead h2 { margin: 0; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); }
-.ct { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 120px auto; align-items: center; gap: 18px;
+.ct { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1fr) 120px auto; align-items: center; gap: 18px;
   margin-top: 10px; padding: 12px 12px 12px 18px; border-radius: 18px; }
 /* The rows share the list's columns, so CPU, memory and network line up whatever the name and however many buttons. */
 @media (min-width: 801px) {
-  #ctList { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 120px auto; column-gap: 18px; }
+  #ctList { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1fr) 120px auto; column-gap: 18px; }
   #ctList > .ct { grid-column: 1 / -1; grid-template-columns: subgrid; }
 }
 .who { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -143,7 +143,7 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 #ctList.cards .ctgroup { margin-bottom: -4px; }
 /* Compact: one slim line a container, the labels beside the numbers */
 #ctList.compact > .ct { margin-top: 6px; padding: 6px 10px 6px 12px; border-radius: 14px; }
-#ctList.compact { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) max-content auto; }
+#ctList.compact { grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1fr) max-content auto; }
 #ctList.compact .m { white-space: nowrap; }
 #ctList.compact .meter { display: none; }
 #ctList.compact .m small { display: inline; margin-right: 6px; }
@@ -197,6 +197,41 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .acts { flex-wrap: wrap; }
 .field { height: 38px; width: 100%; max-width: 280px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); font: inherit; }
 .tile.flat { -webkit-backdrop-filter: none; backdrop-filter: none; font: inherit; text-align: left; cursor: pointer; }
+
+/* which server a container is on */
+.tag.at { margin-left: auto; flex: none; max-width: 40%; color: var(--text); border-color: color-mix(in srgb, var(--app) 60%, transparent); background: color-mix(in srgb, var(--app) 24%, transparent); }
+#ctMsg { white-space: pre-line; }
+/* topology: the servers side by side on one line, each app on a branch of its server */
+#topo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 34px 18px; }
+.node { position: relative; padding: 16px; border-radius: 22px; transition: border-color .15s, box-shadow .15s; }
+.node::before { content: ''; position: absolute; left: -10px; right: -10px; top: -18px; border-top: 2px solid var(--line); }
+.node::after { content: ''; position: absolute; left: 36px; top: -18px; height: 18px; border-left: 2px solid var(--line); }
+.node header { display: flex; align-items: center; gap: 12px; }
+.node header b { font-size: 16px; }
+.nico { position: relative; width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 13px; background: var(--glass-2); }
+.nico svg { width: 22px; height: 22px; }
+.node .dot { top: auto; right: -3px; bottom: -3px; width: 10px; height: 10px; border: 2px solid #12141f; }
+.dot.part { background: #fbbf24; }
+.res { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0 4px; }
+.res .m span { font-size: 12px; }
+.apps { list-style: none; margin: 0 0 0 20px; padding: 10px 0 0; border-left: 2px solid var(--line); min-height: 40px; }
+.app { position: relative; display: flex; align-items: center; gap: 10px; margin: 0 0 8px 18px; padding: 8px 10px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,.05); }
+.app::before { content: ''; position: absolute; left: -19px; top: 50%; width: 18px; border-top: 2px solid var(--line); }
+.app[draggable=true] { cursor: grab; }
+.app.dragging { opacity: .4; }
+.app .meta { flex: 1; }
+.app .ico { position: relative; width: 34px; height: 34px; border-radius: 10px; }
+.app .ico img { width: 22px; height: 22px; }
+.app .ico .letter { border-radius: 9px; font-size: 15px; }
+.app .btn.icon { width: 32px; height: 32px; padding: 0; justify-content: center; flex: none; }
+.app .btn.icon svg { width: 16px; height: 16px; }
+#topo.moving .node { border-style: dashed; }
+.node.drop { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+#moveFolders legend { padding: 0; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+#moveFolders div { max-height: 34vh; overflow: auto; }
+#moveFolders label span { min-width: 0; overflow-wrap: anywhere; }
+#moveFolders label small { display: block; color: var(--muted); }
+.srvpick .hint, #moveFree { margin: 0; }
 
 /* history charts: one series per chart, so the caption names it */
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
@@ -316,11 +351,10 @@ textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
 #srvList li div { flex: 1; min-width: 0; display: grid; }
 #srvList a { overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 #srvSel { max-width: 170px; min-width: 0; }
-@media (max-width: 520px) { /* a row of its own: which server the page acts on must be readable */
-  .top:has(#srvSel:not([hidden])) { grid-template-columns: auto 1fr auto auto; }
-  .top:has(#srvSel:not([hidden])) .actions { display: contents; }
-  .top:has(#srvSel:not([hidden])) .tabs { justify-self: center; }
-  #srvSel { order: 1; grid-column: 1 / -1; max-width: none; }
+@media (max-width: 520px) { /* the tabs on a row of their own; the picker beside the name */
+  .top { grid-template-columns: 1fr auto; }
+  .top .tabs { order: 1; grid-column: 1 / -1; justify-self: stretch; }
+  .top .tab { flex: 1 1 auto; min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (max-width: 520px) { .updrow { grid-template-columns: 1fr; } }
 .updset > b { display: block; margin-bottom: 12px; font-size: 14px; }
@@ -378,6 +412,7 @@ dialog footer .spacer { flex: 1; }
   <nav class="tabs" aria-label="Views">
     <button class="tab" data-view="apps" aria-pressed="true">Apps</button>
     <button class="tab" data-view="containers" aria-pressed="false">Containers</button>
+    <button class="tab" data-view="topo" aria-pressed="false">Topology</button>
     <button class="tab" data-view="store" aria-pressed="false">Store</button>
   </nav>
   <div class="actions">
@@ -402,7 +437,7 @@ dialog footer .spacer { flex: 1; }
     <div class="card glass"><div class="ring" id="cpu" style="--c:#8b9cff"><span>–</span></div><div><small>CPU</small><b id="cpuT">–</b></div></div>
     <div class="card glass"><div class="ring" id="mem" style="--c:#f472b6"><span>–</span></div><div><small>Memory</small><b id="memT">–</b><small class="sub" id="memS"></small></div></div>
     <div class="card glass"><div class="ring" id="disk" style="--c:#34d399"><span>–</span></div><div><small>Disk</small><b id="diskT">–</b><small class="sub" id="diskS"></small></div></div>
-    <div class="card glass"><div class="ring plain" style="--c:#fbbf24"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><small>Uptime</small><b id="upT">–</b></div></div>
+    <div class="card glass" id="upCard"><div class="ring plain" style="--c:#fbbf24"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><small>Uptime</small><b id="upT">–</b></div></div>
     <div class="card glass"><div class="ring plain" style="--c:#34d399"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div><div><small>Online</small><b id="onT">–</b><small class="sub">services</small></div></div>
   </section>
 
@@ -437,8 +472,14 @@ dialog footer .spacer { flex: 1; }
     </div>
     <p class="empty glass" id="ctMsg" hidden></p>
     <div id="ctList"></div>
-    <div class="cthead"><h2>Last hour</h2></div>
+    <div class="cthead" id="hostHour"><h2>Last hour</h2></div>
     <div class="charts" id="hostCharts"></div>
+  </section>
+
+  <section id="topoView" aria-label="Topology" hidden>
+    <div class="cthead"><h2>Topology</h2><div><button type="button" class="btn" id="topoAdd">Servers…</button></div></div>
+    <p class="hint" id="topoHint" style="margin:0 4px 16px"></p>
+    <div id="topo"></div>
   </section>
 
   <section id="storeView" aria-label="App store" hidden>
@@ -503,6 +544,7 @@ dialog footer .spacer { flex: 1; }
     <p class="links" id="appLinks"></p>
     <div class="appdesc" id="appDesc"></div>
     <p class="hint tips" id="appTips" hidden></p>
+    <label class="srvpick" hidden>Install on<select name="server"></select><small class="hint" role="status"></small></label>
     <label id="appPwLabel" hidden>Password for its first web account (8 characters or more)<input name="pw" type="password" minlength="8" autocomplete="new-password"></label>
     <label class="check" id="appOwnLabel"><input type="checkbox" name="own">Give it its own address on my network</label>
     <label id="appIpLabel" hidden>Address (optional: empty picks a free one)<input name="ip" inputmode="decimal" pattern="\d{1,3}(\.\d{1,3}){3}" title="An address like 192.168.1.50" placeholder="192.168.1.50" autocomplete="off"></label>
@@ -538,6 +580,7 @@ dialog footer .spacer { flex: 1; }
     <h2 id="instDlgT">Install container</h2>
     <p class="err" id="instErr" role="alert" hidden></p>
     <p class="hint" id="instNote" hidden></p>
+    <label class="srvpick" hidden>Install on<select name="server"></select><small class="hint" role="status"></small></label>
     <div class="tabs modes" role="group" aria-label="Install from">
       <button type="button" class="tab" data-mode="one" aria-pressed="true">Container</button>
       <button type="button" class="tab" data-mode="stack" aria-pressed="false">Compose</button>
@@ -673,10 +716,27 @@ dialog footer .spacer { flex: 1; }
   </form>
 </dialog>
 
+<dialog id="moveDlg" class="mid" aria-labelledby="moveT">
+  <form id="moveForm">
+    <h2 id="moveT"></h2>
+    <label>Move to<select name="to"></select><small class="hint" id="moveFree" role="status"></small></label>
+    <p class="hint" id="moveWhat"></p>
+    <fieldset id="moveFolders"><legend>Copy these folders</legend><div></div></fieldset>
+    <small class="hint" id="moveKeep">A folder left unticked has to be on the other server already, at the same place.</small>
+    <p class="hint">The app is stopped while its files are copied. It is removed from the old server only once it runs on the new one, and its folders and volumes stay there too. If something fails, it starts again where it was.</p>
+    <p class="err" id="moveErr" role="alert" hidden></p>
+    <footer>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button class="btn primary" id="moveGo">Move</button>
+    </footer>
+  </form>
+</dialog>
+
 <dialog id="srvDlg" class="mid" aria-labelledby="srvDlgT">
   <form id="srvForm">
     <h2 id="srvDlgT">Servers</h2>
-    <p class="hint" style="margin:0 0 14px">Install Homeport on each of your servers, then add them here. You can then see, manage and install their containers from this page, by picking the server at the top.</p>
+    <p class="hint" style="margin:0 0 14px">Install Homeport on each of your servers, then add them here. You can then see, manage and install their containers from this page, and move apps from one server to another.</p>
     <ul id="srvList"></ul>
     <p class="err" id="srvErr" role="alert" hidden></p>
     <div class="row">
@@ -850,18 +910,28 @@ function setRing(id, pct, text) {
   r.style.setProperty('--p', Math.min(100, pct)); r.firstElementChild.textContent = Math.round(pct) + '%'; $('#' + id + 'T').textContent = text;
 }
 
-async function pollStats() {
-  try {
-    const r = await api('api/stats');
-    if (!r.ok) return;
-    const s = await r.json();
-    const set = setRing;
-    set('cpu', s.cpu * 100, `${s.cores} cores`);
-    set('mem', s.memUsed / s.memTotal * 100, size(s.memUsed)); $('#memS').textContent = T('of {size}', { size: size(s.memTotal) });
-    set('disk', s.diskUsed / s.diskTotal * 100, size(s.diskUsed)); $('#diskS').textContent = T('of {size}', { size: size(s.diskTotal) });
-    const d = Math.floor(s.uptime / 86400), h = Math.floor(s.uptime % 86400 / 3600), m = Math.floor(s.uptime % 3600 / 60);
-    $('#upT').textContent = d ? `${d}d ${h}h` : `${h}h ${m}m`;
-  } catch {}
+async function fetchStats(id) {
+  try { const r = await api('api/stats', undefined, id); of(id).stats = r.ok ? await r.json() : null; } catch { of(id).stats = null; }
+}
+// The cards at the top: the server shown, or all of them together.
+function pollStats() {
+  for (const id of sids()) if (!of(id).asking) {
+    of(id).asking = true;
+    fetchStats(id).then(() => { of(id).asking = false; showStats(); });
+  }
+}
+function showStats() {
+  if (view === 'topo') renderTopo();
+  const all = sids().map(id => of(id).stats).filter(Boolean);
+  if (!all.length) return;
+  const sum = f => all.reduce((n, s) => n + f(s), 0), cores = sum(s => s.cores), s = all[0];
+  const mem = sum(s => s.memUsed), memAll = sum(s => s.memTotal), disk = sum(s => s.diskUsed), diskAll = sum(s => s.diskTotal);
+  setRing('cpu', sum(s => s.cpu * s.cores) / cores * 100, `${cores} cores`);
+  setRing('mem', mem / memAll * 100, size(mem)); $('#memS').textContent = T('of {size}', { size: size(memAll) });
+  setRing('disk', disk / diskAll * 100, size(disk)); $('#diskS').textContent = T('of {size}', { size: size(diskAll) });
+  $('#upCard').hidden = sids().length > 1; // each has its own
+  const d = Math.floor(s.uptime / 86400), h = Math.floor(s.uptime % 86400 / 3600), m = Math.floor(s.uptime % 3600 / 60);
+  $('#upT').textContent = d ? `${d}d ${h}h` : `${h}h ${m}m`;
 }
 
 function tick() {
@@ -916,8 +986,8 @@ setForm.addEventListener('submit', async e => {
   e.preventDefault();
   const f = setForm.elements, sch = { check: f.check.checked, time: f.time.value, auto: f.auto.value };
   // the update settings change containers, so they ask for the password; the rest is saved either way
-  if (JSON.stringify(sch) !== JSON.stringify(schedule)) {
-    try { schedule = await dockerApi('PUT', 'api/auto/schedule', sch); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+  if (JSON.stringify(sch) !== JSON.stringify(of(srv).schedule)) {
+    try { of(srv).schedule = await dockerApi('PUT', 'api/auto/schedule', sch); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
   }
   cfg.title = f.title.value.trim(); cfg.wallpaper = f.wallpaper.value.trim();
   $('#setDlg').close(); await save();
@@ -996,6 +1066,8 @@ const ICON = {
   logs: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7"/>', charts: '<path d="M4 20V4M4 20h16M8 16l4-5 3 3 4-6"/>', update: '<path d="M12 19V6M6 12l6-6 6 6M5 21h14"/>',
   open: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5v.01M7 16.5v.01"/>',
+  move: '<path d="M3 7h13M12 3l4 4-4 4M21 17H8M12 13l-4 4 4 4"/>',
   restart: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', stack:'<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/>', remove: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
 };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
@@ -1013,19 +1085,28 @@ function askPassword(wrong) {
 // The server the page works with: '' is this one, else the id of another Homeport added in Settings. Requests about
 // containers, the store and updates go to it, through this one; tiles, wallpaper and title are always this one's.
 let servers = [], srv = '';
+let shown = ''; // the picker at the top: '*' every server, '' this one, else a server's id. srv is the one a window works with.
+const home = () => shown === '*' ? '' : shown;
+const everyone = () => ['', ...servers.map(s => s.id)];
+const sids = () => shown === '*' || view === 'topo' ? everyone() : [shown];
+const srvName = id => id ? (srvOf(id) || {}).name || '' : T('This server');
+// What is known of each server: its containers, their newer images, what updates itself, its processor, memory and disk.
+const known = {};
+const of = id => known[id] ||= { list: [], at: 0, upd: {}, names: [], schedule: null };
+const stale = () => { for (const k in known) known[k].at = 0; };
 const srvOf = id => servers.find(s => s.id === id);
-const srvHost = () => srv ? new URL(srvOf(srv).url).hostname : location.hostname;
-const at = path => srv && !/^api\/(on|servers|config|status|wallpaper)\b/.test(path) ? path.replace(/^api/, `api/on/${srv}/api`) : path;
-// An answer that arrives after another server was picked is about the wrong one, so it is dropped.
-async function api(path, opts) {
-  const was = srv, r = await fetch(at(path), opts), b = await r.blob();
-  if (srv !== was) throw new Error('Cancelled');
+const srvHost = (id = srv) => id ? new URL(srvOf(id).url).hostname : location.hostname;
+const at = (path, id = srv) => id && !/^api\/(on|servers|config|status|wallpaper)\b/.test(path) ? path.replace(/^api/, `api/on/${id}/api`) : path;
+// Without an id it asks the server of the open window; an answer that arrives after another was picked there is dropped.
+async function api(path, opts, id) {
+  const was = srv, r = await fetch(at(path, id), opts), b = await r.blob();
+  if (id === undefined && srv !== was) throw new Error('Cancelled');
   return new Response(b, { status: r.status, headers: r.headers });
 }
 
 // Container changes need the admin password; it is asked once and kept until the page is reloaded.
-async function dockerApi(method, path, body) {
-  path = at(path); // the server picked when it was asked for, whatever happens while the password is typed
+async function dockerApi(method, path, body, id) {
+  path = at(path, id); // the server picked when it was asked for, whatever happens while the password is typed
   for (;;) {
     const raw = body instanceof Blob; // a file goes as it is
     const r = await fetch(path, { method, headers: { 'Content-Type': raw ? body.type || 'application/octet-stream' : 'application/json', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: raw ? body : body && JSON.stringify(body) });
@@ -1043,7 +1124,7 @@ async function dockerApi(method, path, body) {
 function ctRow(id) {
   const el = document.createElement('div');
   el.className = 'ct glass'; el.dataset.id = id;
-  el.innerHTML = `<div class="who"><span class="ico"><i class="dot" aria-hidden="true"></i></span><div class="meta"><a class="name" target="_blank" rel="noopener noreferrer"></a><small class="state"></small></div></div>
+  el.innerHTML = `<div class="who"><span class="ico"><i class="dot" aria-hidden="true"></i></span><div class="meta"><a class="name" target="_blank" rel="noopener noreferrer"></a><small class="state"></small></div><span class="tag at" hidden></span></div>
     <div class="m" style="--c:#8b9cff"><small>CPU</small><div class="meter"><i></i></div><span class="cpu"></span></div>
     <div class="m" style="--c:#f472b6"><small>Memory</small><div class="meter"><i></i></div><span class="mem"></span></div>
     <div class="m"><small>Net in / out</small><span class="net"></span></div>
@@ -1052,25 +1133,24 @@ function ctRow(id) {
   return translate(el);
 }
 
-let autoNames = [], schedule = null;
-const updatesItself = c => !!schedule && schedule.check && (schedule.auto === 'all' || schedule.auto === 'chosen' && autoNames.includes(c.name));
+const updatesItself = c => { const { schedule: s, names } = of(c.srv); return !!s && s.check && (s.auto === 'all' || s.auto === 'chosen' && names.includes(c.name)); };
 // What updates itself and when; the server's last check lights the Update buttons without pressing Check for updates.
 // forForm: only to fill in Settings, without the toasts.
-async function loadAuto(forForm) {
+async function loadAuto(forForm, id = srv) {
   try {
-    const r = await api('api/auto');
+    const r = await api('api/auto', undefined, id), my = of(id);
     if (!r.ok) return;
     const a = await r.json();
-    autoNames = a.names; schedule = a.schedule;
+    const schedule = my.schedule = a.schedule;
+    my.names = a.names;
+    if (a.checked && !Object.keys(my.upd).length) my.upd = a.checked.images;
+    for (const r of forForm ? [] : a.last.filter(r => !r.ok && Date.now() - r.t < 864e5)) toast(T('{name} could not update itself last night: {error}', { name: r.name, error: r.message.split('\n')[0] }));
+    if (id !== srv) return;
     const f = setForm.elements;
     f.check.checked = schedule.check; f.time.value = schedule.time; f.auto.value = schedule.auto;
-    $('#clockNote').textContent = (srv ? srvOf(srv).name + ': ' : '') + T('On the server\'s clock, which says {time} now.', { time: a.now });
-    if (forForm) return;
-    if (a.checked && !Object.keys(upd).length) upd = a.checked.images;
-    for (const r of a.last.filter(r => !r.ok && Date.now() - r.t < 864e5)) toast(T('{name} could not update itself last night: {error}', { name: r.name, error: r.message.split('\n')[0] }));
+    $('#clockNote').textContent = (servers.length ? srvName(srv) + ': ' : '') + T('On the server\'s clock, which says {time} now.', { time: a.now });
   } catch {}
 }
-loadAuto();
 
 // A container's state in words, and whether something is wrong with it.
 function plainState(c) {
@@ -1095,32 +1175,44 @@ function plainState(c) {
 function webUrl(c) {
   const w = c.state === 'running' && c.web;
   if (!w) return '';
-  const host = w.ip || w.addr || srvHost(), h = host.includes(':') ? `[${host}]` : host;
+  const host = w.ip || w.addr || srvHost(c.srv), h = host.includes(':') ? `[${host}]` : host;
   return `${w.https ? 'https' : 'http'}://${h}${w.port ? ':' + w.port : ''}/`;
 }
 
-// The last container list, for the menus and the store; read again when older than 5 seconds.
-let ctAll = [], ctAt = 0;
-async function freshCts() {
-  if (Date.now() - ctAt > 5000) {
-    try { const r = await api('api/containers'); if (r.ok) { ctAll = await r.json(); ctAt = Date.now(); } } catch {}
-  }
-  return ctAll;
+// The containers of the servers shown, each with the id of its server.
+let ctAll = [];
+const gather = ids => { const seen = new Set(); return ids.flatMap(id => of(id).list).filter(c => !seen.has(c.id) && seen.add(c.id)); }; // one server added under two addresses counts once
+async function fetchCts(id) {
+  const my = of(id);
+  return my.busy ||= (async () => {
+    try {
+      const r = await api('api/containers', undefined, id), j = await r.json();
+      if (!r.ok) throw new Error(j.error);
+      my.list = j.map(c => ({ ...c, srv: id })); my.error = '';
+    } catch (e) { my.list = []; my.error = e.message; }
+    my.at = Date.now(); my.busy = null;
+  })();
+}
+// For the menus and the store: read again when older than 5 seconds. A server that did not answer last time is not waited for.
+async function freshCts(ids = sids()) {
+  await Promise.all(ids.filter(id => Date.now() - of(id).at > 5000).map(id => { const p = fetchCts(id); return of(id).error ? null : p; }));
+  return gather(ids);
 }
 
-// The container behind a tile: one with the tile's address on the network, one publishing the tile's port on this
-// server, or the stack of the store app its icon came from. ponytail: a guess by address; a stored link if it misleads.
+// The container behind a tile: one with the tile's address on the network, one publishing the tile's port on the
+// tile's server, or the stack of the store app its icon came from. ponytail: a guess by address; a stored link if it misleads.
 const tileSrv = a => { try { const h = new URL(a.url).hostname; return h !== location.hostname && servers.find(s => new URL(s.url).hostname === h); } catch { return null; } };
 const storeOf = a => (String(a.icon || '').match(/CasaOS-AppStore(?:@main|\/main)\/Apps\/([^/]+)\//) || [])[1];
 function linkedContainer(a, list) {
   let u;
   try { u = new URL(a.url); } catch { return null; }
   const port = +(u.port || (u.protocol === 'https:' ? 443 : 80)), st = storeOf(a);
-  const here = [srvHost(), ...(srv ? [] : ['localhost', '127.0.0.1']), ...list.map(c => c.web && c.web.addr)].includes(u.hostname);
+  const here = c => [srvHost(c.srv), ...(c.srv ? [] : ['localhost', '127.0.0.1']), ...list.filter(o => o.srv === c.srv).map(o => o.web && o.web.addr)].includes(u.hostname);
+  const named = c => c.stack === slug(st) && (here(c) || !c.srv && !tileSrv(a));
   return list.find(c => c.web && c.web.ip === u.hostname)
-    || (here && list.find(c => (c.ports || []).includes(port)))
+    || list.find(c => (c.ports || []).includes(port) && here(c))
     // the same app can be on several servers: by its name alone only when the address isn't another server's
-    || (st && (here || !srv && !tileSrv(a)) && (list.find(c => c.stack === slug(st) && c.web) || list.find(c => c.stack === slug(st))))
+    || (st && (list.find(c => c.web && named(c)) || list.find(named)))
     || null;
 }
 
@@ -1166,37 +1258,40 @@ let ctGroup = localStorage.getItem('ctGroup') === '1';
 const groupBtn = $('#ctGroup');
 groupBtn.setAttribute('aria-pressed', ctGroup);
 groupBtn.onclick = () => { ctGroup = !ctGroup; localStorage.setItem('ctGroup', ctGroup ? '1' : ''); groupBtn.setAttribute('aria-pressed', ctGroup); renderContainers(ctAll); };
-const groupHeads = new Map(); // stack ('' for containers on their own) -> its heading, kept between refreshes
+const groupHeads = new Map(); // server and stack ('' for containers on their own) -> its heading, kept between refreshes
 $('#ctLayout').onclick = e => { const b = e.target.closest('button'); if (b) setLayout(b.dataset.v); };
 setLayout(ctLayout);
 
+const srvTag = (el, id, on) => { el.hidden = !on; el.textContent = srvName(id); el.title = T('Runs on {server}', { server: el.textContent }); el.style.setProperty('--app', id ? colorFor({ name: srvName(id) }) : '#8b9cff'); };
 function renderContainers(list) {
-  ctAll = list; ctAt = Date.now();
+  ctAll = list;
   // grouped: stacks A to Z, then the containers on their own; the chosen order inside each
-  list.sort((a, b) => ctGroup && (!a.stack - !b.stack || (a.stack || '').localeCompare(b.stack || '')) || CT_SORT[ctSort](a, b));
+  list.sort((a, b) => ctGroup && (!a.stack - !b.stack || (a.stack || '').localeCompare(b.stack || '') || !!a.stack && a.srv.localeCompare(b.srv)) || CT_SORT[ctSort](a, b));
   const used = new Set();
   let pos = 0;
   const place = el => { if (ctList.children[pos] !== el) ctList.insertBefore(el, ctList.children[pos] || null); pos++; };
   const tiles = new Map();
   for (const a of cfg.apps) { const c = linkedContainer(a, list); if (c && !tiles.has(c.id)) tiles.set(c.id, a); }
   cts.clear();
-  let cpu = 0, mem = 0, limit = 0, run = 0;
+  let cpu = 0, mem = 0, run = 0;
+  const limits = {}, cores = {}, many = servers.length > 0 && shown === '*';
+  const key = c => c.stack ? c.srv + ' ' + c.stack : '';
   list.forEach((c, n) => {
     cts.set(c.id, c);
-    const g = c.stack || '';
-    if (ctGroup && (n === 0 || (list[n - 1].stack || '') !== g)) {
+    const g = key(c);
+    if (ctGroup && (n === 0 || key(list[n - 1]) !== g)) {
       let h = groupHeads.get(g);
       if (!h) {
         h = document.createElement('h3'); h.className = 'ctgroup'; h.innerHTML = '<span></span><small></small>';
         if (g) { // every container of the stack at once, and its tiles, as Uninstall in the menu does
           const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn danger', textContent: T('Uninstall stack') });
-          b.onclick = () => { const c = ctAll.find(x => x.stack === g); if (c) uninstall(c, g); };
+          b.onclick = () => { const c = ctAll.find(x => key(x) === g); if (c) uninstall(c, c.stack); };
           h.append(b);
         }
         groupHeads.set(g, h);
       }
-      const mine = list.filter(x => (x.stack || '') === g);
-      h.firstChild.textContent = g || T('On their own');
+      const mine = list.filter(x => key(x) === g);
+      h.firstChild.textContent = g ? c.stack + (many ? ' · ' + srvName(c.srv) : '') : T('On their own');
       h.querySelector('small').textContent = T('{run} of {n} running', { run: mine.filter(x => x.state === 'running').length, n: mine.length });
       used.add(h); place(h);
     }
@@ -1204,9 +1299,10 @@ function renderContainers(list) {
     place(el);
     const on = c.state === 'running', has = c.cpu !== undefined;
     if (on) run++;
-    if (has) { cpu += c.cpu; mem += c.mem; limit = Math.max(limit, c.memLimit); }
+    if (has) { cores[c.srv] = (of(c.srv).stats || {}).cores || 1; cpu += c.cpu * cores[c.srv]; mem += c.mem; limits[c.srv] = Math.max(limits[c.srv] || 0, c.memLimit); }
     el.classList.toggle('off', !has);
     ctIcon(el, c, tiles.get(c.id));
+    srvTag(el.querySelector('.at'), c.srv, many);
     el.querySelector('.dot').className = 'dot' + (on ? ' up' : '');
     const a = el.querySelector('.name'), w = webUrl(c);
     a.textContent = c.name;
@@ -1234,6 +1330,9 @@ function renderContainers(list) {
     if (t.dataset.k !== k) { t.dataset.k = k; t.innerHTML = svg(k); t.title = T(k === 'stop' ? 'Stop' : 'Start'); t.setAttribute('aria-label', t.title); }
   });
   [...ctList.children].forEach(el => (el.dataset.id ? cts.has(el.dataset.id) : used.has(el)) || el.remove());
+  // the servers' totals together, each processor counted by its cores
+  const sum = o => Object.values(o).reduce((a, b) => a + b, 0), limit = sum(limits);
+  cpu /= sum(cores) || 1;
   setRing('ctCpu', cpu, cpu.toFixed(1) + '%');
   setRing('ctMem', limit ? mem / limit * 100 : 0, size(mem)); $('#ctMemS').textContent = limit ? T('of {size}', { size: size(limit) }) : '';
   $('#ctRunT').textContent = `${run} / ${list.length}`;
@@ -1284,8 +1383,10 @@ const hostCharts = {
 for (const f of Object.values(hostCharts)) { f.classList.add('glass'); $('#hostCharts').append(f); }
 
 async function pollHistory() {
+  $('#hostHour').hidden = $('#hostCharts').hidden = shown === '*'; // the charts are one server's
   try {
-    const h = await (await api('api/history')).json();
+    if (shown === '*') throw 0;
+    const h = await (await api('api/history', undefined, shown)).json();
     drawChart(hostCharts.cpu, h.host, 1, pct, 100, h.now);
     drawChart(hostCharts.mem, h.host, 2, size, h.memTotal, h.now);
     hostCharts.temp.hidden = !h.host.some(r => r[3] != null);
@@ -1293,9 +1394,11 @@ async function pollHistory() {
     // the containers' totals on the machine's own scale, like the server's two beside them
     drawChart(hostCharts.ccpu, h.total, 1, pct, 100, h.now);
     drawChart(hostCharts.cmem, h.total, 2, size, h.memTotal, h.now);
+  } catch {}
+  try {
     for (const el of ctList.querySelectorAll('.ct')) {
       if (!el.panel) continue;
-      const { rows, now } = await (await api('api/history?id=' + el.dataset.id)).json();
+      const { rows, now } = await (await api('api/history?id=' + el.dataset.id, undefined, cts.get(el.dataset.id).srv)).json();
       drawChart(el.panel[0], rows, 1, pct, 0, now); drawChart(el.panel[1], rows, 2, size, 0, now);
       drawChart(el.panel[2], rows, 3, rate, 0, now); drawChart(el.panel[3], rows, 4, rate, 0, now);
     }
@@ -1303,18 +1406,22 @@ async function pollHistory() {
 }
 
 /* updates */
-let upd = {};
 const updated = new Set();
-const needsUpdate = c => upd[c.image] === true && !updated.has(c.id);
+const needsUpdate = c => of(c.srv).upd[c.image] === true && !updated.has(c.id);
 
 $('#updBtn').onclick = async e => {
   const b = e.currentTarget;
   b.disabled = true; b.textContent = T('Checking…');
   try {
-    const r = await api('api/updates'), j = await r.json();
-    if (!r.ok) throw new Error(j.error);
-    upd = j; updated.clear(); renderContainers([...cts.values()]);
-    const n = [...cts.values()].filter(needsUpdate).length, unknown = Object.values(j).filter(v => v === null).length;
+    const all = await Promise.all(sids().map(async id => {
+      try {
+        const r = await api('api/updates', undefined, id), j = await r.json();
+        if (!r.ok) throw new Error(j.error);
+        return of(id).upd = j;
+      } catch (e) { if (sids().length === 1) throw e; toast(e.message); return {}; }
+    }));
+    updated.clear(); renderContainers([...cts.values()]);
+    const n = [...cts.values()].filter(needsUpdate).length, unknown = all.flatMap(Object.values).filter(v => v === null).length;
     toast((n ? TN(n, '{n} container has a newer image.', '{n} containers have a newer image.') : T('Everything checked is up to date.')) + (unknown ? ' ' + TN(unknown, '{n} image could not be checked.', '{n} images could not be checked.') : ''), true);
   } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
   b.disabled = false; b.textContent = T('Check for updates');
@@ -1322,19 +1429,17 @@ $('#updBtn').onclick = async e => {
 
 // Queued on the server like an install: the Installs and updates panel shows the download and says when it ends.
 async function updateOne(c) {
-  await dockerApi('POST', 'api/jobs', { kind: 'update', body: { id: c.id, name: c.name } });
+  await dockerApi('POST', 'api/jobs', { kind: 'update', body: { id: c.id, name: c.name } }, c.srv);
   pollJobs();
   updated.add(c.id); // the recreated container gets a new id, so this only hides the button until the next list
-  upd[c.image] = [...cts.values()].some(o => o.id !== c.id && o.image === c.image && !updated.has(o.id));
+  of(c.srv).upd[c.image] = [...cts.values()].some(o => o.id !== c.id && o.srv === c.srv && o.image === c.image && !updated.has(o.id));
 }
 
 $('#updAll').onclick = async e => {
   const todo = [...cts.values()].filter(needsUpdate);
   if (!await ask(TN(todo.length, 'Update {n} container? It is recreated with the newer image and restarts.', 'Update {n} containers? Each one is recreated with the newer image and restarts.'), T('Update'))) return;
-  const was = srv;
   $('#updAll').disabled = true;
   for (const c of todo) {
-    if (srv !== was) break;
     try { await updateOne(c); } catch (err) { if (err.message === 'Cancelled') break; toast(`${c.name}: ${err.message}`); }
   }
   $('#updAll').disabled = false;
@@ -1342,7 +1447,7 @@ $('#updAll').onclick = async e => {
 };
 
 /* logs */
-let logId = null, logText = '', logTimer = 0, logBusy = false;
+let logOf = null, logText = '', logTimer = 0, logBusy = false;
 function showLog() {
   const pre = $('#logPre'), q = $('#logQ').value.toLowerCase(), bottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
   pre.textContent = q ? logText.split('\n').filter(l => l.toLowerCase().includes(q)).join('\n') : logText;
@@ -1351,40 +1456,39 @@ function showLog() {
 async function loadLog() {
   if (logBusy) return;
   logBusy = true;
-  try { logText = (await dockerApi('GET', `api/containers/${logId}/logs`)).text || T('No log output yet.'); showLog(); }
+  try { logText = (await dockerApi('GET', `api/containers/${logOf.id}/logs`, undefined, logOf.srv)).text || T('No log output yet.'); showLog(); }
   catch (err) { if (err.message === 'Cancelled') $('#logDlg').close(); else { logText = err.message; showLog(); } }
   logBusy = false;
 }
 function openLogs(c) {
-  logId = c.id; logText = T('Loading…'); $('#logDlgT').textContent = T('Logs · {name}', { name: c.name }); $('#logQ').value = '';
+  logOf = c; logText = T('Loading…'); $('#logDlgT').textContent = T('Logs · {name}', { name: c.name }); $('#logQ').value = '';
   $('#logDlg').showModal(); showLog(); loadLog(); logTimer = setInterval(loadLog, 3000);
 }
 $('#logQ').addEventListener('input', showLog);
 $('#logDlg').addEventListener('close', () => clearInterval(logTimer));
 
-async function pollContainers() {
-  if (view !== 'containers' || ctBusy) return;
-  ctBusy = true;
-  const msg = $('#ctMsg'), was = srv;
-  try {
-    const r = await api('api/containers'), j = await r.json();
-    if (!r.ok) throw new Error(j.error);
-    renderContainers(j);
-    msg.hidden = j.length > 0; msg.textContent = T('No containers yet. Install your first one.');
-  } catch (e) {
-    if (e.message === 'Cancelled') { ctBusy = false; return pollContainers(); } // another server was picked meanwhile
-    ctList.replaceChildren(); msg.textContent = e.message; msg.hidden = false;
-  }
-  await pollHistory();
-  ctBusy = false;
-  if (srv !== was) pollContainers();
+// Each server is asked on its own, and shown as soon as it answers: a slow one doesn't hold back the rest.
+function pollContainers() {
+  if (view !== 'containers' && view !== 'topo') return;
+  for (const id of sids()) if (!of(id).busy) fetchCts(id).then(showCts);
+  if (view === 'containers' && !ctBusy) { ctBusy = true; pollHistory().finally(() => { ctBusy = false; }); }
+}
+function showCts() {
+  if (view === 'topo') return renderTopo();
+  if (view !== 'containers') return;
+  const ids = sids(), wait = ids.some(id => !of(id).at), bad = ids.filter(id => of(id).error), msg = $('#ctMsg');
+  renderContainers(gather(ids));
+  msg.textContent = bad.length ? bad.map(id => of(id).error).join('\n') : wait ? T('Loading…') : T('No containers yet. Install your first one.');
+  msg.hidden = !bad.length && ctAll.length > 0;
 }
 
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   view = b.dataset.view;
   document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-pressed', t === b));
-  $('#appsView').hidden = view !== 'apps'; $('#ctView').hidden = view !== 'containers'; $('#storeView').hidden = view !== 'store'; $('#editBtn').hidden = view !== 'apps';
-  pollContainers();
+  $('#appsView').hidden = view !== 'apps'; $('#ctView').hidden = view !== 'containers'; $('#storeView').hidden = view !== 'store'; $('#topoView').hidden = view !== 'topo'; $('#editBtn').hidden = view !== 'apps';
+  $('#srvSel').hidden = !servers.length || view === 'topo'; // the topology is always of them all
+  if (view === 'topo') renderTopo();
+  pollContainers(); pollStats();
   if (view === 'store') loadStore();
 });
 
@@ -1395,7 +1499,7 @@ ctList.addEventListener('click', async e => {
   const act = btn.dataset.act === 'toggle' ? btn.dataset.k : btn.dataset.act;
   if (act === 'settings') {
     btn.disabled = true;
-    try { await openInstall(await dockerApi('GET', `api/containers/${c.id}/settings`), c.id); }
+    try { await openInstall(await dockerApi('GET', `api/containers/${c.id}/settings`, undefined, c.srv), c.id, c.srv); }
     catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
     btn.disabled = false;
     return;
@@ -1406,7 +1510,7 @@ ctList.addEventListener('click', async e => {
     try {
       let r;
       for (;;) {
-        r = await api(`api/containers/${c.id}/backup`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } });
+        r = await api(`api/containers/${c.id}/backup`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } }, c.srv);
         if (r.status !== 401) break;
         const p = await askPassword(pw !== '');
         if (p === null) throw new Error('Cancelled');
@@ -1449,8 +1553,8 @@ ctList.addEventListener('click', async e => {
   if (act === 'unstack' && !await ask(T('Remove the whole stack {stack}? All its containers and networks are deleted. Volumes and folders are kept.', { stack: c.stack }), T('Remove'), true)) return;
   btn.disabled = true;
   try {
-    if (act === 'unstack') await dockerApi('DELETE', `api/stacks/${encodeURIComponent(c.stack)}`);
-    else await dockerApi(act === 'remove' ? 'DELETE' : 'POST', `api/containers/${c.id}` + (act === 'remove' ? '' : '/' + act));
+    if (act === 'unstack') await dockerApi('DELETE', `api/stacks/${encodeURIComponent(c.stack)}`, undefined, c.srv);
+    else await dockerApi(act === 'remove' ? 'DELETE' : 'POST', `api/containers/${c.id}` + (act === 'remove' ? '' : '/' + act), undefined, c.srv);
   }
   catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
   btn.disabled = false;
@@ -1487,17 +1591,22 @@ $('#yamlFile').onchange = e => { readYaml(e.target.files[0]); e.target.value = '
   ta.addEventListener('dragleave', () => ta.classList.remove('drop'));
   ta.addEventListener('drop', e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); ta.classList.remove('drop'); readYaml(e.dataTransfer.files[0]); });
 }
-$('#restoreBtn').onclick = () => $('#restoreFile').click();
+let restoreTo = '';
+$('#restoreBtn').onclick = e => {
+  const pick = id => { restoreTo = id; $('#restoreFile').click(); }, b = e.currentTarget.getBoundingClientRect();
+  if (shown !== '*') return pick(shown);
+  openMenu({ x: b.left, y: b.bottom + 6 }, everyone().map(id => ({ label: T('Restore on {server}', { server: srvName(id) }), icon: 'stack', run: () => pick(id) })));
+};
 $('#restoreFile').onchange = async e => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  const b = $('#restoreBtn');
+  const b = $('#restoreBtn'), to = restoreTo;
   b.disabled = true; b.textContent = T('Restoring…');
   try {
     let r;
     for (;;) {
-      r = await withProgress(api('api/restore', { method: 'POST', headers: { 'Content-Type': 'application/x-tar', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: file }), b, T('Restoring…'));
+      r = await withProgress(api('api/restore', { method: 'POST', headers: { 'Content-Type': 'application/x-tar', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: file }, to), b, T('Restoring…'), to);
       if (r.status !== 401) break;
       const p = await askPassword(pw !== '');
       if (p === null) throw new Error('Cancelled');
@@ -1512,11 +1621,15 @@ $('#restoreFile').onchange = async e => {
 };
 
 /* networks */
-let nets = [], editId = null;
+let nets = [], editId = null, filled = '';
 const isLan = n => n && (n.driver === 'macvlan' || n.driver === 'ipvlan');
 
 async function loadNetworks(selected = 'bridge') {
-  try { nets = await (await api('api/networks')).json(); if (!Array.isArray(nets)) nets = []; } catch { nets = []; }
+  const was = srv;
+  let got = [];
+  try { got = await (await api('api/networks')).json(); } catch {}
+  if (srv !== was) return; // another server was picked: its own answer fills the list
+  nets = Array.isArray(got) ? got : [];
   if (!nets.some(n => n.name === 'bridge')) nets.unshift({ name: 'bridge', driver: 'bridge', subnet: '' });
   const label = n => n.name === 'bridge' ? T('Bridge (default)') : n.name === 'host' ? T('Host (the server\'s own network)')
     : isLan(n) ? T('{name}: own address in {subnet}', { name: n.name, subnet: n.subnet || T('my network') }) : T('{name}: custom network {subnet}', { name: n.name, subnet: n.subnet });
@@ -1619,10 +1732,10 @@ for (const p of PAIRS) {
 }
 
 // One form for both installing (no id) and changing an existing container (id + its current settings).
-async function openInstall(s, id = null) {
+async function openInstall(s, id = null, on = home()) {
   const f = instForm.elements;
   editId = id; storeApp = null;
-  instForm.reset(); setMode('one');
+  instForm.reset(); filled = ''; pickServer(instForm, on, !!id); setMode('one');
   instForm.querySelector('.modes').hidden = !!id; $('#tileLabel').hidden = !!id; f.cname.disabled = !!id;
   $('#instDlgT').textContent = id ? T('Settings · {name}', { name: s.name }) : T('Install container');
   $('#instGo').textContent = T(id ? 'Save and restart' : 'Install');
@@ -1634,15 +1747,39 @@ async function openInstall(s, id = null) {
     f.image.value = s.image; f.cname.value = s.name; f.restart.value = s.restart;
     f.ports.value = s.ports.join('\n'); f.volumes.value = s.volumes.join('\n'); f.env.value = s.env.join('\n');
   }
-  await loadNetworks(s ? s.network : 'bridge');
-  f.ip.value = s ? s.ip : '';
   for (const p of PAIRS) p.load();
   $('#imgHint').hidden = !!id;
   $('#autoLabel').hidden = !id;
-  if (id) f.auto.checked = autoNames.includes(s.name);
+  if (id) f.auto.checked = of(on).names.includes(s.name);
   $('#imgHint').textContent = T('Type it and leave the box: Homeport downloads the app and fills in its ports and folders.');
   $('#instDlg').showModal();
+  await loadNetworks(s ? s.network : 'bridge');
+  f.ip.value = s ? s.ip : '';
 }
+
+// Which server a window installs on: its list, with what is free on the one chosen. srv is that server while the window is open.
+const free = st => st ? T('Free: {mem} of memory, {disk} on the disk. Processor in use: {cpu}%.', { mem: size(st.memTotal - st.memUsed), disk: size(st.diskTotal - st.diskUsed), cpu: Math.round(st.cpu * 100) }) : '';
+function pickServer(form, id, fixed) {
+  srv = id;
+  const box = form.querySelector('.srvpick'), sel = box.querySelector('select');
+  sel.replaceChildren(...everyone().map(x => new Option(srvName(x), x)));
+  sel.value = id; box.hidden = !servers.length || !!fixed;
+  freeOn(form, id);
+}
+async function freeOn(form, id) {
+  const sel = form.querySelector('.srvpick select'), hint = form.querySelector('.srvpick small'), my = of(id);
+  hint.textContent = free(my.stats);
+  await fetchStats(id);
+  if (sel.value === id) hint.textContent = my.stats ? free(my.stats) : T('{server} does not answer.', { server: srvName(id) });
+}
+for (const d of ['#instDlg', '#appDlgS']) $(d).addEventListener('close', () => { if (!$('#instDlg').open && !$('#appDlgS').open) srv = home(); });
+instForm.querySelector('.srvpick select').addEventListener('change', async e => {
+  const f = instForm.elements;
+  srv = e.target.value; freeOn(instForm, srv);
+  // ports and folders filled in for the other server: its busy ports and its data folder are its own
+  if (filled && filled === f.ports.value + '\n' + f.volumes.value) { f.ports.value = f.volumes.value = ''; for (const p of PAIRS) p.load(); f.image.dispatchEvent(new Event('change')); }
+  await loadNetworks('bridge');
+});
 
 const lanForm = $('#lanForm');
 $('#lanBtn').onclick = async () => {
@@ -1969,9 +2106,9 @@ function fillCard(b) {
 }
 
 // Which store apps are here: their stacks are named after them.
-const stackMain = s => { const l = ctAll.filter(c => c.stack === s); return l.find(c => webUrl(c)) || l[0] || null; };
+const stackMain = (s, list = ctAll) => { const l = list.filter(c => c.stack === s); return l.find(c => webUrl(c)) || l[0] || null; };
 async function refreshHave() {
-  await freshCts();
+  ctAll = await freshCts();
   storeHave = new Set(ctAll.map(c => c.stack).filter(Boolean));
   document.querySelectorAll('#storeGrid [data-app]').forEach(fillCard);
 }
@@ -1983,7 +2120,7 @@ appForm.elements.own.addEventListener('change', () => { $('#appIpLabel').hidden 
 // Every published port as a link, like the Open button's address (Portainer shows them all).
 function portLinks(c) {
   if (!(c.ports || []).length) return '';
-  const host = (c.web && c.web.addr) || srvHost(), h = host.includes(':') ? `[${host}]` : host, f = document.createDocumentFragment();
+  const host = (c.web && c.web.addr) || srvHost(c.srv), h = host.includes(':') ? `[${host}]` : host, f = document.createDocumentFragment();
   c.ports.forEach((p, i) => { if (i) f.append(', '); f.append(outLink(`${/443$/.test(String(p)) ? 'https' : 'http'}://${h}:${p}/`, String(p), 'link')); });
   return f;
 }
@@ -2002,8 +2139,9 @@ async function openStoreApp(name) {
   let text;
   try { text = await storeFile(name); } catch (err) { return toast(T('Could not load {name} from the store ({error}).', { name, error: err.message })); }
   const m = metas[name] = storeMeta(name, text);
-  await freshCts();
-  const c = stackMain(slug(name)), url = c && webUrl(c);
+  ctAll = await freshCts();
+  // on the server that has it already, else on the one shown
+  pickServer(appForm, (stackMain(slug(name)) || { srv: home() }).srv);
   storeApp = { name: m.title, slug: slug(name), text, port: m.port, main: m.main, icon: m.icon, tagline: m.tagline, https: m.https, ours: !!OURS[name], store: STORES[repoOf(name)] };
   appForm.reset(); $('#appIpLabel').hidden = true; $('#appErr').hidden = true; $('#appStatus').textContent = '';
   $('#appDlgST').textContent = m.title; $('#appTag').textContent = m.tagline;
@@ -2029,17 +2167,27 @@ async function openStoreApp(name) {
   $('#appDesc').textContent = storeText(text, 'description') || T('No description in the store for this app.');
   const tips = storeText(text, 'before_install');
   $('#appTips').hidden = !tips; $('#appTips').textContent = tips;
-  // already here: open it or take it away instead of installing it again
+  storeAct();
+  $('#appDlgS').showModal();
+}
+// Already on the chosen server: open it or take it away instead of installing it again.
+function storeAct() {
+  const c = stackMain(storeApp.slug, of(srv).list), url = c && webUrl(c);
   $('#appGo').hidden = $('#appOwnLabel').hidden = !!c;
-  const pw = !c && text.includes('${APP_PASSWORD}');
+  const pw = !c && storeApp.text.includes('${APP_PASSWORD}');
   $('#appPwLabel').hidden = !pw; appForm.elements.pw.required = pw;
   $('#appRemove').hidden = !c;
   $('#appOpen').hidden = !url; if (url) $('#appOpen').href = url;
-  $('#appDlgS').showModal();
 }
+appForm.querySelector('.srvpick select').addEventListener('change', async e => {
+  const id = srv = e.target.value;
+  storeAct(); freeOn(appForm, id);
+  await freshCts([id]);
+  if (srv === id && $('#appDlgS').open) storeAct();
+});
 $('#storeGrid').addEventListener('click', e => { const t = e.target.closest('[data-app]'); if (t) openStoreApp(t.dataset.app); });
 $('#appRemove').onclick = async () => {
-  const c = stackMain(storeApp.slug);
+  const c = stackMain(storeApp.slug, of(srv).list);
   if (c && await uninstall(c, storeApp.name)) $('#appDlgS').close();
 };
 
@@ -2047,7 +2195,7 @@ $('#appRemove').onclick = async () => {
 $('#appCustom').onclick = async () => {
   const a = storeApp;
   $('#appDlgS').close();
-  await openInstall();
+  await openInstall(null, null, srv);
   storeApp = a;
   setMode('stack');
   let text = a.text;
@@ -2079,66 +2227,77 @@ appForm.addEventListener('submit', async e => {
   status.textContent = ''; busy(false);
 });
 /* installs: queued on the server, run one at a time; this panel shows them and says when each one ends */
-let jobTimer = null;
+const jobsOf = {}; // server -> its queue, asked on its own
 const jobEls = new Map();
 const jobSeen = {};
-async function pollJobs() {
-  clearTimeout(jobTimer);
+function pollJobs() { everyone().forEach(pollJobsOn); }
+async function pollJobsOn(id) {
+  const my = jobsOf[id] ||= { list: [] };
+  clearTimeout(my.timer);
+  const again = ms => { clearTimeout(my.timer); if (!id || srvOf(id)) my.timer = setTimeout(pollJobsOn, ms, id); };
   let list;
-  try { list = await (await api('api/jobs')).json(); if (!Array.isArray(list)) throw new Error(list.error); } catch { jobTimer = setTimeout(pollJobs, 5000); return; }
+  try { list = await (await api('api/jobs', undefined, id)).json(); if (!Array.isArray(list)) throw new Error(list.error); } catch { return again(id ? 15000 : 5000); }
+  my.list = list.map(j => ({ ...j, srv: id, key: id + '/' + j.id }));
+  renderJobs(everyone().flatMap(x => (jobsOf[x] || { list: [] }).list));
+  if (list.some(j => j.state === 'queued' || j.state === 'running')) again(1000);
+}
+function renderJobs(list) {
   $('#jobs').hidden = !list.length;
   // Each job keeps its row between polls and only its text and bar change: rebuilt every second, the bar restarted
   // its animation each time and jumped from value to value.
-  const box = $('#jobList'), keep = new Set(list.map(j => j.id));
+  const box = $('#jobList'), keep = new Set(list.map(j => j.key));
   for (const [id, li] of jobEls) if (!keep.has(id)) { li.remove(); jobEls.delete(id); }
   list.forEach((j, i) => {
-    let li = jobEls.get(j.id);
+    let li = jobEls.get(j.key);
     if (!li) {
       li = document.createElement('li');
       li.innerHTML = '<div class="jt"><div><b></b><small></small></div><button type="button" class="btn icon">✕</button></div><div class="jbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div>';
       li.querySelector('.jbar').setAttribute('aria-label', j.name);
-      li.querySelector('button').onclick = async () => { try { await dockerApi('DELETE', `api/jobs/${j.id}`); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
-      jobEls.set(j.id, li);
+      li.querySelector('button').onclick = async () => { try { await dockerApi('DELETE', `api/jobs/${j.id}`, undefined, j.srv); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
+      jobEls.set(j.key, li);
     }
     if (box.children[i] !== li) box.insertBefore(li, box.children[i] || null);
-    li.querySelector('b').textContent = j.name;
-    const up = j.kind === 'update';
-    li.querySelector('small').textContent = j.state === 'queued' ? T('Waiting') : j.state === 'done' ? T(up ? 'Updated' : 'Installed') : j.state === 'failed' ? T('Failed')
+    const up = j.kind === 'update', mv = j.kind === 'move';
+    li.querySelector('b').textContent = j.name + (servers.length && !mv ? ' · ' + srvName(j.srv) : '');
+    li.querySelector('small').textContent = mv && j.state === 'running' ? T({ copy: 'Copying its files: {size}', start: 'Starting it there…', undo: 'Putting it back…' }[j.step] || 'Getting the other server ready…', { size: size(j.copied) })
+      : mv && j.state === 'done' ? [T('Moved'), j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ') : j.state === 'queued' ? T('Waiting') : j.state === 'done' ? T(up ? 'Updated' : 'Installed') : j.state === 'failed' ? T('Failed')
       : j.total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(j.done / j.total * 100), done: size(j.done), total: size(j.total) }) : T(up ? 'Updating…' : 'Installing…');
     const bar = li.querySelector('.jbar'), x = li.querySelector('button');
     if (bar) {
-      const busy = j.state === 'running' && !j.total; // still starting: a moving bar
+      const busy = j.state === 'running' && (mv || !j.total); // still starting: a moving bar
       const pct = j.state === 'running' && j.total ? j.done / j.total * 100 : j.state === 'done' ? 100 : 0;
       bar.classList.toggle('busy', busy);
       bar.firstChild.style.width = busy ? '' : pct + '%';
       if (busy) bar.removeAttribute('aria-valuenow'); else bar.setAttribute('aria-valuenow', Math.floor(pct));
       if (j.state === 'failed') { const e = document.createElement('p'); e.className = 'err'; e.textContent = j.error; bar.replaceWith(e); }
     }
-    x.hidden = j.state === 'running';
-    x.title = T(j.state === 'queued' ? 'Remove from the queue' : 'Close'); x.setAttribute('aria-label', x.title);
+    x.hidden = j.state === 'running' && !j.cancel;
+    x.title = T(j.state === 'queued' ? 'Remove from the queue' : j.cancel ? 'Cancel the move' : 'Close'); x.setAttribute('aria-label', x.title);
     // a change seen while this page was open is said out loud once
-    const was = jobSeen[j.id];
-    jobSeen[j.id] = j.state;
-    if (was && was !== j.state && j.state === 'done' && up) { toast(T('{name} updated.', { name: j.name }), true); pollContainers(); ctAt = 0; }
+    const was = jobSeen[j.key];
+    jobSeen[j.key] = j.state;
+    if (was && was !== j.state && mv && j.state !== 'running') {
+      toast(j.state === 'done' ? T('{name} is moved.', { name: j.name }) : T('{name} was not moved: {error}', { name: j.name, error: j.error.split('\n')[0] }), j.state === 'done');
+      load(); stale(); pollContainers();
+    }
+    else if (was && was !== j.state && j.state === 'done' && up) { toast(T('{name} updated.', { name: j.name }), true); stale(); pollContainers(); }
     else if (was && was !== j.state && j.state === 'done') {
       toast(T('{name} is installed.', { name: j.name }) + (j.url ? ' ' + T('Its tile is on the Apps page; it opens at {url}', { url: j.url }) : '') + (j.moved ? ' ' + T('(a port it wanted was busy, so it got a free one).') : ''), true);
-      load(); pollContainers(); ctAt = 0;
-      if (srv) setTimeout(load, 3000); // this Homeport hears of the other server's address a moment later
+      load(); stale(); pollContainers();
+      if (j.srv) setTimeout(load, 3000); // this Homeport hears of the other server's address a moment later
       if (view === 'store') refreshHave();
     }
-    if (was && was !== j.state && j.state === 'failed') toast(T(up ? '{name} could not be updated: {error}' : '{name} could not be installed: {error}', { name: j.name, error: j.error.split('\n')[0] }));
+    if (was && was !== j.state && j.state === 'failed' && !mv) toast(T(up ? '{name} could not be updated: {error}' : '{name} could not be installed: {error}', { name: j.name, error: j.error.split('\n')[0] }));
   });
-  if (list.some(j => j.state === 'queued' || j.state === 'running')) jobTimer = setTimeout(pollJobs, 1000);
 }
-$('#jobsClear').onclick = async () => { try { await dockerApi('DELETE', 'api/jobs'); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
-pollJobs();
+$('#jobsClear').onclick = async () => { try { await Promise.all(everyone().filter(id => ((jobsOf[id] || {}).list || []).length).map(id => dockerApi('DELETE', 'api/jobs', undefined, id))); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
 
 // Shows the download of whatever is being pulled while `work` runs: "Downloading 45% (120 MB of 260 MB)".
-async function withProgress(work, el, label) {
+async function withProgress(work, el, label, id) {
   el.textContent = label;
   const timer = setInterval(async () => {
     try {
-      const all = Object.values(await (await api('api/pulls')).json());
+      const all = Object.values(await (await api('api/pulls', undefined, id)).json());
       const done = all.reduce((a, p) => a + p.done, 0), total = all.reduce((a, p) => a + p.total, 0);
       el.textContent = total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(done / total * 100), done: size(done), total: size(total) }) : label;
     } catch {}
@@ -2157,6 +2316,7 @@ instForm.elements.image.addEventListener('change', async () => {
     f.ports.value = info.ports.join('\n');
     f.volumes.value = info.volumes.map(v => `${info.data}/AppData/${name}${v.startsWith('/') ? v : '/' + v}:${v}`).join('\n');
     for (const p of PAIRS) p.load();
+    filled = f.ports.value + '\n' + f.volumes.value;
     hint.textContent = info.ports.length || info.volumes.length
       ? T('Filled in from the app: {ports} and {folders}. Change them if you like.', { ports: TN(info.ports.length, '{n} port', '{n} ports'), folders: TN(info.volumes.length, '{n} folder', '{n} folders') })
       : T('The app declares no ports or folders: see its page for what it needs.');
@@ -2175,8 +2335,8 @@ instForm.addEventListener('submit', async e => {
   go.disabled = true; go.textContent = T(editId ? 'Saving…' : 'Installing…'); err.hidden = true;
   try {
     if (editId) {
-      const before = autoNames.includes(f.cname.value);
-      if (f.auto.checked !== before) { autoNames = (await dockerApi('PUT', `api/containers/${editId}/auto`, { on: f.auto.checked })).names; }
+      const before = of(srv).names.includes(f.cname.value);
+      if (f.auto.checked !== before) { of(srv).names = (await dockerApi('PUT', `api/containers/${editId}/auto`, { on: f.auto.checked })).names; }
       await dockerApi('PUT', `api/containers/${editId}/settings`, body);
     }
     if (!editId) {
@@ -2245,8 +2405,8 @@ addEventListener('resize', () => closeMenu());
 addEventListener('blur', () => closeMenu());
 
 async function ctDo(c, act) {
-  try { await dockerApi('POST', `api/containers/${c.id}/${act}`); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
-  ctAt = 0; pollContainers();
+  try { await dockerApi('POST', `api/containers/${c.id}/${act}`, undefined, c.srv); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+  stale(); pollContainers();
 }
 const ctItems = c => {
   const on = c.state === 'running';
@@ -2254,6 +2414,7 @@ const ctItems = c => {
     { label: T(on ? 'Stop' : 'Start'), icon: on ? 'stop' : 'start', run: () => ctDo(c, on ? 'stop' : 'start') },
     on && { label: T('Restart'), icon: 'restart', run: () => ctDo(c, 'restart') },
     { label: T('Logs'), icon: 'logs', run: () => openLogs(c) },
+    servers.length && !c.self && { label: T('Move to another server…'), icon: 'move', run: () => openMove(c) },
   ];
 };
 
@@ -2263,15 +2424,16 @@ async function uninstall(c, name) {
   if (!await ask(c.stack
     ? T('Uninstall {name}? All containers of {stack} are deleted. Its folders and volumes are kept, so installing it again finds its data.', { name, stack: c.stack })
     : T('Uninstall {name}? The container is deleted. Its folders and volumes are kept, so installing it again finds its data.', { name }), T('Uninstall'), true)) return false;
-  const path = at(c.stack ? `api/stacks/${encodeURIComponent(c.stack)}` : `api/containers/${c.id}`); // stacks can have the same name on two servers
-  const all = await freshCts(), mine = x => !!x && (c.stack ? x.stack === c.stack : x.id === c.id);
-  try { await dockerApi('DELETE', path); }
+  const path = c.stack ? `api/stacks/${encodeURIComponent(c.stack)}` : `api/containers/${c.id}`;
+  // stacks can have the same name on two servers
+  const all = await freshCts(everyone()), mine = x => !!x && x.srv === c.srv && (c.stack ? x.stack === c.stack : x.id === c.id);
+  try { await dockerApi('DELETE', path, undefined, c.srv); }
   catch (err) { if (err.message !== 'Cancelled') toast(err.message); return false; }
   const before = cfg.apps.length;
   cfg.apps = cfg.apps.filter(a => !mine(linkedContainer(a, all)));
   if (cfg.apps.length !== before) await save();
   toast(T('{name} is uninstalled.', { name }), true);
-  ctAt = 0; pollContainers();
+  stale(); pollContainers();
   if (view === 'store') refreshHave();
   return true;
 }
@@ -2299,7 +2461,7 @@ async function showInfo(a, c) {
   const dl = $('#infoFacts');
   dl.replaceChildren();
   if (a) addFacts(dl, [[T('Address'), outLink(a.url, a.url)], [T('Group'), a.group || T('Apps')], [T('Status'), online]]);
-  if (c) addFacts(dl, [[T('Container'), a && c.name], [T('Image'), c.image], [T('Stack'), c.stack], [T('Published ports'), portLinks(c)],
+  if (c) addFacts(dl, [[T('Server'), servers.length && srvName(c.srv)], [T('Container'), a && c.name], [T('Image'), c.image], [T('Stack'), c.stack], [T('Published ports'), portLinks(c)],
     [T('Own address'), c.web && c.web.ip], [T('CPU'), c.cpu != null && c.cpu.toFixed(1) + '%'], [T('Memory'), c.mem != null && size(c.mem)],
     [T('Net in / out'), c.rx != null && `${size(c.rx)} / ${size(c.tx)}`], ['ID', c.id.slice(0, 12)]]);
   const desc = $('#infoDesc');
@@ -2328,11 +2490,11 @@ async function showInfo(a, c) {
     const restart = [...instForm.elements.restart.options].find(o => o.value === x.restart);
     addFacts(dl, [[T('Ports'), x.ports.join('\n')], [T('Folders'), x.volumes.join('\n')], [T('Network'), x.network + (x.ip ? ' · ' + x.ip : '')], [T('Restart'), restart ? restart.text : x.restart]]);
   };
-  const r = await api(`api/containers/${c.id}/settings`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } }).catch(() => null);
+  const r = await api(`api/containers/${c.id}/settings`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } }, c.srv).catch(() => null);
   if (r && r.ok) return settingsFacts(await r.json());
   more.hidden = !(r && r.status === 401) || infoFor !== c.id;
   more.onclick = async () => {
-    try { settingsFacts(await dockerApi('GET', `api/containers/${c.id}/settings`)); more.hidden = true; }
+    try { settingsFacts(await dockerApi('GET', `api/containers/${c.id}/settings`, undefined, c.srv)); more.hidden = true; }
     catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
   };
 }
@@ -2340,9 +2502,8 @@ async function showInfo(a, c) {
 groupsEl.addEventListener('contextmenu', async e => {
   const t = e.target.closest('.tile[data-i]');
   if (!t || editing) return;
-  const pos = menuAt(e), i = +t.dataset.i, a = cfg.apps[i], on = tileSrv(a);
-  if (on ? on.id !== srv : srv && !linkedContainer(a, ctAll)) setServer(on ? on.id : ''); // the menu acts on the tile's own server
-  const c = linkedContainer(a, await freshCts());
+  const pos = menuAt(e), i = +t.dataset.i, a = cfg.apps[i];
+  const c = linkedContainer(a, await freshCts(everyone())); // whatever server it is on
   openMenu(pos, [
     { label: T('Open'), icon: 'open', run: () => window.open(a.url, '_blank', 'noopener') },
     { label: T('Details'), icon: 'info', run: () => showInfo(a, c) },
@@ -2393,13 +2554,136 @@ document.addEventListener('keydown', e => {
   if (e.key === '/' && !e.target.closest('input, textarea, dialog')) { e.preventDefault(); $('#q').focus(); }
 });
 
+/* topology: every server with what is free on it, and its apps; an app dragged onto another server moves there */
+const topo = $('#topo'), topoCards = new Map();
+let dragApp = null;
+$('#topoAdd').onclick = () => $('#srvBtn').click();
+function topoCard(id) {
+  const el = document.createElement('section');
+  el.className = 'node glass'; el.dataset.srv = id;
+  el.innerHTML = `<header><span class="nico">${svg('server')}<i class="dot"></i></span><div class="meta"><b></b><small></small></div></header>
+    <div class="res">${[['CPU', '#8b9cff'], ['Memory', '#f472b6'], ['Disk', '#34d399']].map(([t, c]) => `<div class="m" style="--c:${c}"><small>${t}</small><div class="meter"><i></i></div><span></span></div>`).join('')}</div>
+    <p class="err" hidden></p><ul class="apps"></ul>`;
+  el.addEventListener('dragover', e => { if (dragApp && dragApp.srv !== id) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('drop'); } });
+  el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop'); });
+  el.addEventListener('drop', e => { e.preventDefault(); el.classList.remove('drop'); if (dragApp && dragApp.srv !== id) openMove(dragApp, id); });
+  return translate(el);
+}
+function topoApp() {
+  const li = document.createElement('li');
+  li.className = 'app';
+  li.innerHTML = `<div class="ico"><i class="dot"></i></div><div class="meta"><b></b><small></small></div><button type="button" class="btn icon">${svg('move')}</button>`;
+  li.addEventListener('dragstart', e => { dragApp = li.app; e.dataTransfer.setData('text/plain', li.app.name); e.dataTransfer.effectAllowed = 'move'; li.classList.add('dragging'); topo.classList.add('moving'); });
+  li.addEventListener('dragend', () => { dragApp = null; li.classList.remove('dragging'); topo.classList.remove('moving'); });
+  li.querySelector('button').onclick = () => openMove(li.app);
+  return li;
+}
+function renderTopo() {
+  if (dragApp) return; // nothing moves under the pointer
+  const ids = everyone();
+  const cards = ids.map(id => { if (!topoCards.has(id)) topoCards.set(id, topoCard(id)); return topoCards.get(id); });
+  if (topo.children.length !== cards.length || cards.some((el, i) => topo.children[i] !== el)) topo.replaceChildren(...cards);
+  $('#topoHint').textContent = servers.length ? T('Drag an app onto another server to move it there, or use its move button.') : T('Add your other servers to see them here and to move apps between them.');
+  for (const id of ids) {
+    const el = topoCards.get(id), my = of(id), st = my.stats, apps = new Map();
+    for (const c of my.list) { const k = c.stack ? 's ' + c.stack : c.id; apps.has(k) ? apps.get(k).push(c) : apps.set(k, [c]); }
+    el.querySelector('header b').textContent = srvName(id);
+    el.querySelector('header small').textContent = my.error ? T('Not answering') : TN(apps.size, '{n} app', '{n} apps') + ' · ' + TN(my.list.length, '{n} container', '{n} containers');
+    el.querySelector('header .dot').className = 'dot ' + (my.error ? 'down' : 'up');
+    const err = el.querySelector('.err'); err.hidden = !my.error; err.textContent = my.error || '';
+    const res = !st ? [[0, '–'], [0, '–'], [0, '–']] : [[st.cpu, T('{pct}% of {n} cores', { pct: Math.round(st.cpu * 100), n: st.cores })],
+      ...[[st.memUsed, st.memTotal], [st.diskUsed, st.diskTotal]].map(([u, all]) => [u / all, T('{free} free of {size}', { free: size(all - u), size: size(all) })])];
+    el.querySelectorAll('.m').forEach((m, i) => { m.querySelector('i').style.width = Math.min(100, res[i][0] * 100) + '%'; m.querySelector('span').textContent = res[i][1]; });
+    const ul = el.querySelector('.apps'), old = new Map([...ul.children].map(li => [li.dataset.key, li]));
+    [...apps].sort(([, a], [, b]) => (a[0].stack || a[0].name).localeCompare(b[0].stack || b[0].name)).forEach(([k, list], i) => {
+      const li = old.get(k) || topoApp(), main = list.find(c => webUrl(c)) || list[0], run = list.filter(c => c.state === 'running').length;
+      old.delete(k); li.dataset.key = k;
+      if (ul.children[i] !== li) ul.insertBefore(li, ul.children[i] || null);
+      li.app = { ...main, name: main.stack || main.name, self: list.some(c => c.self), mem: list.reduce((n, c) => n + (c.mem || 0), 0) };
+      ctIcon(li, main, cfg.apps.find(a => linkedContainer(a, list)));
+      li.querySelector('.dot').className = 'dot' + (run === list.length ? ' up' : run ? ' part' : '');
+      li.querySelector('b').textContent = li.app.name;
+      const ports = [...new Set(list.flatMap(c => c.ports || []))];
+      li.querySelector('small').textContent = [main.stack && list.length > 1 && T('{run} of {n} running', { run, n: list.length }), !run && T('Stopped'), li.app.mem && size(li.app.mem), main.web && main.web.ip, ports.length && ':' + ports.slice(0, 3).join(' :') + (ports.length > 3 ? '…' : '')].filter(Boolean).join(' · ');
+      li.title = list.map(c => c.name).join('\n');
+      const can = servers.length > 0 && !li.app.self, b = li.querySelector('button');
+      li.draggable = can; b.hidden = !can;
+      b.title = T('Move {name} to another server', { name: li.app.name }); b.setAttribute('aria-label', b.title);
+    });
+    for (const li of old.values()) li.remove();
+  }
+}
+topo.addEventListener('contextmenu', e => {
+  const li = e.target.closest('.app');
+  if (!li) return;
+  const pos = menuAt(e), c = li.app, one = of(c.srv).list.find(x => x.id === c.id), url = webUrl(c);
+  openMenu(pos, [
+    url && { label: T('Open'), icon: 'open', run: () => window.open(url, '_blank', 'noopener') },
+    { label: T('Details'), icon: 'info', run: () => showInfo(null, one || c) },
+    { label: T('Logs'), icon: 'logs', run: () => openLogs(one || c) },
+    servers.length > 0 && !c.self && { label: T('Move to another server…'), icon: 'move', run: () => openMove(c) },
+    '-', { label: T('Uninstall'), icon: 'remove', danger: true, run: () => uninstall(c, c.name) },
+  ]);
+});
+
+/* moving an app: what it is asks its server for its folders; the move itself runs on this server, as a job */
+const moveForm = $('#moveForm');
+let moving = null;
+const appRef = c => c.stack ? { stack: c.stack } : { id: c.id };
+async function openMove(c, to) {
+  const others = everyone().filter(id => id !== c.srv), sel = moveForm.elements.to, go = $('#moveGo'), err = $('#moveErr'), box = $('#moveFolders');
+  const name = c.stack || c.name, me = moving = { c, name, from: c.srv };
+  $('#moveT').textContent = T('Move {name} from {server}', { name, server: srvName(c.srv) });
+  sel.replaceChildren(...others.map(id => new Option(srvName(id), id)));
+  sel.value = to === undefined ? others[0] : to;
+  go.disabled = true; err.hidden = true; box.hidden = $('#moveKeep').hidden = true;
+  $('#moveWhat').textContent = T('Reading what the app needs…');
+  moveFree(); $('#moveDlg').showModal();
+  try {
+    const p = await dockerApi('GET', 'api/move?' + new URLSearchParams({ from: c.srv, ...appRef(c) }), undefined, '');
+    if (moving !== me) return;
+    $('#moveWhat').textContent = (p.containers.length > 1 ? T('All its containers move together: {names}.', { names: p.containers.join(', ') }) : '') + (p.lan ? ' ' + T('It keeps its own address on your network.') : '');
+    box.hidden = $('#moveKeep').hidden = !p.folders.length;
+    box.querySelector('div').replaceChildren(...p.folders.map(f => {
+      const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'checkbox', value: f.key, checked: f.own }), t = document.createElement('span'), s = document.createElement('small');
+      l.className = 'check'; t.textContent = f.at; s.textContent = f.into.join(', '); t.append(s); l.append(i, t);
+      return l;
+    }));
+    go.disabled = false;
+  } catch (e) {
+    if (moving !== me) return;
+    if (e.message === 'Cancelled') return $('#moveDlg').close();
+    $('#moveWhat').textContent = ''; err.textContent = e.message; err.hidden = false;
+  }
+}
+async function moveFree() {
+  const id = moveForm.elements.to.value, hint = $('#moveFree'), need = moving.c.mem || 0;
+  const show = () => { const st = of(id).stats; hint.textContent = free(st) + (st && need > st.memTotal - st.memUsed ? ' ' + T('The app uses {size} of memory now: more than is free there.', { size: size(need) }) : ''); };
+  show(); await fetchStats(id);
+  if (moveForm.elements.to.value === id) of(id).stats ? show() : hint.textContent = T('{server} does not answer.', { server: srvName(id) });
+}
+moveForm.elements.to.addEventListener('change', moveFree);
+$('#moveDlg').addEventListener('close', () => { moving = null; });
+moveForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  const { c, name, from } = moving, go = $('#moveGo'), copy = [...moveForm.querySelectorAll('#moveFolders input:checked')].map(i => i.value);
+  go.disabled = true;
+  try {
+    await dockerApi('POST', 'api/jobs', { kind: 'move', body: { name, from, to: moveForm.elements.to.value, ...appRef(c), copy, here: location.hostname } }, '');
+    $('#moveDlg').close(); pollJobs();
+  } catch (x) { if (x.message !== 'Cancelled') { $('#moveErr').textContent = x.message; $('#moveErr').hidden = false; } }
+  go.disabled = false;
+});
+
 /* servers */
 function showServers(list) {
+  const first = !servers.length;
   servers = list;
-  if (srv && !srvOf(srv)) setServer('');
+  for (const k in known) if (k && !srvOf(k)) { delete known[k]; delete jobsOf[k]; }
   const sel = $('#srvSel');
-  sel.replaceChildren(new Option(T('This server'), ''), ...servers.map(s => new Option(s.name, s.id)));
-  sel.value = srv; sel.hidden = !servers.length;
+  sel.replaceChildren(new Option(T('All servers'), '*'), new Option(T('This server'), ''), ...servers.map(s => new Option(s.name, s.id)));
+  sel.hidden = !servers.length || view === 'topo';
+  setServer(!servers.length ? '' : first || shown !== '*' && !everyone().includes(shown) ? '*' : shown);
   $('#srvList').replaceChildren(...servers.map(s => {
     const li = document.createElement('li'), d = document.createElement('div'), b = document.createElement('b'), a = outLink(s.url, s.url, 'link');
     const x = Object.assign(document.createElement('button'), { type: 'button', className: 'btn danger', textContent: T('Remove') });
@@ -2412,17 +2696,13 @@ function showServers(list) {
     return li;
   }));
 }
-// Another server: everything known about the last one's containers is forgotten before anything can act on it.
+// What the page shows: one server, or all of them. Each container keeps its server, so an action always goes there.
 function setServer(id) {
-  srv = id; $('#srvSel').value = id;
-  ctAll = []; ctAt = 0; cts.clear(); ctList.replaceChildren(); upd = {}; updated.clear(); autoNames = []; schedule = null; nets = [];
-  for (const [k, li] of jobEls) { li.remove(); jobEls.delete(k); }
-  for (const k in jobSeen) delete jobSeen[k];
-  $('#jobs').hidden = true; $('#updAll').hidden = true;
-  for (const k of ['cpu', 'mem', 'disk', 'up', 'ctCpu', 'ctMem', 'ctRun']) $('#' + k + 'T').textContent = '–';
-  $('#ctMsg').textContent = T('Loading…'); $('#ctMsg').hidden = false;
-  pollStats(); pollContainers(); pollJobs(); loadAuto();
-  if (view === 'store') { storeHave = new Set(); refreshHave(); }
+  shown = id; srv = home(); $('#srvSel').value = id;
+  for (const k of ['cpu', 'mem', 'disk', 'up']) $('#' + k + 'T').textContent = '–';
+  stale(); showStats(); showCts(); pollStats(); pollContainers(); pollJobs();
+  for (const x of sids()) if (!of(x).schedule) loadAuto(false, x);
+  if (view === 'store') refreshHave();
 }
 $('#srvSel').onchange = e => setServer(e.target.value);
 $('#srvBtn').onclick = () => { $('#srvForm').reset(); $('#srvErr').hidden = true; $('#srvDlg').showModal(); };
@@ -2432,11 +2712,11 @@ $('#srvForm').addEventListener('submit', async e => {
   go.disabled = true; err.hidden = true;
   try {
     showServers(await dockerApi('POST', 'api/servers', { name: f.name.value.trim(), url: f.url.value.trim(), password: f.password.value }));
-    e.target.reset(); toast(T('Added. Pick it at the top of the page.'), true);
+    e.target.reset(); toast(T('Added. Its containers are now on the page too.'), true);
   } catch (x) { if (x.message !== 'Cancelled') { err.textContent = x.message; err.hidden = false; } }
   go.disabled = false;
 });
-fetch('api/servers').then(r => r.json()).then(showServers).catch(() => {});
+fetch('api/servers').then(r => r.json()).then(showServers).catch(() => showServers([]));
 
 tick(); setInterval(tick, 1000);
 load().then(pollStatus); setInterval(pollStatus, 30000);

@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -197,3 +197,19 @@ assert.equal(serverUrl(' https://home.example/port/ '), 'https://home.example/po
 for (const bad of ['', 'ftp://a', 'http://u:p@a', 'file:///etc', null]) assert.equal(serverUrl(bad), null);
 assert.equal('/api/on/0123abcd/api/history?id=1'.match(FORWARD)[2], '/api/history?id=1');
 for (const no of ['servers', 'config', 'status', 'wallpaper', 'on/0123abcd/api/stats', '../api/servers', 'statsx']) assert.ok(!FORWARD.test('/api/on/0123abcd/api/' + no), no);
+
+// moving an app: the database starts first, a used folder is told from an empty one, tiles follow, big shared folders aren't ticked
+{
+  const c = (service, deps, NetworkMode = 'x') => ({ name: service, service, deps, host: { NetworkMode } });
+  assert.deepEqual(inOrder([c('web', ['db', 'cache']), c('side', [], 'container:web'), c('cache', ['db']), c('db', [])]).map(x => x.name), ['db', 'cache', 'web', 'side']);
+  assert.equal(inOrder([c('a', ['b']), c('b', ['a'])]).length, 2); // a loop ends
+  const end = Buffer.alloc(1024), dir = tarEntry('data/', Buffer.alloc(0)), file = tarEntry('data/x', Buffer.from('hello'));
+  assert.equal(tarNames(Buffer.concat([...dir, end]), 2), 1);
+  assert.equal(tarNames(Buffer.concat([...dir, ...file, end]), 2), 2);
+  assert.equal(tarNames(Buffer.concat(dir), 2), null); // cut short: not known yet
+  const pax = tarEntry('PaxHeader', Buffer.from('30 mtime=1.5\n')); pax[0][156] = 'x'.charCodeAt(0);
+  assert.equal(tarNames(Buffer.concat([...pax, ...dir, end]), 2), 1);
+  const apps = ['http://10.0.0.1:8080', 'https://10.0.0.1:8443/ui/', 'http://10.0.0.1:9000', 'http://10.0.0.9:8080'].map(url => ({ name: 'x', url }));
+  assert.deepEqual(retarget(apps, ['10.0.0.1'], [8080, 8443], '10.0.0.2', { 8080: 8081 }).map(a => a.url), ['http://10.0.0.2:8081', 'https://10.0.0.2:8443/ui/', 'http://10.0.0.1:9000', 'http://10.0.0.9:8080']);
+  assert.ok(ownFolder('/share/CE/Container/DATA/AppData/x/config', ['x'], '/share/CE/Container/DATA') && ownFolder('/srv/jellyfin/config', ['jellyfin'], '/DATA') && !ownFolder('/share/Films', ['jellyfin'], '/DATA'));
+}

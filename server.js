@@ -252,7 +252,7 @@ function serverUrl(text) {
 
 // A request to another Homeport. Only connecting has a time limit: a backup or an update can take minutes to answer.
 function toServer(s, method, path, headers = {}) {
-  const u = new URL(s.url + path), out = (u.protocol === 'https:' ? https : http).request(u, { method, headers });
+  const u = new URL(s.url + path), out = (u.protocol === 'https:' ? https : http).request(u, { method, headers, agent: false }); // no kept connection, which the other side may have closed
   const t = setTimeout(() => out.destroy(new Error('no answer in 5 seconds')), 5000);
   out.on('socket', k => { const ok = () => clearTimeout(t); if (k.connecting) k.once('connect', ok); else ok(); });
   out.on('close', () => clearTimeout(t));
@@ -260,10 +260,10 @@ function toServer(s, method, path, headers = {}) {
 }
 const bearer = s => 'Bearer ' + encodeURIComponent(s.password);
 const noAnswer = (s, e) => httpError(502, `${s.name} does not answer: ${e.message}`);
-function askServer(s, method, path, body) {
+function askServer(s, method, path, body, ms = 30e3) {
   return new Promise((resolve, reject) => {
     const out = toServer(s, method, path, { Authorization: bearer(s), ...(body && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }) });
-    out.setTimeout(30e3, () => out.destroy(new Error('no answer in 30 seconds')));
+    out.setTimeout(ms, () => out.destroy(new Error(`no answer in ${ms / 1000} seconds`)));
     out.on('error', e => reject(noAnswer(s, e)));
     out.on('response', res => {
       const chunks = [];
@@ -394,7 +394,7 @@ async function takeSample() {
       web.https = (c.Labels || {})['homeport.https'] === 'true' || /443$/.test(String(web.port));
       delete web.alt;
     }
-    const o = { id: c.Id, name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: (c.Labels || {})['com.docker.compose.project'], web,
+    const o = { id: c.Id, self: isSelf(c.Id), name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: (c.Labels || {})['com.docker.compose.project'], web,
       service: (c.Labels || {})['com.docker.compose.service'],
       ports: [...new Set((c.Ports || []).filter(p => p.PublicPort).map(p => p.PublicPort))], // the page matches tiles to containers by these
       inside: Object.fromEntries((c.Ports || []).filter(p => p.PublicPort && p.Type === 'tcp').map(p => [p.PublicPort, p.PrivatePort])) };
@@ -605,6 +605,24 @@ function hostOf(c) {
   return { ...h, Mounts: mounts, Binds: [...binds, ...rest.map(m => `${m.Name}:${m.Destination}${m.RW ? '' : ':ro'}`)] };
 }
 
+// A container's own settings and network places, without what is its image's or its server's.
+function portable(c, old) {
+  // Drop what the container only inherited from the old image, so the new image's defaults apply.
+  const cfg = { ...c.Config }, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const k of ['Cmd', 'Entrypoint', 'WorkingDir', 'User', 'Healthcheck', 'StopSignal']) if (same(cfg[k], old[k])) delete cfg[k];
+  cfg.Env = (cfg.Env || []).filter(e => !(old.Env || []).includes(e));
+  cfg.Labels = Object.fromEntries(Object.entries(cfg.Labels || {}).filter(([k, v]) => (old.Labels || {})[k] !== v));
+  if (c.Id.startsWith(cfg.Hostname)) delete cfg.Hostname;
+  const nets = {};
+  if (!/^(host|none|container:)/.test(c.HostConfig.NetworkMode)) {
+    for (const [n, e] of Object.entries(c.NetworkSettings.Networks || {})) {
+      const aliases = (e.Aliases || []).filter(a => !c.Id.startsWith(a));
+      nets[n] = { IPAMConfig: e.IPAMConfig, Links: e.Links, DriverOpts: e.DriverOpts, ...(aliases.length ? { Aliases: aliases } : {}) };
+    }
+  }
+  return { cfg, nets };
+}
+
 // Recreate a container: with no `edit` it only moves to the newer image, with `edit` (install-form shape) it also takes
 // the new settings. The old container is kept until the new one starts.
 async function recreate(id, edit) {
@@ -617,19 +635,8 @@ async function recreate(id, edit) {
   const spec = edit && installSpec(edit);
   if (!spec || spec.ref !== withTag(c.Config.Image)) await pull(spec ? spec.ref : withTag(c.Config.Image));
 
-  // Drop what the container only inherited from the old image, so the new image's defaults apply.
-  const cfg = { ...c.Config }, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  for (const k of ['Cmd', 'Entrypoint', 'WorkingDir', 'User', 'Healthcheck', 'StopSignal']) if (same(cfg[k], old[k])) delete cfg[k];
-  cfg.Env = (cfg.Env || []).filter(e => !(old.Env || []).includes(e));
-  cfg.Labels = Object.fromEntries(Object.entries(cfg.Labels || {}).filter(([k, v]) => (old.Labels || {})[k] !== v));
-  if (c.Id.startsWith(cfg.Hostname)) delete cfg.Hostname;
-  let nets = {};
-  if (!/^(host|none|container:)/.test(c.HostConfig.NetworkMode)) {
-    for (const [n, e] of Object.entries(c.NetworkSettings.Networks || {})) {
-      const aliases = (e.Aliases || []).filter(a => !c.Id.startsWith(a));
-      nets[n] = { IPAMConfig: e.IPAMConfig, Links: e.Links, DriverOpts: e.DriverOpts, ...(aliases.length ? { Aliases: aliases } : {}) };
-    }
-  }
+  const p = portable(c, old), { cfg } = p;
+  let { nets } = p;
   const host = hostOf(c);
   if (spec) {
     cfg.Image = spec.ref; cfg.Env = spec.body.Env;
@@ -967,12 +974,13 @@ const jobs = [];
 let jobSeq = 0, jobsRunning = false;
 function addJob(b) {
   const { kind, body, tile } = b || {};
-  if (!['stack', 'container', 'update'].includes(kind) || !body || typeof body !== 'object') throw httpError(400, 'Invalid install');
+  if (!['stack', 'container', 'update', 'move'].includes(kind) || !body || typeof body !== 'object') throw httpError(400, 'Invalid install');
   if (kind === 'container') installSpec(body); // a bad form is refused now, not later in the queue
+  if (kind === 'move') { appQuery(body); endpoint(body.from); endpoint(body.to); if (!lines(body.copy)) throw httpError(400, 'Invalid request'); }
   // an update: a container moved to the newer image of its own, in the same queue so the page shows the download
   if (kind === 'update' && !/^[a-f0-9]{12,64}$/.test(body.id)) throw httpError(400, 'Invalid container');
-  const name = String(kind === 'update' ? body.name || body.id.slice(0, 12) : kind === 'stack' ? body.name : body.name || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
-  const job = { id: String(++jobSeq), kind, name, state: 'queued', body, main: body.main, tile: tile && typeof tile === 'object' ? tile : null };
+  const name = String(kind === 'update' ? body.name || body.id.slice(0, 12) : kind === 'stack' ? body.name : body.name || body.stack || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
+  const job = { id: String(++jobSeq), kind, name, state: 'queued', ...(kind === 'move' && { stop: new AbortController(), copied: 0 }), body, main: body.main, tile: tile && typeof tile === 'object' ? tile : null };
   jobs.push(job);
   runJobs();
   return job;
@@ -983,7 +991,7 @@ async function runJobs() {
   for (let j; (j = jobs.find(j => j.state === 'queued'));) {
     j.state = 'running';
     try {
-      j.result = j.kind === 'update' ? await recreate(j.body.id) : j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
+      j.result = j.kind === 'move' ? await runMove(j) : j.kind === 'update' ? await recreate(j.body.id) : j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
       await hostWay();
       await resample().catch(() => {}); // the tile's address is read from the container just made
       addTile(j);
@@ -1044,6 +1052,7 @@ function saveTile(t, url, hosts, twin) {
 }
 function jobView(j) {
   const v = { id: j.id, kind: j.kind, name: j.name, state: j.state, error: j.error, url: j.url, moved: !!j.result && Object.keys(j.result.moved || {}).length > 0 };
+  if (j.kind === 'move') Object.assign(v, { step: j.step, copied: j.copied, note: j.note, ports: j.moved, moved: false, cancel: j.state === 'running' && !j.sure && j.step !== 'undo' });
   if (j.state === 'running') {
     v.done = v.total = 0;
     for (const p of pulls.values()) { v.done += p.done; v.total += p.total; }
@@ -1094,6 +1103,386 @@ async function installStack(b) {
   return { ok: true, moved, ip: (got.NetworkSettings.Networks[net] || {}).IPAddress, port };
 }
 
+/* moving an app to another server */
+// An app is a stack or a container on its own. It is made anew on the other server from its settings there (moveSpec →
+// movePrepare), its data is copied while it is stopped (moveOut → moveIn), and only once it runs there (moveFinish) is it
+// removed here. Until then nothing is lost: a failure takes the copy away (moveUndo) and starts the original again.
+// Folders and volumes are never deleted and never written over: one already in use there gets a new name beside it.
+const { pipeline } = require('node:stream/promises');
+const { Transform } = require('node:stream');
+const SYSTEM = /^\/$|^\/(dev|proc|sys|run|var\/run)(\/|$)|^\/etc\/(localtime|timezone|hostname|hosts|resolv\.conf|machine-id)$/;
+
+// What a container has inside at a path: null when there is nothing. Go's file mode: the top bit is a folder's, 24 a socket's.
+function statIn(id, at) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ socketPath: SOCK, method: 'HEAD', path: `/containers/${id}/archive?path=${encodeURIComponent(at)}` }, res => {
+      res.resume();
+      let mode = 0;
+      try { mode = JSON.parse(Buffer.from(res.headers['x-docker-container-path-stat'], 'base64')).mode; } catch { return resolve(null); }
+      resolve({ dir: mode >= 2 ** 31, socket: Math.floor(mode / 2 ** 24) % 2 === 1 });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+// Whether a folder in a container holds anything: its archive starts with the folder itself, then what is in it.
+function filled(id, at) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ socketPath: SOCK, path: `/containers/${id}/archive?path=${encodeURIComponent(at)}` }, res => {
+      if (res.statusCode >= 400) { res.resume(); return reject(httpError(502, `Docker error ${res.statusCode} reading ${at}`)); }
+      let buf = Buffer.alloc(0), over = false;
+      const end = yes => { if (!over) { over = true; req.destroy(); resolve(yes); } };
+      res.on('data', c => { if (over) return; buf = Buffer.concat([buf, c]); const n = tarNames(buf, 2); if (n === null) return; end(n > 1); });
+      res.on('end', () => end(tarNames(buf, 2) > 1));
+      res.on('error', () => end(true));
+    });
+    req.on('error', e => reject(e)); // after end() the promise is settled and this is ignored
+    req.end();
+  });
+}
+// How many files a tar's start names, up to max; null = not enough of it yet. Headers that only carry long names or times don't count.
+function tarNames(buf, max) {
+  let n = 0;
+  for (let i = 0; ; ) {
+    if (i + 512 > buf.length) return null;
+    const h = buf.subarray(i, i + 512);
+    if (h.every(b => b === 0)) return n;
+    if (!/[xgLK]/.test(String.fromCharCode(h[156])) && ++n >= max) return n;
+    i += 512 + Math.ceil((parseInt(h.toString('latin1', 124, 136), 8) || 0) / 512) * 512;
+  }
+}
+
+const inspect = id => docker('GET', `/containers/${encodeURIComponent(id)}/json`).then(JSON.parse);
+const dataOrDefault = () => dataDir().catch(() => '/DATA');
+
+// Which folders are the app's own, ticked at first to be copied: the stores' and those named after it. The rest (films,
+// photos) may be huge or shared, so it is for the user to say.
+function ownFolder(at, names, root) {
+  if ([root, '/DATA'].some(r => at.startsWith(r + '/AppData/')) || /\/(appdata|docker|containers?)\//i.test(at)) return true;
+  const parts = at.toLowerCase().split('/');
+  return names.some(n => n.length > 2 && parts.some(p => p.includes(n.toLowerCase())));
+}
+
+async function moveSpec(q) {
+  const all = JSON.parse(await docker('GET', '/containers/json?all=1'));
+  const list = q.stack ? all.filter(c => (c.Labels || {})['com.docker.compose.project'] === q.stack) : all.filter(c => c.Id === q.id);
+  if (!list.length) throw httpError(404, 'This app is no longer on this server');
+  if (list.some(c => isSelf(c.Id))) throw httpError(400, 'Homeport cannot move itself');
+  const spec = { stack: q.stack || null, root: await dataOrDefault(), containers: [], mounts: [], networks: [] }, auto = readAuto();
+  const names = list.map(c => c.Names[0].replace(/^\//, '')), byId = new Map(list.map((c, i) => [c.Id, names[i]]));
+  spec.name = q.stack || names[0];
+  const nets = new Map();
+  for (const [i, { Id }] of list.entries()) {
+    const c = await inspect(Id), img = JSON.parse(await docker('GET', `/images/${c.Image}/json`));
+    const { cfg, nets: ends } = portable(c, img.Config || {}), host = hostOf(c);
+    const other = (host.NetworkMode || '').match(/^container:(.+)$/);
+    if (other) {
+      const name = [...byId].find(([id, n]) => id.startsWith(other[1]) || n === other[1]);
+      if (!name) throw httpError(400, `${names[i]} uses the network of a container that is not part of this app, so it cannot be moved alone`);
+      host.NetworkMode = 'container:' + name[1];
+    }
+    const repo = withTag(c.Config.Image).replace(/[:@][^/]*$/, ''), last = repo.split('/').pop();
+    const digest = (img.RepoDigests || []).find(d => d.split('@')[0].split('/').pop() === last);
+    const deps = ((c.Config.Labels || {})['com.docker.compose.depends_on'] || '').split(',').map(d => d.split(':')[0]).filter(Boolean);
+    spec.containers.push({ id: c.Id, name: names[i], service: (c.Config.Labels || {})['com.docker.compose.service'], deps, image: withTag(c.Config.Image), digest, cfg, host, nets: ends, running: c.State.Running, auto: auto.includes(names[i]) });
+    for (const m of c.Mounts || []) {
+      if (!['volume', 'bind'].includes(m.Type)) continue;
+      const at = m.Type === 'volume' ? m.Name : m.Source, key = `${m.Type}:${at}`;
+      let x = spec.mounts.find(o => o.key === key);
+      if (!x) {
+        x = { key, type: m.Type, at, uses: [], dir: true };
+        if (m.Type === 'volume') {
+          const v = JSON.parse(await docker('GET', `/volumes/${encodeURIComponent(m.Name)}`));
+          x.volume = { Driver: v.Driver, DriverOpts: v.Options || {}, Labels: v.Labels || {} };
+          x.fixed = v.Driver !== 'local' || Object.keys(x.volume.DriverOpts).length > 0; // a network share: only its settings go
+          x.own = !x.fixed;
+        } else {
+          const s = await statIn(c.Id, m.Destination);
+          x.dir = !s || s.dir;
+          x.fixed = SYSTEM.test(at) || !!s && s.socket;
+          x.own = !x.fixed && ownFolder(at, [spec.name, ...names], spec.root);
+        }
+        spec.mounts.push(x);
+      }
+      x.uses.push({ name: names[i], into: m.Destination });
+    }
+    for (const n of Object.keys(ends)) if (!nets.has(n) && !['bridge', 'host', 'none'].includes(n)) {
+      const d = JSON.parse(await docker('GET', `/networks/${encodeURIComponent(n)}`));
+      nets.set(n, { name: n, lan: LAN_DRIVERS.includes(d.Driver), subnets: ((d.IPAM || {}).Config || []).map(x => x.Subnet), make: { Name: n, Driver: d.Driver, Internal: d.Internal, Attachable: d.Attachable, EnableIPv6: d.EnableIPv6, Labels: d.Labels || {}, Options: d.Options || {}, IPAM: d.IPAM } });
+    }
+  }
+  spec.networks = [...nets.values()];
+  spec.containers = inOrder(spec.containers);
+  return spec;
+}
+// Containers after the ones they wait for (a database before its app) or whose network they use.
+function inOrder(list) {
+  const out = [], visit = (c, seen) => {
+    if (out.includes(c) || seen.includes(c)) return;
+    for (const d of list) if (c.deps.includes(d.service) || c.host.NetworkMode === 'container:' + d.name) visit(d, [...seen, c]);
+    out.push(c);
+  };
+  list.forEach(c => visit(c, []));
+  return out;
+}
+
+// The new server's side: everything is made and checked before the original is even stopped.
+const moves = new Map(); // token -> what was made here for a move under way. ponytail: in memory; a restart leaves it to be removed by hand
+async function movePrepare({ spec, copy }) {
+  if (!spec || !Array.isArray(spec.containers) || !Array.isArray(copy)) throw httpError(400, 'Invalid request');
+  const have = JSON.parse(await docker('GET', '/containers/json?all=1'));
+  const clash = spec.containers.find(c => have.some(h => h.Names.includes('/' + c.name)));
+  if (clash) throw httpError(409, `An app named ${clash.name} is already on the other server`);
+  if (spec.stack && have.some(h => (h.Labels || {})['com.docker.compose.project'] === spec.stack)) throw httpError(409, `A stack named ${spec.stack} is already on the other server`);
+  const root = await dataOrDefault(), made = { helpers: [], containers: [], networks: [], volumes: [], spec }, helperOf = {}, at = {}, ports = {};
+  try {
+    // the very version it ran: a database must not be upgraded on the way
+    for (const c of spec.containers) {
+      if (!c.digest) { await pull(c.image); continue; }
+      const old = await docker('GET', `/images/${c.image}/json`).then(JSON.parse).catch(() => null);
+      await docker('GET', `/images/${c.digest}/json`).catch(e => { if (e.status !== 404) throw e; return pull(c.digest); });
+      const now = JSON.parse(await docker('GET', `/images/${c.digest}/json`));
+      if (/@/.test(c.image)) continue;
+      const [, repo, tag] = c.image.match(/^(.*):([^:/]+)$/);
+      if (old && old.Id !== now.Id) c.image = c.digest; // another version has the name here, for other apps: it keeps it
+      else await docker('POST', `/images/${c.digest}/tag?repo=${encodeURIComponent(repo)}&tag=${encodeURIComponent(tag)}`);
+    }
+    const image = spec.containers[0].image;
+    // a container that never runs, only to reach a folder of this server
+    const reach = async host => {
+      const { Id } = JSON.parse(await docker('POST', '/containers/create', { Image: image, Entrypoint: ['true'], Cmd: [], Labels: { 'homeport.move': '1' }, HostConfig: { NetworkMode: 'none', ...host } }));
+      made.helpers.push(Id);
+      return Id;
+    };
+    const drop = async id => { await docker('DELETE', `/containers/${id}?force=1&v=1`); made.helpers.splice(made.helpers.indexOf(id), 1); };
+    // parents first: making a folder's subfolder would make it look used
+    for (const m of [...spec.mounts].sort((a, b) => a.at.length - b.at.length)) {
+      const wanted = copy.includes(m.key) && !m.fixed;
+      let to = m.at;
+      if (m.type === 'bind' && !m.fixed && spec.root !== root) to = to.replace(new RegExp(`^${spec.root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=/)`), () => root);
+      if (m.type === 'volume') {
+        const taken = v => docker('GET', `/volumes/${encodeURIComponent(v)}`).then(() => true, e => { if (e.status === 404) return false; throw e; });
+        if (wanted) for (let n = 2; await taken(to); n++) to = `${m.at}-moved-${n}`;
+        const here = !wanted && await taken(to);
+        if (!wanted && !here && !m.fixed) throw httpError(409, `The volume ${to} is not on the other server. Choose to copy it.`);
+        if (wanted || !here) { await docker('POST', '/volumes/create', { Name: to, ...m.volume }); made.volumes.push(to); }
+        if (wanted) helperOf[m.key] = await reach({ Binds: [`${to}:/homeport/${path.posix.basename(m.uses[0].into)}`] });
+      } else if (!wanted) {
+        // it has to be here already: Docker would make an empty folder in its place without a word
+        await drop(await reach({ Mounts: [{ Type: 'bind', Source: to, Target: '/homeport' }] }).catch(e => { throw /does not exist/.test(e.message) ? httpError(409, m.fixed ? `The app uses ${to} of its server, and the other server has none.` : `${to} is not on the other server. Choose to copy it, or make it there first.`) : e; }));
+      } else {
+        const file = path.posix.basename(m.uses[0].into);
+        if (!m.dir && file !== path.posix.basename(m.at)) throw httpError(400, `${m.at} is a single file with another name inside the app: copy it by hand, then move the app without it.`);
+        for (let n = 2; ; n++) {
+          const id = await reach({ Binds: [m.dir ? `${to}:/homeport/${file}` : `${path.posix.dirname(to)}:/homeport`] });
+          if (m.dir ? !await filled(id, `/homeport/${file}`) : !await statIn(id, `/homeport/${file}`)) { helperOf[m.key] = id; break; }
+          await drop(id);
+          to = m.dir ? `${m.at.replace(/\/$/, '')}-moved-${n}` : path.posix.join(`${path.posix.dirname(m.at)}-moved-${n}`, path.posix.basename(m.at));
+        }
+      }
+      at[m.key] = to;
+    }
+    const netName = {};
+    const lans = JSON.parse(await docker('GET', '/networks'));
+    for (const n of spec.networks) {
+      const same = lans.find(x => x.Name === n.name && x.Driver === n.make.Driver);
+      if (n.lan) {
+        const lan = lans.find(x => LAN_DRIVERS.includes(x.Driver) && ((x.IPAM || {}).Config || []).some(x => n.subnets.includes(x.Subnet)));
+        if (!lan) throw httpError(409, `This app has its own address on your network. Set up the network on the other server first: Install container, then Network.`);
+        netName[n.name] = lan.Name;
+      } else {
+        const fixedIp = spec.containers.some(c => ((c.nets[n.name] || {}).IPAMConfig || {}).IPv4Address);
+        if (!same) { await docker('POST', '/networks/create', { ...n.make, IPAM: fixedIp ? n.make.IPAM : undefined }); made.networks.push(n.name); }
+        netName[n.name] = n.name;
+      }
+    }
+    const taken = await takenPorts();
+    for (const c of spec.containers) {
+      const host = { ...c.host }, src = (type, s) => at[`${type}:${s}`] || s;
+      host.Binds = (host.Binds || []).map(b => { const [s, ...rest] = b.split(':'); return [src(s.startsWith('/') ? 'bind' : 'volume', s), ...rest].join(':'); });
+      host.Mounts = (host.Mounts || []).map(m => m.Type === 'bind' || m.Type === 'volume' ? { ...m, Source: src(m.Type, m.Source) } : m);
+      host.PortBindings = Object.fromEntries(Object.entries(host.PortBindings || {}).map(([k, v]) => [k, (v || []).map(b => {
+        const was = +b.HostPort;
+        let p = was;
+        if (was) { while (taken.has(p)) p++; if (p !== was && !ports[was]) ports[was] = p; else if (ports[was]) p = ports[was]; }
+        // an address of the old server means nothing here
+        return { HostIp: /^127\.|^::1$/.test(b.HostIp || '') ? b.HostIp : '', HostPort: was ? String(p) : b.HostPort };
+      })]));
+      for (const v of Object.values(host.PortBindings)) for (const b of v) if (+b.HostPort) taken.add(+b.HostPort);
+      if (netName[host.NetworkMode]) host.NetworkMode = netName[host.NetworkMode];
+      const ends = Object.entries(c.nets).map(([n, e]) => [netName[n] || n, e]).sort(([a], [b]) => (b === host.NetworkMode) - (a === host.NetworkMode));
+      const { Id } = JSON.parse(await docker('POST', `/containers/create?name=${encodeURIComponent(c.name)}`, { ...c.cfg, Image: c.image, HostConfig: host, NetworkingConfig: { EndpointsConfig: Object.fromEntries(ends.slice(0, 1)) } }));
+      made.containers.push(Id);
+      for (const [n, e] of ends.slice(1)) await docker('POST', `/networks/${encodeURIComponent(n)}/connect`, { Container: Id, EndpointConfig: e });
+    }
+  } catch (e) { await undoMade(made); throw plain(e); }
+  const token = crypto.randomBytes(16).toString('hex');
+  moves.set(token, made);
+  return { token, helpers: helperOf, ports, at };
+}
+async function undoMade(made) {
+  const left = [];
+  const del = (what, id, q = '') => docker('DELETE', `/${what}/${encodeURIComponent(id)}${q}`).catch(e => { if (e.status !== 404) left.push(id); });
+  for (const id of [...made.helpers, ...made.containers]) await del('containers', id, '?force=1');
+  for (const n of made.networks) await del('networks', n);
+  for (const v of made.volumes) await del('volumes', v); // only the ones this move made
+  return left;
+}
+async function moveFinish(token) {
+  const made = moves.get(token);
+  if (!made) throw httpError(404, 'This move is no longer known here');
+  for (const id of made.helpers.splice(0)) await docker('DELETE', `/containers/${id}?force=1`);
+  const run = made.containers.filter((_, i) => made.spec.containers[i].running);
+  try {
+    for (const id of run) await docker('POST', `/containers/${id}/start`);
+  } catch (e) { throw plain(e); }
+  // running, or done without an error; an app may fall a few times until its database is ready
+  let bad;
+  for (let i = 0; i < 12; i++) {
+    await new Promise(r => setTimeout(r, i ? 4000 : 6000));
+    bad = (await Promise.all(run.map(inspect))).filter(c => c.State.Restarting || !c.State.Running && c.State.ExitCode !== 0);
+    if (!bad.length) break;
+  }
+  if (bad.length) {
+    const log = demux(await docker('GET', `/containers/${bad[0].Id}/logs?stdout=1&stderr=1&tail=5`, null, true).catch(() => Buffer.alloc(0)));
+    throw httpError(502, `${bad[0].Name.slice(1)} does not stay running on the other server.\n${log.slice(-600)}`);
+  }
+  moves.delete(token);
+  const auto = readAuto(), more = made.spec.containers.filter(c => c.auto && !auto.includes(c.name)).map(c => c.name);
+  if (more.length) writeAuto([...auto, ...more]);
+  await resample();
+  return { ok: true };
+}
+// A folder out of a container here, and into the one standing in for it on the other server; never held in memory.
+function moveOut(id, at, res) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ socketPath: SOCK, path: `/containers/${id}/archive?path=${encodeURIComponent(at)}` }, r => {
+      if (r.statusCode >= 400) { r.resume(); return reject(httpError(502, `Docker error ${r.statusCode} reading ${at}`)); }
+      res.writeHead(200, { 'Content-Type': 'application/x-tar', 'Cache-Control': 'no-store' });
+      pipeline(r, res).then(resolve, () => { res.destroy(); resolve(); });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+function moveIn(id, req) {
+  if (![...moves.values()].some(m => m.helpers.includes(id))) throw httpError(404, 'This move is no longer known here');
+  return new Promise((resolve, reject) => {
+    const out = http.request({ socketPath: SOCK, method: 'PUT', path: `/containers/${id}/archive?path=/homeport`, headers: { 'Content-Type': 'application/x-tar' } }, r => {
+      let text = '';
+      r.on('data', c => { text += c; });
+      r.on('end', () => { if (r.statusCode < 400) return resolve(); let m = text; try { m = JSON.parse(text).message; } catch {} reject(plain(httpError(502, m || `Docker error ${r.statusCode}`))); });
+    });
+    pipeline(req, out).catch(e => setTimeout(() => reject(httpError(502, `The copy stopped: ${e.message}`)), 500)); // Docker's own answer says more, when there is one
+  });
+}
+
+// The managing side. This server is reached as the others are, over its own address.
+const endpoint = id => {
+  if (!id) return { id: '', name: 'this server', url: `http://127.0.0.1:${PORT}`, password: PASSWORD };
+  const s = readServers().find(x => x.id === id);
+  if (!s) throw httpError(404, 'This server is no longer in the list');
+  return s;
+};
+async function must(s, method, path, body, ms) {
+  const r = await askServer(s, method, path, body && JSON.stringify(body), ms);
+  if (r.status < 400) return r.json;
+  const error = (r.json || {}).error;
+  if (r.status === 404 && error === 'Not found') throw httpError(400, `The Homeport on ${s.name} is too old for this: update it first`);
+  throw httpError(r.status === 401 ? 502 : r.status, r.status === 401 && s.id ? changed(s) : error || `Error ${r.status}`);
+}
+const appQuery = b => {
+  if (b && typeof b.stack === 'string' && STACK.test(b.stack)) return 'stack=' + b.stack;
+  if (b && typeof b.id === 'string' && /^[a-f0-9]{64}$/.test(b.id)) return 'id=' + b.id;
+  throw httpError(400, 'Invalid app');
+};
+// What the page asks about before a move: names and folders, no settings.
+async function movePlan(from, b) {
+  const spec = await must(endpoint(from), 'GET', '/api/move/app?' + appQuery(b));
+  return { name: spec.name, containers: spec.containers.map(c => c.name), lan: spec.networks.some(n => n.lan),
+    folders: spec.mounts.filter(m => !m.fixed).map(m => ({ key: m.key, type: m.type, at: m.at, own: m.own, into: m.uses.map(u => `${u.name}: ${u.into}`) })) };
+}
+async function copyFolder(src, dst, id, at, helper, signal, count) {
+  const from = await new Promise((resolve, reject) => {
+    const r = toServer(src, 'GET', `/api/move/out/${id}?path=${encodeURIComponent(at)}`, { Authorization: bearer(src) });
+    r.on('error', e => reject(noAnswer(src, e)));
+    r.on('response', x => { if (x.statusCode === 200) return resolve(x); x.resume(); reject(httpError(502, `${src.name} could not read ${at}`)); });
+    signal.addEventListener('abort', () => r.destroy(), { once: true });
+    r.end();
+  });
+  const to = toServer(dst, 'PUT', `/api/move/in/${helper}`, { Authorization: bearer(dst), 'Content-Type': 'application/x-tar' });
+  const answer = new Promise((resolve, reject) => {
+    to.on('error', e => reject(noAnswer(dst, e)));
+    to.on('response', r => { let t = ''; r.on('data', c => { t += c; }); r.on('end', () => { if (r.statusCode < 400) return resolve(); let m = t; try { m = JSON.parse(t).error; } catch {} reject(httpError(502, m)); }); });
+  });
+  answer.catch(() => {});
+  try { await pipeline(from, new Transform({ transform(c, _, next) { count(c.length); next(null, c); } }), to, { signal }); }
+  catch (e) { if (!signal.aborted) await Promise.race([answer, new Promise(r => setTimeout(r, 1500))]); throw e; }
+  await answer;
+}
+async function runMove(j) {
+  const b = j.body, src = endpoint(b.from), dst = endpoint(b.to), min = 60e3, { signal } = j.stop;
+  if (src.id === dst.id) throw httpError(400, 'It is already on this server');
+  const go = step => { signal.throwIfAborted(); j.step = step; };
+  go('prepare');
+  const spec = await must(src, 'GET', '/api/move/app?' + appQuery(b));
+  const copy = spec.mounts.filter(m => !m.fixed && b.copy.includes(m.key));
+  // a folder inside a copied one goes with it, so it can't be left out
+  for (const m of copy) {
+    m.use = m.uses.find(u => !spec.mounts.some(o => !copy.includes(o) && o.uses.some(x => x.name === u.name && x.into.startsWith(u.into.replace(/\/$/, '') + '/'))));
+    if (!m.use) throw httpError(400, `${m.at} has another folder inside it that you chose not to copy. Copy both, or neither.`);
+    m.uses = [m.use, ...m.uses.filter(u => u !== m.use)];
+  }
+  const oldHosts = (await must(src, 'GET', '/api/containers')).filter(c => c.web && c.web.addr).map(c => c.web.addr);
+  const prep = await must(dst, 'POST', '/api/move/prepare', { spec, copy: copy.map(m => m.key) }, 60 * min);
+  const ran = spec.containers.filter(c => c.running), stopped = [];
+  try {
+    go('copy');
+    for (const c of [...ran].reverse()) { signal.throwIfAborted(); stopped.unshift(c); await must(src, 'POST', `/api/containers/${c.id}/stop`, null, 5 * min); }
+    for (const m of copy) {
+      signal.throwIfAborted();
+      await copyFolder(src, dst, spec.containers.find(c => c.name === m.use.name).id, m.use.into, prep.helpers[m.key], signal, n => { j.copied += n; });
+    }
+    go('start');
+    j.sure = true; // from here a cancel would come too late
+    await must(dst, 'POST', '/api/move/finish', { token: prep.token }, 10 * min);
+  } catch (e) {
+    j.step = 'undo';
+    const notes = [];
+    await must(dst, 'POST', '/api/move/undo', { token: prep.token }, 5 * min).then(r => { if (r.left.length) notes.push(`Left on ${dst.name}: ${r.left.join(', ')}.`); }, x => notes.push(`The copy on ${dst.name} could not be removed: ${x.message}`));
+    for (const c of stopped) await must(src, 'POST', `/api/containers/${c.id}/start`, null, 5 * min).catch(x => notes.push(`${c.name} did not start again on ${src.name}, start it by hand: ${x.message}`));
+    throw httpError(502, [signal.aborted ? 'Cancelled.' : e.message, `Nothing was moved: the app is still on ${src.name}.`, ...notes].join('\n'));
+  }
+  try {
+    if (spec.stack) await must(src, 'DELETE', `/api/stacks/${spec.stack}`, null, 5 * min);
+    else await must(src, 'DELETE', `/api/containers/${spec.containers[0].id}`, null, 5 * min);
+  } catch (e) { j.note = `It runs on ${dst.name}, but the stopped original is still on ${src.name}: ${e.message}`; }
+  await hostWay();
+  const now = await must(dst, 'GET', '/api/containers').catch(() => []);
+  const addr = (now.find(c => spec.containers.some(o => o.name === c.name) && c.web && c.web.addr) || { web: {} }).web.addr;
+  const page = typeof b.here === 'string' && /^[\w.:-]{1,253}$/.test(b.here) ? b.here : null, hostOfUrl = s => new URL(s.url).hostname;
+  const hosts = [...oldHosts, ...(src.id ? [hostOfUrl(src)] : [page, way.host, ...way.addrs])].filter(Boolean);
+  const newHost = addr || (dst.id ? hostOfUrl(dst) : way.host || page);
+  const used = spec.containers.flatMap(c => Object.values(c.host.PortBindings || {}).flat().map(p => +p.HostPort)).filter(Boolean);
+  if (newHost) {
+    const cfg = readConfig(), next = { ...cfg, apps: retarget(cfg.apps, hosts, used, newHost, prep.ports) };
+    if (valid(next)) writeConfig(next);
+  }
+  j.moved = Object.entries(prep.ports).map(([a, z]) => `${a} → ${z}`);
+}
+// The tiles of a moved app, at its new server and ports.
+function retarget(apps, hosts, used, host, ports) {
+  return apps.map(a => {
+    let u;
+    try { u = new URL(a.url); } catch { return a; }
+    const port = +(u.port || (u.protocol === 'https:' ? 443 : 80));
+    if (!hosts.includes(u.hostname) || !used.includes(port)) return a;
+    const slash = a.url.endsWith('/');
+    u.hostname = host; u.port = ports[port] || port;
+    return { ...a, url: slash ? u.href : u.href.replace(/\/$/, '') };
+  });
+}
+
 async function handle(req, res) {
   const send = (code, body, type = 'application/json') => {
     res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -1116,6 +1505,20 @@ async function handle(req, res) {
     writeJson(SERVERS, readServers().filter(s => s.id !== sv[1]), 0o600);
     return send(200, shownServers());
   }
+  const query = () => Object.fromEntries(new URL(req.url, 'http://x').searchParams);
+  if (get && url === '/api/move') { requireAdmin(req); const q = query(); return send(200, await movePlan(q.from, q)); }
+  if (get && url === '/api/move/app') { requireAdmin(req); const q = query(); appQuery(q); return send(200, await moveSpec(q)); }
+  if (req.method === 'POST' && url === '/api/move/prepare') { requireAdmin(req); return send(200, await movePrepare(await readJson(req))); }
+  if (req.method === 'POST' && url === '/api/move/finish') { requireAdmin(req); return send(200, await moveFinish((await readJson(req)).token)); }
+  if (req.method === 'POST' && url === '/api/move/undo') {
+    requireAdmin(req);
+    const { token } = await readJson(req), made = moves.get(token);
+    moves.delete(token);
+    return send(200, { left: made ? await undoMade(made) : [] });
+  }
+  const mo = url.match(/^\/api\/move\/(out|in)\/([a-f0-9]{64})$/);
+  if (mo && get && mo[1] === 'out') { requireAdmin(req); return moveOut(mo[2], query().path || '/', res); }
+  if (mo && req.method === 'PUT' && mo[1] === 'in') { requireAdmin(req); await moveIn(mo[2], req); return send(200, { ok: true }); }
   if (get && url === '/api/containers') return send(200, await containers());
   if (get && url === '/api/updates') { const images = await updates(); lastCheck = { t: Date.now(), images }; return send(200, images); }
   if (get && url === '/api/history') {
@@ -1130,6 +1533,8 @@ async function handle(req, res) {
   const jb = url.match(/^\/api\/jobs(?:\/(\d+))?$/);
   if (jb && req.method === 'DELETE') {
     requireAdmin(req);
+    const mv = jb[1] && jobs.find(j => j.id === jb[1] && j.kind === 'move' && j.state === 'running');
+    if (mv && !mv.sure) mv.stop.abort();
     // one waiting or finished install, or every finished one; a running one can't be stopped halfway
     for (let i = jobs.length - 1; i >= 0; i--) if (jobs[i].state !== 'running' && (jb[1] ? jobs[i].id === jb[1] : jobs[i].state !== 'queued')) jobs.splice(i, 1);
     return send(200, jobs.map(jobView));
@@ -1261,13 +1666,15 @@ async function handle(req, res) {
 if (require.main === module && helper) {
   recreate(process.argv[3], JSON.parse(process.argv[4]) || undefined).then(() => process.exit(0), e => { console.error(e.message); process.exit(1); });
 } else if (require.main === module) {
-  http.createServer((req, res) => handle(req, res).catch(e => {
+  const server = http.createServer((req, res) => handle(req, res).catch(e => {
     if (!res.headersSent) res.writeHead(e.status || 500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: e.message }));
-  })).listen(PORT, () => console.log(`Homeport on http://localhost:${PORT}`));
+  }));
+  server.requestTimeout = 0; // a moved app's data can take longer than Node's five minutes
+  server.listen(PORT, () => console.log(`Homeport on http://localhost:${PORT}`));
   const tick = () => sample().catch(e => console.error('sample failed:', e.message));
   tick(); setInterval(tick, EVERY);
   setInterval(autoTick, 60e3);
 }
 
-module.exports = { serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
