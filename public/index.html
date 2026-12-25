@@ -227,10 +227,10 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .app .btn.icon svg { width: 16px; height: 16px; }
 #topo.moving .node { border-style: dashed; }
 .node.drop { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-#moveFolders legend { padding: 0; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
-#moveFolders div { max-height: 34vh; overflow: auto; }
-#moveFolders label span { min-width: 0; overflow-wrap: anywhere; }
-#moveFolders label small { display: block; color: var(--muted); }
+.folders legend { padding: 0; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+.folders div { max-height: 34vh; overflow: auto; }
+.folders label span { min-width: 0; overflow-wrap: anywhere; }
+.folders label small { display: block; color: var(--muted); }
 .srvpick .hint, #moveFree { margin: 0; }
 
 /* history charts: one series per chart, so the caption names it */
@@ -346,9 +346,12 @@ dialog { max-height: calc(100vh - 32px); overflow: auto; }
 textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .updset { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
 .updrow { grid-template-columns: 160px 1fr; }
-#srvList { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
-#srvList li { display: flex; align-items: center; gap: 12px; }
-#srvList li div { flex: 1; min-width: 0; display: grid; }
+#srvList, #bkList, #bkKeys { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+#srvList li, #bkList li, #bkKeys li { display: flex; align-items: center; gap: 12px; }
+#srvList li div, #bkList li div, #bkKeys li div { flex: 1; min-width: 0; display: grid; }
+#bkList { max-height: 38vh; overflow: auto; }
+#bkList small, #bkKeys small { color: var(--muted); }
+@media (max-width: 520px) { #bkList li { flex-wrap: wrap; } #bkList li div { flex-basis: 100%; } }
 #srvList a { overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 #srvSel { max-width: 170px; min-width: 0; }
 @media (max-width: 520px) { /* the tabs on a row of their own; the picker beside the name */
@@ -460,8 +463,8 @@ dialog footer .spacer { flex: 1; }
         <button type="button" class="btn" id="ctGroup" aria-pressed="false">By stack</button>
         <button class="btn" id="updAll" hidden></button>
         <button class="btn" id="updBtn">Check for updates</button>
-        <button class="btn" id="restoreBtn" title="Put back an app from a backup file">Restore…</button>
-        <input type="file" id="restoreFile" accept=".tar,application/x-tar" hidden>
+        <button class="btn" id="bkBtn">Backups…</button>
+        <input type="file" id="restoreFile" accept=".tar,.gz,application/x-tar,application/gzip" hidden>
         <button class="btn primary" id="instBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Install container</button>
       </div>
     </div>
@@ -721,7 +724,7 @@ dialog footer .spacer { flex: 1; }
     <h2 id="moveT"></h2>
     <label>Move to<select name="to"></select><small class="hint" id="moveFree" role="status"></small></label>
     <p class="hint" id="moveWhat"></p>
-    <fieldset id="moveFolders"><legend>Copy these folders</legend><div></div></fieldset>
+    <fieldset id="moveFolders" class="folders"><legend>Copy these folders</legend><div></div></fieldset>
     <small class="hint" id="moveKeep">A folder left unticked has to be on the other server already, at the same place.</small>
     <p class="hint">The app is stopped while its files are copied. It is removed from the old server only once it runs on the new one, and its folders and volumes stay there too. If something fails, it starts again where it was.</p>
     <p class="err" id="moveErr" role="alert" hidden></p>
@@ -729,6 +732,37 @@ dialog footer .spacer { flex: 1; }
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Cancel</button>
       <button class="btn primary" id="moveGo">Move</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="bkDlg" class="mid" aria-labelledby="bkT">
+  <form id="bkForm">
+    <h2 id="bkT"></h2>
+    <div id="bkApp">
+      <p class="hint" id="bkWhat"></p>
+      <fieldset id="bkFolders" class="folders"><legend>Back up these folders</legend><div></div></fieldset>
+      <label class="check"><input type="checkbox" name="on">Back up every day</label>
+      <div class="row">
+        <label>Time<input type="time" name="time" required></label>
+        <label>Backups to keep<input type="number" name="keep" min="1" max="365" required></label>
+      </div>
+      <small class="hint" id="bkClock"></small>
+      <p class="hint">Its settings are always in the backup, passwords included. The app is stopped while its files are copied, then starts again.</p>
+    </div>
+    <ul id="bkList"></ul>
+    <p class="hint" id="bkNone">No backups yet.</p>
+    <div id="bkAll">
+      <p class="hint">Backups are kept on the server, in Homeport's data folder. To have them on your PC or another disk too, connect Backup Labs to this Homeport: in Backup Labs, choose Homeport when you add what to back up.</p>
+      <ul id="bkKeys"></ul>
+    </div>
+    <p class="err" id="bkErr" role="alert" hidden></p>
+    <footer>
+      <button type="button" class="btn" id="bkFile">Restore from a file…</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+      <button type="button" class="btn" id="bkNow">Back up now</button>
+      <button class="btn primary" id="bkSave">Save</button>
     </footer>
   </form>
 </dialog>
@@ -1067,6 +1101,7 @@ const ICON = {
   open: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5v.01M7 16.5v.01"/>',
+  backup: '<path d="M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6h8v6"/>',
   move: '<path d="M3 7h13M12 3l4 4-4 4M21 17H8M12 13l-4 4 4 4"/>',
   restart: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', stack:'<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/>', remove: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
 };
@@ -1505,27 +1540,7 @@ ctList.addEventListener('click', async e => {
     return;
   }
   if (act === 'logs') return openLogs(c);
-  if (act === 'backup') {
-    btn.disabled = true; btn.textContent = T('Making the backup…');
-    try {
-      let r;
-      for (;;) {
-        r = await api(`api/containers/${c.id}/backup`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } }, c.srv);
-        if (r.status !== 401) break;
-        const p = await askPassword(pw !== '');
-        if (p === null) throw new Error('Cancelled');
-        pw = p;
-      }
-      if (!r.ok) throw new Error((await r.json()).error);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(await r.blob());
-      a.download = `${c.name}-backup-${new Date().toISOString().slice(0, 10)}.tar`;
-      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
-      toast(T('Backup of {name} saved to your downloads.', { name: c.name }), true);
-    } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
-    btn.disabled = false; btn.textContent = T('Download a backup');
-    return;
-  }
+  if (act === 'backup') return openBackups(c);
   if (act === 'charts') {
     if (row.panel) { row.panel[0].parentNode.remove(); row.panel = null; }
     else {
@@ -1533,8 +1548,8 @@ ctList.addEventListener('click', async e => {
       const box = document.createElement('div'); box.className = 'charts';
       const tech = document.createElement('p'); tech.className = 'tech';
       const bk = document.createElement('button'); bk.type = 'button'; bk.className = 'btn'; bk.dataset.act = 'backup';
-      bk.textContent = T('Download a backup'); bk.title = T('Its settings and files in one file. It is stopped for a moment while copied.');
       const c = cts.get(row.dataset.id);
+      bk.textContent = T('Backups…'); bk.hidden = c.self;
       tech.textContent = T('Image {image}', { image: c.image }) + ` · ${c.status}` + (c.stack ? ' · ' + T('stack {stack}', { stack: c.stack }) : '') + ` · id ${c.id.slice(0, 12)}`;
       box.append(tech, bk, ...row.panel); row.append(box);
       pollHistory();
@@ -1591,35 +1606,6 @@ $('#yamlFile').onchange = e => { readYaml(e.target.files[0]); e.target.value = '
   ta.addEventListener('dragleave', () => ta.classList.remove('drop'));
   ta.addEventListener('drop', e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); ta.classList.remove('drop'); readYaml(e.dataTransfer.files[0]); });
 }
-let restoreTo = '';
-$('#restoreBtn').onclick = e => {
-  const pick = id => { restoreTo = id; $('#restoreFile').click(); }, b = e.currentTarget.getBoundingClientRect();
-  if (shown !== '*') return pick(shown);
-  openMenu({ x: b.left, y: b.bottom + 6 }, everyone().map(id => ({ label: T('Restore on {server}', { server: srvName(id) }), icon: 'stack', run: () => pick(id) })));
-};
-$('#restoreFile').onchange = async e => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  const b = $('#restoreBtn'), to = restoreTo;
-  b.disabled = true; b.textContent = T('Restoring…');
-  try {
-    let r;
-    for (;;) {
-      r = await withProgress(api('api/restore', { method: 'POST', headers: { 'Content-Type': 'application/x-tar', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: file }, to), b, T('Restoring…'), to);
-      if (r.status !== 401) break;
-      const p = await askPassword(pw !== '');
-      if (p === null) throw new Error('Cancelled');
-      pw = p;
-    }
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error);
-    toast(T('{name} is back, with its settings and files.', { name: j.name }), true);
-    pollContainers();
-  } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
-  b.disabled = false; b.textContent = T('Restore…');
-};
-
 /* networks */
 let nets = [], editId = null, filled = '';
 const isLan = n => n && (n.driver === 'macvlan' || n.driver === 'ipvlan');
@@ -2257,14 +2243,15 @@ function renderJobs(list) {
       jobEls.set(j.key, li);
     }
     if (box.children[i] !== li) box.insertBefore(li, box.children[i] || null);
-    const up = j.kind === 'update', mv = j.kind === 'move';
+    const up = j.kind === 'update', mv = j.kind === 'move', bk = j.kind === 'backup', rs = j.kind === 'restore';
     li.querySelector('b').textContent = j.name + (servers.length && !mv ? ' · ' + srvName(j.srv) : '');
-    li.querySelector('small').textContent = mv && j.state === 'running' ? T({ copy: 'Copying its files: {size}', start: 'Starting it there…', undo: 'Putting it back…' }[j.step] || 'Getting the other server ready…', { size: size(j.copied) })
+    li.querySelector('small').textContent = (bk || rs) && j.state === 'running' ? T(j.step === 'pack' ? 'Compressing the backup; the app runs again' : bk ? 'Backing up: {size}' : 'Restoring: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'done' ? [T(bk ? 'Backed up' : 'Restored'), j.ports && j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') })].filter(Boolean).join(' · ')
+      : mv && j.state === 'running' ? T({ copy: 'Copying its files: {size}', start: 'Starting it there…', undo: 'Putting it back…' }[j.step] || 'Getting the other server ready…', { size: size(j.copied) })
       : mv && j.state === 'done' ? [T('Moved'), j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ') : j.state === 'queued' ? T('Waiting') : j.state === 'done' ? T(up ? 'Updated' : 'Installed') : j.state === 'failed' ? T('Failed')
       : j.total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(j.done / j.total * 100), done: size(j.done), total: size(j.total) }) : T(up ? 'Updating…' : 'Installing…');
     const bar = li.querySelector('.jbar'), x = li.querySelector('button');
     if (bar) {
-      const busy = j.state === 'running' && (mv || !j.total); // still starting: a moving bar
+      const busy = j.state === 'running' && (mv || bk || !j.total); // still starting: a moving bar
       const pct = j.state === 'running' && j.total ? j.done / j.total * 100 : j.state === 'done' ? 100 : 0;
       bar.classList.toggle('busy', busy);
       bar.firstChild.style.width = busy ? '' : pct + '%';
@@ -2272,11 +2259,16 @@ function renderJobs(list) {
       if (j.state === 'failed') { const e = document.createElement('p'); e.className = 'err'; e.textContent = j.error; bar.replaceWith(e); }
     }
     x.hidden = j.state === 'running' && !j.cancel;
-    x.title = T(j.state === 'queued' ? 'Remove from the queue' : j.cancel ? 'Cancel the move' : 'Close'); x.setAttribute('aria-label', x.title);
+    x.title = T(j.state === 'queued' ? 'Remove from the queue' : j.cancel ? 'Cancel' : 'Close'); x.setAttribute('aria-label', x.title);
     // a change seen while this page was open is said out loud once
     const was = jobSeen[j.key];
     jobSeen[j.key] = j.state;
-    if (was && was !== j.state && mv && j.state !== 'running') {
+    if (was && was !== j.state && (bk || rs) && j.state !== 'running') {
+      toast(j.state === 'done' ? T(bk ? '{name} is backed up.' : '{name} is back, with its settings and files.', { name: j.name }) : T(bk ? '{name} was not backed up: {error}' : '{name} was not restored: {error}', { name: j.name, error: j.error.split('\n')[0] }), j.state === 'done');
+      if ($('#bkDlg').open) listBackups();
+      stale(); pollContainers();
+    }
+    else if (was && was !== j.state && mv && j.state !== 'running') {
       toast(j.state === 'done' ? T('{name} is moved.', { name: j.name }) : T('{name} was not moved: {error}', { name: j.name, error: j.error.split('\n')[0] }), j.state === 'done');
       load(); stale(); pollContainers();
     }
@@ -2414,6 +2406,7 @@ const ctItems = c => {
     { label: T(on ? 'Stop' : 'Start'), icon: on ? 'stop' : 'start', run: () => ctDo(c, on ? 'stop' : 'start') },
     on && { label: T('Restart'), icon: 'restart', run: () => ctDo(c, 'restart') },
     { label: T('Logs'), icon: 'logs', run: () => openLogs(c) },
+    !c.self && { label: T('Backups…'), icon: 'backup', run: () => openBackups(c) },
     servers.length && !c.self && { label: T('Move to another server…'), icon: 'move', run: () => openMove(c) },
   ];
 };
@@ -2621,6 +2614,7 @@ topo.addEventListener('contextmenu', e => {
     url && { label: T('Open'), icon: 'open', run: () => window.open(url, '_blank', 'noopener') },
     { label: T('Details'), icon: 'info', run: () => showInfo(null, one || c) },
     { label: T('Logs'), icon: 'logs', run: () => openLogs(one || c) },
+    !c.self && { label: T('Backups…'), icon: 'backup', run: () => openBackups(c) },
     servers.length > 0 && !c.self && { label: T('Move to another server…'), icon: 'move', run: () => openMove(c) },
     '-', { label: T('Uninstall'), icon: 'remove', danger: true, run: () => uninstall(c, c.name) },
   ]);
@@ -2630,6 +2624,14 @@ topo.addEventListener('contextmenu', e => {
 const moveForm = $('#moveForm');
 let moving = null;
 const appRef = c => c.stack ? { stack: c.stack } : { id: c.id };
+function folderTicks(box, folders, on) {
+  box.hidden = !folders.length;
+  box.querySelector('div').replaceChildren(...folders.map(f => {
+    const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'checkbox', value: f.key, checked: on(f) }), t = document.createElement('span'), s = document.createElement('small');
+    l.className = 'check'; t.textContent = f.at; s.textContent = f.into.join(', '); t.append(s); l.append(i, t);
+    return l;
+  }));
+}
 async function openMove(c, to) {
   const others = everyone().filter(id => id !== c.srv), sel = moveForm.elements.to, go = $('#moveGo'), err = $('#moveErr'), box = $('#moveFolders');
   const name = c.stack || c.name, me = moving = { c, name, from: c.srv };
@@ -2643,12 +2645,8 @@ async function openMove(c, to) {
     const p = await dockerApi('GET', 'api/move?' + new URLSearchParams({ from: c.srv, ...appRef(c) }), undefined, '');
     if (moving !== me) return;
     $('#moveWhat').textContent = (p.containers.length > 1 ? T('All its containers move together: {names}.', { names: p.containers.join(', ') }) : '') + (p.lan ? ' ' + T('It keeps its own address on your network.') : '');
-    box.hidden = $('#moveKeep').hidden = !p.folders.length;
-    box.querySelector('div').replaceChildren(...p.folders.map(f => {
-      const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'checkbox', value: f.key, checked: f.own }), t = document.createElement('span'), s = document.createElement('small');
-      l.className = 'check'; t.textContent = f.at; s.textContent = f.into.join(', '); t.append(s); l.append(i, t);
-      return l;
-    }));
+    $('#moveKeep').hidden = !p.folders.length;
+    folderTicks(box, p.folders, f => f.own);
     go.disabled = false;
   } catch (e) {
     if (moving !== me) return;
@@ -2674,6 +2672,103 @@ moveForm.addEventListener('submit', async e => {
   } catch (x) { if (x.message !== 'Cancelled') { $('#moveErr').textContent = x.message; $('#moveErr').hidden = false; } }
   go.disabled = false;
 });
+
+/* backups: of one app, with its settings, or of every app on every server */
+const bkForm = $('#bkForm');
+let bkOf = null;
+const firstName = k => k.replace(/-(moved|restored)-\d+(?=\/|$)/g, ''), has = (list, k) => list.map(firstName).includes(firstName(k)); // as in server.js
+const bkKey = c => c.stack ? 's-' + c.stack : 'c-' + c.name;
+const bkFail = e => { if (e.message !== 'Cancelled') { $('#bkErr').textContent = e.message; $('#bkErr').hidden = false; } };
+async function openBackups(c) {
+  const me = bkOf = { c, key: c && bkKey(c), name: c && (c.stack || c.name), folders: [], plan: null }, f = bkForm.elements;
+  $('#bkT').textContent = c ? T('Backups of {name}', { name: me.name }) : T('Backups');
+  $('#bkApp').hidden = $('#bkNow').hidden = $('#bkSave').hidden = !c; $('#bkAll').hidden = $('#bkFile').hidden = !!c;
+  for (const x of [f.on, f.time, f.keep]) x.disabled = !c;
+  f.on.checked = false; f.time.value = '03:00'; f.keep.value = 7;
+  $('#bkList').replaceChildren(); $('#bkKeys').replaceChildren(); $('#bkClock').textContent = '';
+  $('#bkErr').hidden = $('#bkNone').hidden = $('#bkFolders').hidden = true; $('#bkNow').disabled = $('#bkSave').disabled = true;
+  $('#bkWhat').textContent = T('Reading what the app needs…');
+  $('#bkDlg').showModal();
+  await listBackups();
+  if (!c || bkOf !== me) return;
+  try {
+    const p = await dockerApi('GET', 'api/move?' + new URLSearchParams({ from: c.srv, ...appRef(c) }), undefined, ''), plan = me.plan;
+    if (bkOf !== me) return;
+    me.folders = p.folders;
+    $('#bkWhat').textContent = p.containers.length > 1 ? T('All its containers are backed up together: {names}.', { names: p.containers.join(', ') }) : '';
+    folderTicks($('#bkFolders'), p.folders, x => plan ? has(plan.copy, x.key) || x.own && !has(plan.skip, x.key) : x.own);
+    if (plan) { f.on.checked = plan.on; f.time.value = plan.time; f.keep.value = plan.keep; }
+    $('#bkNow').disabled = $('#bkSave').disabled = false;
+  } catch (e) { if (bkOf !== me) return; $('#bkWhat').textContent = ''; bkFail(e); }
+}
+async function listBackups() {
+  const me = bkOf, ids = me.c ? [me.c.srv] : everyone(), rows = [], keys = [];
+  $('#bkErr').hidden = true;
+  for (const id of ids) try {
+    const r = await dockerApi('GET', 'api/backups', undefined, id);
+    if (me.c) { me.plan = (r.apps.find(a => a.key === me.key) || {}).plan; $('#bkClock').textContent = T('On the server\'s clock, which says {time} now.', { time: r.now }); }
+    for (const a of r.apps) if (!me.c || a.key === me.key) for (const b of a.files) rows.push({ ...b, key: a.key, name: a.name, srv: id });
+    for (const k of r.keys || []) keys.push({ ...k, srv: id });
+  } catch (e) { if (bkOf !== me) return; if (e.message === 'Cancelled') return $('#bkDlg').close(); bkFail(e); }
+  if (bkOf !== me) return;
+  const at = id => servers.length ? ' · ' + srvName(id) : '', when = t => new Date(t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
+  const row = (title, small, ...btns) => {
+    const li = document.createElement('li'), d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('small');
+    b.textContent = title; s.textContent = small; d.append(b, s);
+    li.append(d, ...btns.map(([label, run, cls]) => { const x = Object.assign(document.createElement('button'), { type: 'button', className: 'btn ' + (cls || ''), textContent: label }); x.setAttribute('aria-label', `${label}: ${title}`); x.onclick = async () => { x.disabled = true; try { await run(); } catch (e) { bkFail(e); } x.disabled = false; }; return x; }));
+    return li;
+  };
+  $('#bkList').replaceChildren(...rows.sort((a, b) => b.t - a.t).map(b => row(me.c ? when(b.t) : b.name + at(b.srv), me.c ? size(b.size) : `${when(b.t)} · ${size(b.size)}`,
+    [T('Restore'), () => restoreBackup(b)], [T('Download'), () => saveBackup(b)],
+    [T('Delete'), async () => { if (await ask(T('Delete the backup of {name} from {date}?', { name: b.name, date: when(b.t) }), T('Delete'), true)) { await dockerApi('DELETE', `api/backups/${b.key}/${b.file}`, undefined, b.srv); await listBackups(); } }, 'danger'])));
+  $('#bkNone').hidden = rows.length > 0;
+  $('#bkKeys').replaceChildren(...keys.map(k => row(k.name + at(k.srv), T('Can read the backups since {date}', { date: when(k.t) }),
+    [T('Disconnect'), async () => { await dockerApi('DELETE', 'api/backups/key?' + new URLSearchParams({ name: k.name }), undefined, k.srv); await listBackups(); }, 'danger'])));
+}
+async function restoreBackup(b) {
+  if (!await ask(T('Restore {name} as it was on {date}? If it is installed now, the restored one takes its place. Its present folders and volumes stay on the server, beside the restored ones.', { name: b.name, date: new Date(b.t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }) }), T('Restore'))) return;
+  await dockerApi('POST', 'api/jobs', { kind: 'restore', body: { key: b.key, file: b.file } }, b.srv);
+  $('#bkDlg').close(); pollJobs();
+}
+// ponytail: the browser holds the file until it is saved; one of many GB is better taken by Backup Labs.
+async function saveBackup(b) {
+  const r = await api(`api/backups/${b.key}/${b.file}`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } }, b.srv);
+  if (!r.ok) throw new Error((await r.json()).error);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await r.blob()); a.download = `${b.name}-${b.file}`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+}
+const bkPlan = () => {
+  const f = bkForm.elements, ticks = [...bkForm.querySelectorAll('#bkFolders input')];
+  return { on: f.on.checked, time: f.time.value, keep: +f.keep.value, copy: ticks.filter(i => i.checked).map(i => i.value), skip: ticks.filter(i => !i.checked).map(i => i.value) };
+};
+bkForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!bkOf.c) return;
+  try { await dockerApi('PUT', `api/backups/${bkOf.key}/plan`, bkPlan(), bkOf.c.srv); $('#bkDlg').close(); toast(T('Saved.'), true); } catch (x) { bkFail(x); }
+});
+$('#bkNow').onclick = async () => {
+  const { copy, skip } = bkPlan();
+  try { await dockerApi('POST', 'api/jobs', { kind: 'backup', body: { key: bkOf.key, copy, skip } }, bkOf.c.srv); pollJobs(); } catch (x) { bkFail(x); }
+};
+$('#bkDlg').addEventListener('close', () => { if (!$('#bkDlg').open) bkOf = null; }); // it can be open again already, for another app
+$('#bkBtn').onclick = () => openBackups(null);
+let restoreTo = '';
+$('#bkFile').onclick = e => {
+  const pick = id => { restoreTo = id; $('#restoreFile').click(); }, b = e.currentTarget.getBoundingClientRect();
+  if (!servers.length || shown !== '*') return pick(home());
+  $('#bkDlg').close();
+  openMenu({ x: b.left, y: b.top }, everyone().map(id => ({ label: T('Restore on {server}', { server: srvName(id) }), icon: 'stack', run: () => pick(id) })));
+};
+$('#restoreFile').onchange = async e => {
+  const file = e.target.files[0], b = $('#bkFile');
+  e.target.value = '';
+  if (!file) return;
+  b.disabled = true; b.textContent = T('Sending the file…');
+  try { await dockerApi('POST', 'api/restore', file, restoreTo); if ($('#bkDlg').open) $('#bkDlg').close(); pollJobs(); }
+  catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+  b.disabled = false; b.textContent = T('Restore from a file…');
+};
 
 /* servers */
 function showServers(list) {

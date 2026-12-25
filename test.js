@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -213,3 +213,32 @@ for (const no of ['servers', 'config', 'status', 'wallpaper', 'on/0123abcd/api/s
   assert.deepEqual(retarget(apps, ['10.0.0.1'], [8080, 8443], '10.0.0.2', { 8080: 8081 }).map(a => a.url), ['http://10.0.0.2:8081', 'https://10.0.0.2:8443/ui/', 'http://10.0.0.1:9000', 'http://10.0.0.9:8080']);
   assert.ok(ownFolder('/share/CE/Container/DATA/AppData/x/config', ['x'], '/share/CE/Container/DATA') && ownFolder('/srv/jellyfin/config', ['jellyfin'], '/DATA') && !ownFolder('/share/Films', ['jellyfin'], '/DATA'));
 }
+
+// backups: which names are taken for files, when one is due, and a file read back however its bytes arrive
+assert.ok(APPKEY.test('s-paperless') && APPKEY.test('c-net.labs_home') && BFILE.test('2026-12-25_03-00-07.tar.gz'));
+for (const no of ['..', 's-..', 's-a/b', 'x-a', 's-', 's-a\\b', 's-a\n']) assert.ok(!APPKEY.test(no), no);
+for (const no of ['.part', '../x.tar.gz', '2026-12-25_03-00-07.tar.gz/..']) assert.ok(!BFILE.test(no), no);
+assert.ok(due('03:00', new Date(2026, 0, 1, 3, 9)) && !due('03:00', new Date(2026, 0, 1, 3, 10)) && !due('03:00', new Date(2026, 0, 1, 2, 59)));
+assert.deepEqual(['volume:db-restored-3', 'bind:/srv/x-moved-2/a.conf', 'bind:/srv/restored-1'].map(firstName), ['volume:db', 'bind:/srv/x/a.conf', 'bind:/srv/restored-1']);
+assert.ok(validPlan({ on: true, time: '03:00', keep: 7, copy: [], skip: [] }) && !validPlan({ on: true, time: '03:00', keep: 0, copy: [], skip: [] }) && !validPlan(null));
+{
+  const pax = tarEntry('PaxHeader', Buffer.from('20 path=default.conf\n')); pax[0][156] = 'x'.charCodeAt(0);
+  const got = tarRename(Buffer.concat([...pax, ...tarEntry('default.conf', Buffer.from('hi')), Buffer.alloc(1024)]), 'site.conf');
+  assert.deepEqual(Object.entries(untar(got)).map(([k, v]) => [k, String(v)]), [['site.conf', 'hi']]);
+  assert.ok(got.subarray(0, 512).equals(tarEntry('site.conf', Buffer.from('hi'))[0]) || got.toString('latin1', 148, 154) === tarEntry('site.conf', Buffer.from('hi'))[0].toString('latin1', 148, 154));
+}
+(async () => {
+  const fs = require('node:fs'), zlib = require('node:zlib'), file = require('node:path').join(fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'hp-')), 'b');
+  const meta = { homeport: 2, spec: { containers: [{ name: 'x' }], mounts: [] }, copy: [], dirs: [], pad: 'é'.repeat(90000) }, data = require('node:crypto').randomBytes(300000);
+  const whole = Buffer.concat([...tarEntry('homeport-backup.json', Buffer.from(JSON.stringify(meta))), data]);
+  const read = async () => { const b = await openBackup(file), out = []; for await (const c of b.rest()) out.push(c); return { meta: b.meta, data: Buffer.concat(out) }; };
+  for (const bytes of [whole, zlib.gzipSync(whole)]) {
+    fs.writeFileSync(file, bytes);
+    const got = await read();
+    assert.deepEqual(got.meta, meta); assert.ok(got.data.equals(data));
+  }
+  for (const bad of [Buffer.from('no'), Buffer.alloc(2000), whole.subarray(0, 3000), zlib.gzipSync(whole).subarray(0, 400), Buffer.concat(tarEntry('other.json', Buffer.from('{}')))]) { fs.writeFileSync(file, bad); await assert.rejects(openBackup(file), /not a Homeport backup/); }
+  fs.writeFileSync(file, zlib.gzipSync(whole).subarray(0, 200000)); // cut short in the files: must not pass for whole
+  await assert.rejects(read());
+  fs.rmSync(require('node:path').dirname(file), { recursive: true });
+})().catch(e => { console.error(e); process.exit(1); });

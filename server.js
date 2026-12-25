@@ -80,6 +80,7 @@ const readSched = () => { try { const s = JSON.parse(fs.readFileSync(SCHED, 'utf
 // The last check, for the page's Update buttons: { t, images }; and the last automatic updates: [{ name, ok, message, t }].
 let lastCheck = null, autoLast = [], autoDay = '';
 async function autoUpdate() {
+  while (jobsRunning) await new Promise(r => setTimeout(r, 5000)); // a backup has its containers stopped, or an install is under way
   const s = readSched(), names = readAuto();
   const up = await updates(), out = [];
   lastCheck = { t: Date.now(), images: up };
@@ -98,8 +99,7 @@ async function autoUpdate() {
 const clock = d => d.toTimeString().slice(0, 5);
 function autoTick() {
   const s = readSched(), now = new Date(), day = now.toDateString();
-  const [h, m] = s.time.split(':').map(Number), late = now.getHours() * 60 + now.getMinutes() - (h * 60 + m);
-  if (!s.check || late < 0 || late >= 10 || autoDay === day) return;
+  if (!s.check || !due(s.time, now) || autoDay === day) return;
   autoDay = day;
   autoUpdate().catch(e => console.error('auto-update failed:', e.message));
 }
@@ -293,7 +293,7 @@ async function addServer(b) {
 
 // Passes one of the page's requests to another server. Its password goes along only when the request carries this
 // Homeport's own; without it, that server answers as it would to anyone (and asks for a password where it needs one).
-const FORWARD = /^\/api\/on\/([a-f0-9]{8})(\/api\/(?:containers|updates|history|jobs|pulls|image-info|networks|lan-guess|auto|restore|stacks|stats)(?:[/?].*)?)$/;
+const FORWARD = /^\/api\/on\/([a-f0-9]{8})(\/api\/(?:containers|updates|history|jobs|pulls|image-info|networks|lan-guess|auto|backups|restore|stacks|stats)(?:[/?].*)?)$/;
 async function forward(req, res, id, path) {
   const s = readServers().find(x => x.id === id);
   if (!s) throw httpError(404, 'This server is no longer in the list');
@@ -313,8 +313,8 @@ async function forward(req, res, id, path) {
     out.on('error', e => { if (res.headersSent) { res.destroy(); resolve(); } else reject(noAnswer(s, e)); });
     out.on('response', r => {
       if (signed && r.statusCode === 401) { r.resume(); return reject(httpError(502, changed(s))); }
-      const tar = r.headers['content-type'] === 'application/x-tar';
-      res.writeHead(r.statusCode, { 'Content-Type': tar ? 'application/x-tar' : 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(r.headers['content-length'] && { 'Content-Length': r.headers['content-length'] }) });
+      const file = ['application/x-tar', 'application/gzip'].find(t => t === r.headers['content-type']);
+      res.writeHead(r.statusCode, { 'Content-Type': file || 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(r.headers['content-length'] && { 'Content-Length': r.headers['content-length'] }) });
       r.on('error', () => res.destroy());
       r.pipe(res);
       r.on('end', resolve);
@@ -803,8 +803,8 @@ async function install(b) {
   } catch (e) { throw plain(e); }
 }
 
-// Backups: one .tar holding homeport-backup.json (the app's settings) and data/<n>.tar for each of its folders,
-// as Docker's own archive endpoint gives them. Plain ustar, so any tar program can open it too.
+// Backups of Homeport 1.0.12 and before: one .tar holding homeport-backup.json (one container's settings) and
+// data/<n>.tar for each of its folders. Still restored; the ones made now are runBackup's.
 function tarEntry(name, buf) {
   const h = Buffer.alloc(512);
   h.write(name, 0, 100);
@@ -816,6 +816,18 @@ function tarEntry(name, buf) {
   for (const b of h) sum += b;
   h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
   return [h, buf, Buffer.alloc((512 - buf.length % 512) % 512)];
+}
+// A tar of one file, the file given another name: on the server it can have another than inside the app.
+function tarRename(buf, name) {
+  if (Buffer.byteLength(name) > 100) throw httpError(400, `The name of the file ${name} is too long.`);
+  for (let i = 0; i + 512 <= buf.length; i += 512 + Math.ceil((parseInt(buf.toString('latin1', i + 124, i + 136), 8) || 0) / 512) * 512) {
+    const h = buf.subarray(i, i + 512);
+    if (/[xgLK]/.test(String.fromCharCode(h[156]))) continue;
+    h.fill(0, 0, 100); h.write(name, 0); h.fill(0, 345, 500); h.fill(' ', 148, 156);
+    h.write(h.reduce((a, b) => a + b, 0).toString(8).padStart(6, '0') + '\0 ', 148);
+    return buf.subarray(i); // a long or accented name written before it would win over this one
+  }
+  return buf;
 }
 function untar(buf) {
   const out = {};
@@ -830,7 +842,7 @@ function untar(buf) {
   return out;
 }
 
-// ponytail: the whole backup is held in memory, so it stops at 1 GB; a media library needs a plain copy of its folder.
+// Such a backup is held in memory whole, and was never over 1 GB.
 const BACKUP_MAX = 1024 ** 3;
 function dockerBytes(method, path, body, max) {
   return new Promise((resolve, reject) => {
@@ -839,7 +851,7 @@ function dockerBytes(method, path, body, max) {
       let n = 0;
       res.on('data', c => {
         n += c.length;
-        if (max && n > max) { req.destroy(); return reject(httpError(413, 'This app\'s files are over 1 GB, too big for a backup here. Copy its folders instead.')); }
+        if (max && n > max) { req.destroy(); return reject(httpError(413, 'This file is too big to be kept with the app\'s settings.')); }
         chunks.push(c);
       });
       res.on('end', () => {
@@ -853,32 +865,6 @@ function dockerBytes(method, path, body, max) {
     req.on('error', () => reject(httpError(503, 'Docker is not reachable.')));
     req.end(body);
   });
-}
-
-async function backup(id) {
-  const c = JSON.parse(await docker('GET', `/containers/${id}/json`));
-  if (isSelf(c.Id)) throw httpError(400, 'Homeport cannot back itself up while running. Copy its data volume instead.');
-  const s = await settings(id);
-  // every folder it has, bind or volume, not only the Binds an install-form container has
-  s.volumes = c.Mounts.map(m => `${m.Type === 'volume' ? m.Name : m.Source}:${m.Destination}${m.RW ? '' : ':ro'}`);
-  delete s.stack;
-  // stopped while copied, so a database's files are consistent; started again after if it was running
-  const was = c.State.Running;
-  if (was) await docker('POST', `/containers/${id}/stop`);
-  try {
-    const parts = [], data = [];
-    let total = 0;
-    for (const [i, m] of c.Mounts.entries()) {
-      const t = await dockerBytes('GET', `/containers/${id}/archive?path=${encodeURIComponent(m.Destination)}`, null, BACKUP_MAX - total);
-      total += t.length;
-      data.push({ file: `data/${i}.tar`, into: m.Destination });
-      parts.push(...tarEntry(`data/${i}.tar`, t));
-    }
-    const meta = Buffer.from(JSON.stringify({ homeport: 1, settings: s, data }, null, 2));
-    return Buffer.concat([...tarEntry('homeport-backup.json', meta), ...parts, Buffer.alloc(1024)]);
-  } finally {
-    if (was) await docker('POST', `/containers/${id}/start`).catch(() => {});
-  }
 }
 
 async function restore(buf) {
@@ -972,15 +958,17 @@ function compose(args) {
 // the page polls /api/jobs. ponytail: kept in memory, so restarting Homeport forgets the queue.
 const jobs = [];
 let jobSeq = 0, jobsRunning = false;
-function addJob(b) {
+function addJob(b, upload) {
   const { kind, body, tile } = b || {};
-  if (!['stack', 'container', 'update', 'move'].includes(kind) || !body || typeof body !== 'object') throw httpError(400, 'Invalid install');
+  if (!['stack', 'container', 'update', 'move', 'backup', 'restore'].includes(kind) || !body || typeof body !== 'object') throw httpError(400, 'Invalid install');
   if (kind === 'container') installSpec(body); // a bad form is refused now, not later in the queue
   if (kind === 'move') { appQuery(body); endpoint(body.from); endpoint(body.to); if (!lines(body.copy)) throw httpError(400, 'Invalid request'); }
   // an update: a container moved to the newer image of its own, in the same queue so the page shows the download
   if (kind === 'update' && !/^[a-f0-9]{12,64}$/.test(body.id)) throw httpError(400, 'Invalid container');
-  const name = String(kind === 'update' ? body.name || body.id.slice(0, 12) : kind === 'stack' ? body.name : body.name || body.stack || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
-  const job = { id: String(++jobSeq), kind, name, state: 'queued', ...(kind === 'move' && { stop: new AbortController(), copied: 0 }), body, main: body.main, tile: tile && typeof tile === 'object' ? tile : null };
+  if (kind === 'backup' && (!APPKEY.test(body.key) || body.copy !== undefined && (!lines(body.copy) || !lines(body.skip)))) throw httpError(400, 'Invalid request');
+  if (kind === 'restore' && !upload) upload = backupFile(body.key, body.file);
+  const name = String(kind === 'backup' || kind === 'restore' ? body.name || body.key.slice(2) : kind === 'update' ? body.name || body.id.slice(0, 12) : kind === 'stack' ? body.name : body.name || body.stack || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
+  const job = { id: String(++jobSeq), kind, name, state: 'queued', ...(['move', 'backup'].includes(kind) && { stop: new AbortController() }), copied: 0, upload, body, main: body.main, tile: tile && typeof tile === 'object' ? tile : null };
   jobs.push(job);
   runJobs();
   return job;
@@ -991,12 +979,14 @@ async function runJobs() {
   for (let j; (j = jobs.find(j => j.state === 'queued'));) {
     j.state = 'running';
     try {
-      j.result = j.kind === 'move' ? await runMove(j) : j.kind === 'update' ? await recreate(j.body.id) : j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
+      j.result = j.kind === 'move' ? await runMove(j) : j.kind === 'backup' ? await runBackup(j) : j.kind === 'restore' ? await runRestore(j) : j.kind === 'update' ? await recreate(j.body.id) : j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
       await hostWay();
       await resample().catch(() => {}); // the tile's address is read from the container just made
       addTile(j);
       j.state = 'done'; // last, so whoever sees it done also sees its address
-    } catch (e) { j.state = 'failed'; j.error = e.message; }
+    } catch (e) { j.state = 'failed'; j.error = e.message; if (j.body.auto) console.error(`backup of ${j.name} failed:`, e.message); }
+    if (j.body.auto && (j.state === 'done' || j.gone)) jobs.splice(jobs.indexOf(j), 1); // the nightly ones speak only when something is wrong
+    if (j.upload && path.dirname(j.upload) === BACKUPS) fs.rmSync(j.upload, { force: true }); // an uploaded one; those kept are in a folder of their app's
     delete j.body; // it can hold passwords in its options; nothing needs it now
     await resample().catch(() => {});
   }
@@ -1052,6 +1042,7 @@ function saveTile(t, url, hosts, twin) {
 }
 function jobView(j) {
   const v = { id: j.id, kind: j.kind, name: j.name, state: j.state, error: j.error, url: j.url, moved: !!j.result && Object.keys(j.result.moved || {}).length > 0 };
+  if (j.kind === 'backup' || j.kind === 'restore') Object.assign(v, { step: j.step, copied: j.copied, ports: j.moved, moved: false, cancel: j.kind === 'backup' && j.state === 'running' });
   if (j.kind === 'move') Object.assign(v, { step: j.step, copied: j.copied, note: j.note, ports: j.moved, moved: false, cancel: j.state === 'running' && !j.sure && j.step !== 'undo' });
   if (j.state === 'running') {
     v.done = v.total = 0;
@@ -1167,7 +1158,7 @@ async function moveSpec(q) {
   const all = JSON.parse(await docker('GET', '/containers/json?all=1'));
   const list = q.stack ? all.filter(c => (c.Labels || {})['com.docker.compose.project'] === q.stack) : all.filter(c => c.Id === q.id);
   if (!list.length) throw httpError(404, 'This app is no longer on this server');
-  if (list.some(c => isSelf(c.Id))) throw httpError(400, 'Homeport cannot move itself');
+  if (list.some(c => isSelf(c.Id))) throw httpError(400, 'Homeport cannot move or back up itself');
   const spec = { stack: q.stack || null, root: await dataOrDefault(), containers: [], mounts: [], networks: [] }, auto = readAuto();
   const names = list.map(c => c.Names[0].replace(/^\//, '')), byId = new Map(list.map((c, i) => [c.Id, names[i]]));
   spec.name = q.stack || names[0];
@@ -1184,7 +1175,7 @@ async function moveSpec(q) {
     const repo = withTag(c.Config.Image).replace(/[:@][^/]*$/, ''), last = repo.split('/').pop();
     const digest = (img.RepoDigests || []).find(d => d.split('@')[0].split('/').pop() === last);
     const deps = ((c.Config.Labels || {})['com.docker.compose.depends_on'] || '').split(',').map(d => d.split(':')[0]).filter(Boolean);
-    spec.containers.push({ id: c.Id, name: names[i], service: (c.Config.Labels || {})['com.docker.compose.service'], deps, image: withTag(c.Config.Image), digest, cfg, host, nets: ends, running: c.State.Running, auto: auto.includes(names[i]) });
+    spec.containers.push({ id: c.Id, name: names[i], service: (c.Config.Labels || {})['com.docker.compose.service'], deps, image: withTag(c.Config.Image), imageId: c.Image, digest, cfg, host, nets: ends, running: c.State.Running, auto: auto.includes(names[i]) });
     for (const m of c.Mounts || []) {
       if (!['volume', 'bind'].includes(m.Type)) continue;
       const at = m.Type === 'volume' ? m.Name : m.Source, key = `${m.Type}:${at}`;
@@ -1200,7 +1191,7 @@ async function moveSpec(q) {
           const s = await statIn(c.Id, m.Destination);
           x.dir = !s || s.dir;
           x.fixed = SYSTEM.test(at) || !!s && s.socket;
-          x.own = !x.fixed && ownFolder(at, [spec.name, ...names], spec.root);
+          x.own = !x.fixed && (!x.dir || ownFolder(at, [spec.name, ...names], spec.root)); // a file on its own is a setting
         }
         spec.mounts.push(x);
       }
@@ -1228,9 +1219,12 @@ function inOrder(list) {
 
 // The new server's side: everything is made and checked before the original is even stopped.
 const moves = new Map(); // token -> what was made here for a move under way. ponytail: in memory; a restart leaves it to be removed by hand
-async function movePrepare({ spec, copy }) {
+// A restore uses it too: `old` are the containers it takes the place of, already renamed and stopped.
+async function movePrepare({ spec, copy }, old = [], word = 'moved') {
   if (!spec || !Array.isArray(spec.containers) || !Array.isArray(copy)) throw httpError(400, 'Invalid request');
-  const have = JSON.parse(await docker('GET', '/containers/json?all=1'));
+  const have = JSON.parse(await docker('GET', '/containers/json?all=1')).filter(h => !old.includes(h.Id));
+  const next = (at, n) => `${at.replace(/-(moved|restored)-\d+$/, '')}-${word}-${n}`; // a second move doesn't pile up endings
+  const image = ref => docker('GET', `/images/${ref}/json`).then(JSON.parse).catch(e => { if (e.status === 404) return null; throw e; });
   const clash = spec.containers.find(c => have.some(h => h.Names.includes('/' + c.name)));
   if (clash) throw httpError(409, `An app named ${clash.name} is already on the other server`);
   if (spec.stack && have.some(h => (h.Labels || {})['com.docker.compose.project'] === spec.stack)) throw httpError(409, `A stack named ${spec.stack} is already on the other server`);
@@ -1238,19 +1232,18 @@ async function movePrepare({ spec, copy }) {
   try {
     // the very version it ran: a database must not be upgraded on the way
     for (const c of spec.containers) {
-      if (!c.digest) { await pull(c.image); continue; }
-      const old = await docker('GET', `/images/${c.image}/json`).then(JSON.parse).catch(() => null);
-      await docker('GET', `/images/${c.digest}/json`).catch(e => { if (e.status !== 404) throw e; return pull(c.digest); });
-      const now = JSON.parse(await docker('GET', `/images/${c.digest}/json`));
+      let now = await image(c.imageId);
+      if (!now && !c.digest) { await pull(c.image); continue; }
+      if (!now && !(now = await image(c.digest))) { await pull(c.digest); now = await image(c.digest); }
       if (/@/.test(c.image)) continue;
-      const [, repo, tag] = c.image.match(/^(.*):([^:/]+)$/);
-      if (old && old.Id !== now.Id) c.image = c.digest; // another version has the name here, for other apps: it keeps it
-      else await docker('POST', `/images/${c.digest}/tag?repo=${encodeURIComponent(repo)}&tag=${encodeURIComponent(tag)}`);
+      const [, repo, tag] = c.image.match(/^(.*):([^:/]+)$/), was = await image(c.image);
+      if (was && was.Id === now.Id) continue;
+      if (was && have.some(h => h.ImageID === was.Id)) c.image = c.digest || c.imageId; // another version has the name here, for other apps: it keeps it
+      else await docker('POST', `/images/${now.Id}/tag?repo=${encodeURIComponent(repo)}&tag=${encodeURIComponent(tag)}`);
     }
-    const image = spec.containers[0].image;
     // a container that never runs, only to reach a folder of this server
     const reach = async host => {
-      const { Id } = JSON.parse(await docker('POST', '/containers/create', { Image: image, Entrypoint: ['true'], Cmd: [], Labels: { 'homeport.move': '1' }, HostConfig: { NetworkMode: 'none', ...host } }));
+      const { Id } = JSON.parse(await docker('POST', '/containers/create', { Image: spec.containers[0].image, Entrypoint: ['true'], Cmd: [], Labels: { 'homeport.move': '1' }, HostConfig: { NetworkMode: 'none', ...host } }));
       made.helpers.push(Id);
       return Id;
     };
@@ -1262,7 +1255,7 @@ async function movePrepare({ spec, copy }) {
       if (m.type === 'bind' && !m.fixed && spec.root !== root) to = to.replace(new RegExp(`^${spec.root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=/)`), () => root);
       if (m.type === 'volume') {
         const taken = v => docker('GET', `/volumes/${encodeURIComponent(v)}`).then(() => true, e => { if (e.status === 404) return false; throw e; });
-        if (wanted) for (let n = 2; await taken(to); n++) to = `${m.at}-moved-${n}`;
+        if (wanted) for (let n = 2; await taken(to); n++) to = next(m.at, n);
         const here = !wanted && await taken(to);
         if (!wanted && !here && !m.fixed) throw httpError(409, `The volume ${to} is not on the other server. Choose to copy it.`);
         if (wanted || !here) { await docker('POST', '/volumes/create', { Name: to, ...m.volume }); made.volumes.push(to); }
@@ -1271,13 +1264,14 @@ async function movePrepare({ spec, copy }) {
         // it has to be here already: Docker would make an empty folder in its place without a word
         await drop(await reach({ Mounts: [{ Type: 'bind', Source: to, Target: '/homeport' }] }).catch(e => { throw /does not exist/.test(e.message) ? httpError(409, m.fixed ? `The app uses ${to} of its server, and the other server has none.` : `${to} is not on the other server. Choose to copy it, or make it there first.`) : e; }));
       } else {
-        const file = path.posix.basename(m.uses[0].into);
-        if (!m.dir && file !== path.posix.basename(m.at)) throw httpError(400, `${m.at} is a single file with another name inside the app: copy it by hand, then move the app without it.`);
+        const file = path.posix.basename(m.dir ? m.uses[0].into : m.at);
+        if (!m.dir && word === 'moved' && file !== path.posix.basename(m.uses[0].into)) throw httpError(400, `${m.at} is a single file with another name inside the app: copy it by hand, then move the app without it.`);
         for (let n = 2; ; n++) {
-          const id = await reach({ Binds: [m.dir ? `${to}:/homeport/${file}` : `${path.posix.dirname(to)}:/homeport`] });
-          if (m.dir ? !await filled(id, `/homeport/${file}`) : !await statIn(id, `/homeport/${file}`)) { helperOf[m.key] = id; break; }
+          const id = await reach({ Binds: [m.dir ? `${to}:/homeport/${file}` : `${path.posix.dirname(to)}:/homeport`] }), inside = `/homeport/${m.dir ? file : path.posix.basename(to)}`;
+          if (m.dir ? !await filled(id, inside) : !await statIn(id, inside)) { helperOf[m.key] = id; break; }
           await drop(id);
-          to = m.dir ? `${m.at.replace(/\/$/, '')}-moved-${n}` : path.posix.join(`${path.posix.dirname(m.at)}-moved-${n}`, path.posix.basename(m.at));
+          // a restore can name a single file anew; a move copies it under its name, so into a folder of its own
+          to = m.dir || word === 'restored' ? next(m.at.replace(/\/$/, ''), n) : path.posix.join(next(path.posix.dirname(m.at), n), path.posix.basename(m.at));
         }
       }
       at[m.key] = to;
@@ -1367,13 +1361,16 @@ function moveOut(id, at, res) {
 }
 function moveIn(id, req) {
   if (![...moves.values()].some(m => m.helpers.includes(id))) throw httpError(404, 'This move is no longer known here');
+  return putTar(id, '/homeport', req);
+}
+function putTar(id, at, from) {
   return new Promise((resolve, reject) => {
-    const out = http.request({ socketPath: SOCK, method: 'PUT', path: `/containers/${id}/archive?path=/homeport`, headers: { 'Content-Type': 'application/x-tar' } }, r => {
+    const out = http.request({ socketPath: SOCK, method: 'PUT', path: `/containers/${id}/archive?path=${encodeURIComponent(at)}`, headers: { 'Content-Type': 'application/x-tar' } }, r => {
       let text = '';
       r.on('data', c => { text += c; });
       r.on('end', () => { if (r.statusCode < 400) return resolve(); let m = text; try { m = JSON.parse(text).message; } catch {} reject(plain(httpError(502, m || `Docker error ${r.statusCode}`))); });
     });
-    pipeline(req, out).catch(e => setTimeout(() => reject(httpError(502, `The copy stopped: ${e.message}`)), 500)); // Docker's own answer says more, when there is one
+    pipeline(from, out).catch(e => setTimeout(() => reject(httpError(502, `The copy stopped: ${e.message}`)), 500)); // Docker's own answer says more, when there is one
   });
 }
 
@@ -1483,6 +1480,222 @@ function retarget(apps, hosts, used, host, ports) {
   });
 }
 
+/* backups */
+// An app's backup is one data/backups/<key>/<time>.tar.gz: homeport-backup.json, which is moveSpec's answer (it can hold
+// passwords), then homeport-files/<n>/ for each folder. It is written and read as a stream, so its size doesn't matter.
+// A restore is a move onto the same server: everything is made anew beside what is there, which is kept until it runs.
+// To keep them on another disk, mount that disk at Homeport's data/backups.
+const zlib = require('node:zlib');
+const BACKUPS = path.join(DATA, 'backups'), PLANS = path.join(DATA, 'backup-plans.json'), KEYS = path.join(DATA, 'backup-keys.json');
+const STOPPED = path.join(DATA, 'backup-stopped.json'); // { start: ids, names: { id: name } }: what a backup stopped or a restore set aside, put back if Homeport dies meanwhile
+const APPKEY = /^[sc]-[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/, BFILE = /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.tar\.gz$/; // s-<stack> or c-<container>
+const readObj = (file, none) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || none; } catch { return none; } };
+const readPlans = () => readObj(PLANS, {}), readKeys = () => readObj(KEYS, []);
+const validPlan = p => !!p && typeof p.on === 'boolean' && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) && Number.isInteger(p.keep) && p.keep >= 1 && p.keep <= 365 && lines(p.copy) && lines(p.skip);
+
+function backupFile(key, file) {
+  const at = path.join(BACKUPS, String(key), String(file));
+  if (!APPKEY.test(key) || !BFILE.test(file) || !fs.existsSync(at)) throw httpError(404, 'This backup is no longer here');
+  return at;
+}
+// Newest first. The time in a file's name is UTC.
+function backupsOf(key) {
+  let names = [];
+  try { names = fs.readdirSync(path.join(BACKUPS, key)); } catch {}
+  return names.filter(f => BFILE.test(f)).sort().reverse().map(file => ({ file, t: Date.parse(file.slice(0, 10) + 'T' + file.slice(11, 19).replace(/-/g, ':') + 'Z'), size: fs.statSync(path.join(BACKUPS, key, file)).size }));
+}
+function listBackups() {
+  const plans = readPlans();
+  let dirs = [];
+  try { dirs = fs.readdirSync(BACKUPS); } catch {}
+  return [...new Set([...dirs, ...Object.keys(plans)])].filter(k => APPKEY.test(k)).sort((a, b) => a.slice(2).localeCompare(b.slice(2)))
+    .map(key => ({ key, name: key.slice(2), plan: plans[key] || null, files: backupsOf(key) })).filter(a => a.files.length || a.plan);
+}
+
+// Backup Labs' keys: they read backups and nothing else, and only their hashes are kept.
+const hash = k => crypto.createHash('sha256').update(k).digest('hex');
+function addKey(name) {
+  if (typeof name !== 'string' || !name.trim() || name.length > 100) throw httpError(400, 'Invalid name');
+  const key = 'hpb_' + crypto.randomBytes(32).toString('hex');
+  writeJson(KEYS, [...readKeys().filter(k => k.name !== name), { name, hash: hash(key), t: Date.now() }], 0o600);
+  return key;
+}
+// Lets in a backup key or the admin password; says whether it was the password.
+function requireReader(req) {
+  const got = (req.headers.authorization || '').replace(/^Bearer /, '');
+  if (!/^hpb_[a-f0-9]{64}$/.test(got)) { requireAdmin(req); return true; }
+  if (!readKeys().some(k => k.hash === hash(got))) throw httpError(401, 'This key is no longer accepted');
+  return false;
+}
+
+async function appOf(key) {
+  if (key[0] === 's') return { stack: key.slice(2) };
+  const c = JSON.parse(await docker('GET', '/containers/json?all=1')).find(c => c.Names.includes('/' + key.slice(2)));
+  if (!c) throw httpError(404, 'This app is no longer on this server');
+  return { id: c.Id };
+}
+const room = () => { const s = fs.statfsSync(BACKUPS); return s.bavail * s.bsize; };
+// A container that never runs, only to reach folders of the server.
+const reachAll = async (image, mounts, ro) => JSON.parse(await docker('POST', '/containers/create', { Image: image, Entrypoint: ['true'], Cmd: [], Labels: { 'homeport.backup': '1' },
+  HostConfig: { NetworkMode: 'none', Mounts: mounts.map(([Type, Source], i) => ({ Type, Source, Target: `/homeport-files/${i}`, ReadOnly: ro })) } })).Id;
+
+// A folder's name before a move or a restore gave it another: what was ticked for it still holds. The page has the same.
+const firstName = k => k.replace(/-(moved|restored)-\d+(?=\/|$)/g, '');
+async function runBackup(j) {
+  const { key, auto } = j.body, plan = readPlans()[key], { signal } = j.stop;
+  const spec = await appOf(key).then(moveSpec).catch(e => { if (e.status === 404) j.gone = true; throw e; });
+  const { copy = [], skip = [] } = j.body.copy ? j.body : plan || {}, has = (list, k) => list.map(firstName).includes(firstName(k));
+  // a folder the app got since then goes by the same rule as in the page: its own ones are in
+  const take = spec.mounts.filter(m => !m.fixed && (has(copy, m.key) || m.own && !has(skip, m.key)));
+  const dirs = take.filter(m => m.dir), dir = path.join(BACKUPS, key);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const enough = () => { if (room() < 512 * 1024 ** 2) throw httpError(507, 'There is not enough free space on the server for another backup.'); };
+  enough();
+  const tmp = path.join(dir, '.part'), gz = tmp + '.gz', drop = () => [tmp, gz].forEach(f => fs.rmSync(f, { force: true })), ran = spec.containers.filter(c => c.running), notes = [];
+  let helper;
+  try {
+    if (dirs.length) helper = await reachAll(spec.containers[0].imageId, dirs.map(m => [m.type, m.at]), true);
+    // stopped while copied, so a database's files are consistent
+    writeJson(STOPPED, { start: ran.map(c => c.id) });
+    for (const c of [...ran].reverse()) { signal.throwIfAborted(); await docker('POST', `/containers/${c.id}/stop`); }
+    const meta = { homeport: 2, spec, copy: take.map(m => m.key), dirs: dirs.map(m => m.key), files: {} };
+    for (const m of take) if (!m.dir) meta.files[m.key] = (await dockerBytes('GET', `/containers/${spec.containers.find(c => c.name === m.uses[0].name).id}/archive?path=${encodeURIComponent(m.uses[0].into)}`, null, 16 * 1024 ** 2)).toString('base64');
+    await pipeline(async function* () {
+      yield* tarEntry('homeport-backup.json', Buffer.from(JSON.stringify(meta)));
+      if (!helper) { yield Buffer.alloc(1024); return; }
+      let next = 0;
+      for await (const c of await archive(helper, '/homeport-files')) {
+        if (j.copied >= next) { enough(); next = j.copied + 64 * 1024 ** 2; }
+        j.copied += c.length; yield c;
+      }
+    }, fs.createWriteStream(tmp, { mode: 0o600 }), { signal });
+  } catch (e) { drop(); throw signal.aborted ? httpError(400, 'Cancelled.') : plain(e); }
+  finally {
+    for (const c of ran) await docker('POST', `/containers/${c.id}/start`).catch(e => notes.push(`${c.name} did not start again, start it by hand: ${e.message}`));
+    fs.rmSync(STOPPED, { force: true });
+    if (helper) await docker('DELETE', `/containers/${helper}?force=1&v=1`).catch(() => {});
+    if (notes.length) { drop(); throw httpError(502, notes.join('\n')); }
+  }
+  // made smaller only now: on a slow processor that takes far longer than the copy, and the app already runs again
+  j.step = 'pack';
+  try {
+    await pipeline(fs.createReadStream(tmp), zlib.createGzip({ level: 1 }), fs.createWriteStream(gz, { mode: 0o600 }), { signal });
+    fs.renameSync(gz, path.join(dir, new Date().toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-') + '.tar.gz'));
+  } catch (e) { throw signal.aborted ? httpError(400, 'Cancelled.') : plain(e); }
+  finally { drop(); }
+  if (auto && plan) for (const f of backupsOf(key).slice(plan.keep)) fs.unlinkSync(path.join(dir, f.file));
+}
+function archive(id, at) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ socketPath: SOCK, path: `/containers/${id}/archive?path=${encodeURIComponent(at)}` }, r => {
+      if (r.statusCode < 400) return resolve(r);
+      r.resume(); reject(httpError(502, `Docker error ${r.statusCode} reading ${at}`));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+// A backup's settings, and the stream of what comes after them.
+async function openBackup(file) {
+  const bad = httpError(400, 'This is not a Homeport backup file.');
+  const fd = fs.openSync(file, 'r'), two = Buffer.alloc(2);
+  fs.readSync(fd, two); fs.closeSync(fd);
+  let src = fs.createReadStream(file);
+  if (two[0] === 0x1f && two[1] === 0x8b) { const z = zlib.createGunzip(); pipeline(src, z).catch(() => {}); src = z; } // its error reaches whoever reads z
+  const it = src[Symbol.asyncIterator]();
+  let buf = Buffer.alloc(0);
+  const need = async n => {
+    const got = [buf];
+    for (let have = buf.length; have < n;) { const { value, done } = await it.next(); if (done) throw bad; got.push(value); have += value.length; }
+    buf = Buffer.concat(got);
+  };
+  try {
+    await need(512);
+    const size = parseInt(buf.toString('latin1', 124, 136), 8);
+    if (!/^homeport-backup\.json\0/.test(buf.toString('latin1', 0, 100)) || !(size <= 256 * 1024 ** 2)) throw bad;
+    const end = 512 + Math.ceil(size / 512) * 512;
+    await need(end);
+    const meta = JSON.parse(buf.toString('utf8', 512, 512 + size));
+    const s = meta.spec;
+    if (meta.homeport !== 1 && !(meta.homeport === 2 && s && Array.isArray(s.containers) && s.containers.length && Array.isArray(s.mounts) && lines(meta.copy) && lines(meta.dirs))) throw bad;
+    return { meta, close: () => src.destroy(), rest: async function* () { yield buf.subarray(end); for (;;) { const { value, done } = await it.next(); if (done) return; yield value; } } };
+  } catch { src.destroy(); throw bad; }
+}
+async function runRestore(j) {
+  const { meta, rest, close } = await openBackup(j.upload);
+  if (meta.homeport === 1) { close(); return restore(fs.readFileSync(j.upload)); }
+  const { spec } = meta, api = (method, id, path) => docker(method, `/containers/${id}${path}`);
+  // what it takes the place of: kept under another name, stopped, until the restored one runs
+  const old = JSON.parse(await docker('GET', '/containers/json?all=1')).filter(c => spec.stack ? (c.Labels || {})['com.docker.compose.project'] === spec.stack : c.Names.includes('/' + spec.containers[0].name));
+  if (old.some(c => isSelf(c.Id))) { close(); throw httpError(400, 'Homeport cannot move or back up itself'); }
+  const nameOf = c => c.Names[0].slice(1), ran = old.filter(c => c.State === 'running'), renamed = [];
+  let made;
+  try {
+    writeJson(STOPPED, { start: ran.map(c => c.Id), names: Object.fromEntries(old.map(c => [c.Id, nameOf(c)])) });
+    for (const c of ran) await api('POST', c.Id, '/stop');
+    for (const c of old) { await api('POST', c.Id, `/rename?name=${encodeURIComponent(nameOf(c) + '-before-restore')}`); renamed.push(c); }
+    const prep = await movePrepare({ spec, copy: meta.copy }, old.map(c => c.Id), 'restored');
+    made = { token: prep.token, ...moves.get(prep.token) };
+    for (const [key, tar] of Object.entries(meta.files)) await putTar(prep.helpers[key], '/homeport', [tarRename(Buffer.from(tar, 'base64'), path.posix.basename(prep.at[key]))]);
+    if (meta.dirs.length) {
+      const id = await reachAll(spec.containers[0].image, meta.dirs.map(k => [k.split(':')[0], prep.at[k]]), false);
+      made.helpers.push(id);
+      await putTar(id, '/', (async function* () { for await (const c of rest()) { j.copied += c.length; yield c; } })());
+    }
+    await moveFinish(prep.token);
+    j.moved = Object.entries(prep.ports).map(([a, z]) => `${a} → ${z}`);
+  } catch (e) {
+    const notes = [];
+    if (made) { moves.delete(made.token); const left = await undoMade(made); if (left.length) notes.push(`Left on the server: ${left.join(', ')}.`); }
+    for (const c of renamed) await api('POST', c.Id, `/rename?name=${encodeURIComponent(nameOf(c))}`).catch(x => notes.push(`${nameOf(c)}: ${x.message}`));
+    for (const c of ran) await api('POST', c.Id, '/start').catch(x => notes.push(`${nameOf(c)} did not start again, start it by hand: ${x.message}`));
+    throw httpError(502, [e.message.replace(/the other server/g, 'this server'), old.length ? 'Nothing was restored: the app is as it was.' : 'Nothing was restored.', ...notes].join('\n'));
+  } finally { close(); fs.rmSync(STOPPED, { force: true }); }
+  for (const c of old) await api('DELETE', c.Id, '?force=1');
+}
+// A backup file sent by the page: kept until its job is over.
+async function restoreUpload(req) {
+  fs.mkdirSync(BACKUPS, { recursive: true, mode: 0o700 });
+  if (+req.headers['content-length'] > room() - 512 * 1024 ** 2) throw httpError(507, 'There is not enough free space on the server for this file.');
+  const file = path.join(BACKUPS, `.upload-${crypto.randomBytes(8).toString('hex')}`);
+  try {
+    await pipeline(req, fs.createWriteStream(file, { mode: 0o600 }));
+    const { meta, close } = await openBackup(file);
+    close();
+    return addJob({ kind: 'restore', body: { name: meta.homeport === 1 ? String((meta.settings || {}).name) : String(meta.spec.name) } }, file);
+  } catch (e) { fs.rmSync(file, { force: true }); throw e; }
+}
+
+// Every minute: the apps whose time it is, each once a day (see autoTick). They wait in the installs' queue.
+const backupDay = {};
+const due = (time, now) => { const [h, m] = time.split(':').map(Number), late = now.getHours() * 60 + now.getMinutes() - (h * 60 + m); return late >= 0 && late < 10; };
+function backupTick() {
+  const now = new Date(), day = now.toDateString();
+  for (const [key, p] of Object.entries(readPlans())) {
+    if (!APPKEY.test(key) || !validPlan(p) || !p.on || backupDay[key] === day || !due(p.time, now)) continue;
+    backupDay[key] = day;
+    const was = jobs.findIndex(j => j.key === key && j.state === 'failed'); // last night's failure gives way to tonight's
+    if (was >= 0) jobs.splice(was, 1);
+    addJob({ kind: 'backup', body: { key, auto: true } }).key = key;
+  }
+}
+// After Homeport itself was stopped in the middle of a backup: the app it had stopped runs again, and half files go.
+async function afterBackup() {
+  const { start = [], names = {} } = readObj(STOPPED, {}), say = e => console.error('putting an app back failed:', e.message);
+  const all = JSON.parse(await docker('GET', '/containers/json?all=1'));
+  // one with the name of a container set aside is the unfinished restore's. ponytail: the folders it had begun to fill stay, under their new names
+  for (const c of all) if (Object.values(names).some(n => c.Names.includes('/' + n)) && !names[c.Id]) await docker('DELETE', `/containers/${c.Id}?force=1`).catch(say);
+  for (const c of all) if (names[c.Id] && !c.Names.includes('/' + names[c.Id])) await docker('POST', `/containers/${c.Id}/rename?name=${encodeURIComponent(names[c.Id])}`).catch(say);
+  for (const id of start) await docker('POST', `/containers/${id}/start`).catch(say);
+  fs.rmSync(STOPPED, { force: true });
+  let dirs = [];
+  try { dirs = fs.readdirSync(BACKUPS); } catch {}
+  for (const f of dirs.flatMap(d => d.startsWith('.upload-') ? [d] : [d + '/.part', d + '/.part.gz'])) fs.rmSync(path.join(BACKUPS, f), { force: true });
+  // those that only stood in for a folder, a move's too: whoever made them is gone
+  for (const c of all.filter(c => ['homeport.backup', 'homeport.move'].some(l => (c.Labels || {})[l]))) await docker('DELETE', `/containers/${c.Id}?force=1&v=1`);
+}
+
 async function handle(req, res) {
   const send = (code, body, type = 'application/json') => {
     res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -1533,7 +1746,7 @@ async function handle(req, res) {
   const jb = url.match(/^\/api\/jobs(?:\/(\d+))?$/);
   if (jb && req.method === 'DELETE') {
     requireAdmin(req);
-    const mv = jb[1] && jobs.find(j => j.id === jb[1] && j.kind === 'move' && j.state === 'running');
+    const mv = jb[1] && jobs.find(j => j.id === jb[1] && j.stop && j.state === 'running');
     if (mv && !mv.sure) mv.stop.abort();
     // one waiting or finished install, or every finished one; a running one can't be stopped halfway
     for (let i = jobs.length - 1; i >= 0; i--) if (jobs[i].state !== 'running' && (jb[1] ? jobs[i].id === jb[1] : jobs[i].state !== 'queued')) jobs.splice(i, 1);
@@ -1573,18 +1786,32 @@ async function handle(req, res) {
     writeJson(SCHED, sch);
     return send(200, sch);
   }
-  if (req.method === 'POST' && url === '/api/restore') {
-    requireAdmin(req);
-    const r = await restore(await readBytes(req, BACKUP_MAX + 1e6));
-    await resample();
-    return send(200, r);
+  if (req.method === 'POST' && url === '/api/restore') { requireAdmin(req); return send(200, jobView(await restoreUpload(req))); }
+  if (get && url === '/api/backups') {
+    const admin = requireReader(req);
+    return send(200, { apps: listBackups(), now: clock(new Date()), ...(admin && { keys: readKeys().map(k => ({ name: k.name, t: k.t })) }) });
   }
-  const bk = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/backup$/);
-  if (bk && get) {
-    requireAdmin(req); // settings can hold secrets
-    const buf = await backup(bk[1]);
-    res.writeHead(200, { 'Content-Type': 'application/x-tar', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
-    return res.end(buf);
+  if (req.method === 'POST' && url === '/api/backups/key') { requireAdmin(req); return send(200, { key: addKey((await readJson(req) || {}).name) }); }
+  if (req.method === 'DELETE' && url === '/api/backups/key') {
+    requireAdmin(req);
+    writeJson(KEYS, readKeys().filter(k => k.name !== query().name), 0o600);
+    return send(200, { ok: true });
+  }
+  const pl = url.match(/^\/api\/backups\/([^/]+)\/plan$/);
+  if (pl && req.method === 'PUT') {
+    requireAdmin(req);
+    const b = await readJson(req), plan = b && { on: b.on, time: b.time, keep: b.keep, copy: b.copy, skip: b.skip };
+    if (!APPKEY.test(pl[1]) || !validPlan(plan)) return send(400, { error: 'Invalid backup settings' });
+    writeJson(PLANS, { ...readPlans(), [pl[1]]: plan });
+    return send(200, plan);
+  }
+  const bf = url.match(/^\/api\/backups\/([^/]+)\/([^/]+)$/);
+  if (bf && (get || req.method === 'DELETE')) {
+    if (get) requireReader(req); else requireAdmin(req);
+    const file = backupFile(bf[1], bf[2]);
+    if (!get) { fs.unlinkSync(file); return send(200, { ok: true }); }
+    res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': fs.statSync(file).size, 'Cache-Control': 'no-store' });
+    return pipeline(fs.createReadStream(file), res).catch(() => res.destroy());
   }
   const au = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/auto$/);
   if (au && req.method === 'PUT') {
@@ -1674,7 +1901,9 @@ if (require.main === module && helper) {
   server.listen(PORT, () => console.log(`Homeport on http://localhost:${PORT}`));
   const tick = () => sample().catch(e => console.error('sample failed:', e.message));
   tick(); setInterval(tick, EVERY);
-  setInterval(autoTick, 60e3);
+  setInterval(autoTick, 60e3); setInterval(backupTick, 60e3);
+  jobsRunning = true; // nothing from the queue until what was cut off is put back
+  afterBackup().catch(e => console.error('after a backup:', e.message)).finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
