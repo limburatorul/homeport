@@ -370,5 +370,9 @@
   "Restore {name} as it was on {date}? If it is installed now, the restored one takes its place. Its present folders and volumes stay on the server, beside the restored ones.": "{name} {date} tarihindeki haline geri yüklensin mi? Şu anda yüklüyse yerini geri yüklenen alır. Şimdiki klasörleri ve birimleri, geri yüklenenlerin yanında sunucuda kalır.",
   "Its settings are always in the backup, passwords included. The app is stopped while its files are copied, then starts again.": "Ayarları, parolalar dahil, her zaman yedektedir. Dosyaları kopyalanırken uygulama durdurulur, sonra yeniden başlar.",
   "Backups are kept on the server, in Homeport's data folder. To have them on your PC or another disk too, connect Backup Labs to this Homeport: in Backup Labs, choose Homeport when you add what to back up.": "Yedekler sunucuda, Homeport'un veri klasöründe tutulur. Bilgisayarınızda veya başka bir diskte de olmaları için Backup Labs'i bu Homeport'a bağlayın: Backup Labs'te yedeklenecekleri eklerken Homeport'u seçin.",
-  "Compressing the backup; the app runs again": "Yedek sıkıştırılıyor; uygulama yeniden çalışıyor"
+  "Compressing the backup; the app runs again": "Yedek sıkıştırılıyor; uygulama yeniden çalışıyor",
+  "Not in the backup: {folders}. Tick them to have their files in it.": "Yedekte yok: {folders}. Dosyalarının yedeğe girmesi için işaretleyin.",
+  "On a network share or another storage, so only the settings are copied: {volumes}.": "Ağ paylaşımında veya başka bir depolamada olduğu için yalnızca ayarlar kopyalanır: {volumes}.",
+  "The app may keep files inside its container, not in a folder. They are not copied, and any update of the app loses them: {places}": "Uygulama, dosyalarını bir klasörde değil kapsayıcının içinde tutuyor olabilir. Bunlar kopyalanmaz ve uygulamanın her güncellemesinde kaybolur: {places}",
+  "Checking the backup file…": "Yedek dosyası denetleniyor…"
 }

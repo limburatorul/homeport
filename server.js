@@ -57,15 +57,18 @@ function valid(c) {
 }
 
 function writeConfig(c) {
+  writeSafe(CONFIG, JSON.stringify(c, null, 2));
+}
+// Whole or not at all, a power cut included: on the disk first, then under its name.
+function writeSafe(file, text, mode) {
   fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(CONFIG + '.tmp', JSON.stringify(c, null, 2));
-  fs.renameSync(CONFIG + '.tmp', CONFIG); // atomic: a crash mid-write never leaves half a config
+  const fd = fs.openSync(file + '.tmp', 'w', mode);
+  try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(file + '.tmp', file);
 }
 
 function writeJson(file, v, mode) {
-  fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(file + '.tmp', JSON.stringify(v), { mode });
-  fs.renameSync(file + '.tmp', file);
+  writeSafe(file, JSON.stringify(v), mode);
 }
 // Apps that update themselves: container names, kept apart from the page's config.
 const AUTO = path.join(DATA, 'auto-update.json');
@@ -626,11 +629,13 @@ function portable(c, old) {
 // Recreate a container: with no `edit` it only moves to the newer image, with `edit` (install-form shape) it also takes
 // the new settings. The old container is kept until the new one starts.
 async function recreate(id, edit) {
+  await ready;
   const c = JSON.parse(await docker('GET', `/containers/${id}/json`));
   if (isSelf(c.Id) && !helper) {
     if (!edit) await pull(withTag(c.Config.Image)); // here, where the page sees its progress; the helper then finds it pulled
     return recreateSelf(c, edit);
   }
+  if (!helper) keeps(c);
   const old = JSON.parse(await docker('GET', `/images/${c.Image}/json`)).Config || {};
   const spec = edit && installSpec(edit);
   if (!spec || spec.ref !== withTag(c.Config.Image)) await pull(spec ? spec.ref : withTag(c.Config.Image));
@@ -648,19 +653,49 @@ async function recreate(id, edit) {
   }
 
   const name = c.Name.replace(/^\//, ''), q = encodeURIComponent(name), parked = `${name}-old-${Date.now().toString(36)}`;
-  if (c.State.Running) await docker('POST', `/containers/${id}/stop`);
-  await docker('POST', `/containers/${id}/rename?name=${parked}`);
+  // Homeport's own helper has no data folder to note it in
+  const release = helper ? () => {} : hold([c.Id]), undo = helper ? () => {} : mark({ start: c.State.Running ? [c.Id] : [], names: { [c.Id]: name } });
   try {
+    if (c.State.Running) await stop(c.Id);
+    await docker('POST', `/containers/${id}/rename?name=${parked}`);
     const created = JSON.parse(await docker('POST', `/containers/create?name=${q}`, { ...cfg, HostConfig: host, NetworkingConfig: { EndpointsConfig: nets } }));
     if (c.State.Running) await docker('POST', `/containers/${created.Id}/start`);
   } catch (e) {
-    // Put the old container back exactly as it was.
-    await docker('DELETE', `/containers/${q}?force=1`).catch(() => {});
-    await docker('POST', `/containers/${id}/rename?name=${q}`);
-    if (c.State.Running) await docker('POST', `/containers/${id}/start`);
+    // Put the old container back exactly as it was. The one with its name now is the new one, or itself if it never got to be renamed.
+    await insist(async () => {
+      const now = await inspect(q).catch(x => { if (x.status === 404) return null; throw x; });
+      if (now && now.Id !== c.Id) await docker('DELETE', `/containers/${now.Id}?force=1`);
+      if (!now || now.Id !== c.Id) await docker('POST', `/containers/${id}/rename?name=${q}`);
+      if (c.State.Running) await docker('POST', `/containers/${id}/start`);
+    });
     throw httpError(502, `It failed and the old container was restored: ${e.message}`);
-  }
+  } finally { undo(); release(); }
   await docker('DELETE', `/containers/${id}?force=1`);
+}
+
+// Containers being worked on: started, stopped or removed meanwhile, their files would be copied half written.
+const held = new Set();
+function hold(ids) {
+  if (ids.some(id => held.has(id))) throw httpError(409, 'This app is being backed up, restored or updated. Try again when that is done.');
+  ids.forEach(id => held.add(id));
+  return () => ids.forEach(id => held.delete(id));
+}
+// What was stopped or set aside: { start: ids, names: { id: name } }, put back at the next start if Homeport dies meanwhile.
+const STOPPED = path.join(DATA, 'backup-stopped.json'), marks = new Set();
+function mark(m) {
+  marks.add(m); writeJson(STOPPED, [...marks]);
+  return () => { marks.delete(m); marks.size ? writeJson(STOPPED, [...marks]) : fs.rmSync(STOPPED, { force: true }); };
+}
+// Putting an app back is tried for a while: when the whole server goes down, Docker refuses before Homeport is stopped too,
+// and what was noted with mark() must still be there after the restart.
+async function insist(f) {
+  for (let i = 0; ; i++) try { return await f(); } catch (e) { if (e.status === 404 || i > 4) throw e; await new Promise(r => setTimeout(r, 4000)); }
+}
+// Time to close its files: Docker's 10 seconds are short for a big database, which is then killed. A container's own longer time stays.
+const stop = async id => { const own = (await inspect(id)).Config.StopTimeout || 0; return docker('POST', `/containers/${id}/stop?t=${own < 0 ? own : Math.max(60, own)}`); };
+// Docker deletes a container started with --rm, and its unnamed volumes, the moment it stops.
+function keeps(c) {
+  if (c.HostConfig.AutoRemove) throw httpError(400, `${(c.Name || '').slice(1)} was started with --rm: Docker deletes it, with the data it keeps in it, as soon as it stops. Install it without --rm first.`);
 }
 
 // [address:]host:container[/udp]; the address (IPv4, or IPv6 in brackets) limits where the port is published.
@@ -836,6 +871,7 @@ function untar(buf) {
     if (h.every(b => b === 0)) break;
     const name = h.toString('utf8', 0, 100).replace(/\0.*$/s, '');
     const size = parseInt(h.toString('utf8', 124, 136).replace(/\0.*$/s, '').trim(), 8) || 0;
+    if (i + 512 + size > buf.length) throw httpError(400, 'This backup file is damaged or not whole.');
     out[name] = buf.subarray(i + 512, i + 512 + size);
     i += 512 + Math.ceil(size / 512) * 512;
   }
@@ -880,10 +916,10 @@ async function restore(buf) {
   try { await pull(spec.ref); } catch (e) { throw plain(e); }
   const created = JSON.parse(await docker('POST', `/containers/create?name=${spec.name}`, { Image: spec.ref, ...spec.body }));
   // each folder's archive goes back where it came from; Docker's archive holds the folder itself, so it lands in its parent
-  for (const d of meta.data || []) {
-    if (!files[d.file] || typeof d.into !== 'string' || !d.into.startsWith('/')) continue;
+  try { for (const d of meta.data || []) {
+    if (!files[d.file] || typeof d.into !== 'string' || !d.into.startsWith('/')) throw httpError(400, 'This backup file is damaged or not whole.');
     await dockerBytes('PUT', `/containers/${created.Id}/archive?path=${encodeURIComponent(path.posix.dirname(d.into))}`, files[d.file]);
-  }
+  } } catch (e) { await docker('DELETE', `/containers/${created.Id}?force=1`).catch(() => {}); throw e; }
   await docker('POST', `/containers/${created.Id}/start`);
   return { id: created.Id, name: s.name };
 }
@@ -985,7 +1021,7 @@ async function runJobs() {
       addTile(j);
       j.state = 'done'; // last, so whoever sees it done also sees its address
     } catch (e) { j.state = 'failed'; j.error = e.message; if (j.body.auto) console.error(`backup of ${j.name} failed:`, e.message); }
-    if (j.body.auto && (j.state === 'done' || j.gone)) jobs.splice(jobs.indexOf(j), 1); // the nightly ones speak only when something is wrong
+    if (j.body.auto && (j.state === 'done' && !j.note || j.gone)) jobs.splice(jobs.indexOf(j), 1); // the nightly ones speak only when something is wrong
     if (j.upload && path.dirname(j.upload) === BACKUPS) fs.rmSync(j.upload, { force: true }); // an uploaded one; those kept are in a folder of their app's
     delete j.body; // it can hold passwords in its options; nothing needs it now
     await resample().catch(() => {});
@@ -1042,7 +1078,7 @@ function saveTile(t, url, hosts, twin) {
 }
 function jobView(j) {
   const v = { id: j.id, kind: j.kind, name: j.name, state: j.state, error: j.error, url: j.url, moved: !!j.result && Object.keys(j.result.moved || {}).length > 0 };
-  if (j.kind === 'backup' || j.kind === 'restore') Object.assign(v, { step: j.step, copied: j.copied, ports: j.moved, moved: false, cancel: j.kind === 'backup' && j.state === 'running' });
+  if (j.kind === 'backup' || j.kind === 'restore') Object.assign(v, { step: j.step, copied: j.copied, note: j.note, ports: j.moved, moved: false, cancel: j.kind === 'backup' && j.state === 'running' });
   if (j.kind === 'move') Object.assign(v, { step: j.step, copied: j.copied, note: j.note, ports: j.moved, moved: false, cancel: j.state === 'running' && !j.sure && j.step !== 'undo' });
   if (j.state === 'running') {
     v.done = v.total = 0;
@@ -1065,6 +1101,11 @@ async function installStack(b) {
   const taken = await takenPorts();
   let text = b.compose;
   if (moveData(text, '') !== text) text = moveData(text, await dataDir());
+  // where a restore or a move left its data, while that is still there; compose passes over a volume no service uses
+  const again = readObj(RENAMED, {})[b.name] || { volumes: {}, folders: {} }, own = path.join(dir, 'renamed.yaml'), volumes = [];
+  for (const [first, now] of Object.entries(again.folders)) if (!(await look([['bind', now]], 'peek'))[0].gone) text = text.replace(new RegExp(`(^|[\\s"'])${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[:"'\\s]|$)`, 'gm'), (_, before) => before + now);
+  for (const [key, now] of Object.entries(again.volumes)) if (await docker('GET', `/volumes/${encodeURIComponent(now)}`).then(() => true, e => { if (e.status === 404) return false; throw e; })) volumes.push(`  ${JSON.stringify(key)}:\n    name: ${JSON.stringify(now)}\n`);
+  if (volumes.length) fs.writeFileSync(own, 'volumes:\n' + volumes.join('')); else fs.rmSync(own, { force: true });
   const moved = {};
   // ponytail: images written with ${VARIABLES} are left to compose to pull, without progress.
   for (const m of new Set([...text.matchAll(/^[ \t]*image:[ \t]*["']?([^\s"'#]+)/gm)].map(m => m[1]).filter(i => !i.includes('$') && IMAGE.test(i)))) {
@@ -1072,7 +1113,7 @@ async function installStack(b) {
   }
   for (let tries = 0; ; tries++) {
     fs.writeFileSync(file, text);
-    try { await compose(['-p', b.name, '-f', file, 'up', '-d', '--quiet-pull']); break; }
+    try { await compose(['-p', b.name, '-f', file, ...(volumes.length ? ['-f', own] : []), 'up', '-d', '--quiet-pull']); break; }
     catch (e) {
       const fix = tries < 10 && fixCompose(text, e.message, taken);
       if (!fix) throw plain(e);
@@ -1103,19 +1144,6 @@ const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
 const SYSTEM = /^\/$|^\/(dev|proc|sys|run|var\/run)(\/|$)|^\/etc\/(localtime|timezone|hostname|hosts|resolv\.conf|machine-id)$/;
 
-// What a container has inside at a path: null when there is nothing. Go's file mode: the top bit is a folder's, 24 a socket's.
-function statIn(id, at) {
-  return new Promise((resolve, reject) => {
-    const req = http.request({ socketPath: SOCK, method: 'HEAD', path: `/containers/${id}/archive?path=${encodeURIComponent(at)}` }, res => {
-      res.resume();
-      let mode = 0;
-      try { mode = JSON.parse(Buffer.from(res.headers['x-docker-container-path-stat'], 'base64')).mode; } catch { return resolve(null); }
-      resolve({ dir: mode >= 2 ** 31, socket: Math.floor(mode / 2 ** 24) % 2 === 1 });
-    });
-    req.on('error', reject);
-    req.end();
-  });
-}
 // Whether a folder in a container holds anything: its archive starts with the folder itself, then what is in it.
 function filled(id, at) {
   return new Promise((resolve, reject) => {
@@ -1146,12 +1174,175 @@ function tarNames(buf, max) {
 const inspect = id => docker('GET', `/containers/${encodeURIComponent(id)}/json`).then(JSON.parse);
 const dataOrDefault = () => dataDir().catch(() => '/DATA');
 
-// Which folders are the app's own, ticked at first to be copied: the stores' and those named after it. The rest (films,
-// photos) may be huge or shared, so it is for the user to say.
+// Which folders are surely the app's own: the stores' and those named after it.
 function ownFolder(at, names, root) {
   if ([root, '/DATA'].some(r => at.startsWith(r + '/AppData/')) || /\/(appdata|docker|containers?)\//i.test(at)) return true;
   const parts = at.toLowerCase().split('/');
   return names.some(n => n.length > 2 && parts.some(p => p.includes(n.toLowerCase())));
+}
+// Any other is ticked too, unless it is big, used by other apps as well, or a library by its name: those are for the user to say.
+const LIBRARY = /\/(media|movies?|films?|tv|shows|series|music|photos?|pictures|videos?|downloads?|torrents?|usenet|books|audiobooks|podcasts|comics|roms|games)(\/|$)/i, BIG = 20 * 1024 ** 3;
+
+/* Docker leaves a file it can't read out of a copy without a word, and ends a copy it had to stop as if it were whole. So
+   what is in a folder is listed first by a program of ours, the copy is counted as it goes by, and the new folder is
+   listed too: nothing starts from a copy, and nothing is deleted, until they agree. */
+// A tally doesn't depend on the order: files, bytes, the sum of a hash for each name, kind, size and link, and one with the times too.
+const tally = () => ({ files: 0, bytes: 0, sum: 0, live: 0 });
+function count(t, kind, name, size, mtime, link) {
+  const h = require('node:crypto').createHash('sha256').update([kind, name, size, link].join('\0'), 'latin1').digest().readUIntBE(0, 6);
+  t.files++; t.bytes += size;
+  t.sum = (t.sum + h) % 2 ** 48;
+  t.live = (t.live + h + Math.max(0, mtime) * 1000003) % 2 ** 48; // Docker writes a time before 1970 as 1970
+}
+// Runs apart, as `node -e`: in a helper container the folders are mounted into, or on the server itself when Homeport isn't in one.
+// 'peek' only gives each folder's size, for a second and a half, and says what can't be read (`bad`); otherwise that is an error.
+function walk([mode, ...roots]) {
+  const fs = require('node:fs'), peek = mode === 'peek';
+  let until = Infinity;
+  const at = p => Buffer.from(p, 'latin1'), lstat = p => fs.lstatSync(p, { bigint: true }), gone = e => { if (e.code !== 'ENOENT') throw e; };
+  const one = r => {
+    if (peek) until = Date.now() + 1500;
+    const root = Buffer.from(r).toString('latin1'), top = fs.statSync(r), disk = fs.statfsSync(r), t = tally(), seen = new Map();
+    const out = { dir: top.isDirectory(), socket: top.isSocket(), ram: [0x01021994, 0x858458f6].includes(disk.type), dev: top.dev, free: disk.bavail * disk.bsize };
+    // folder by folder, by name: Docker's own order, so the same one of several hard links is the file
+    const visit = (p, name) => {
+      if (Date.now() > until) { out.more = true; return; }
+      let st; try { st = lstat(at(p)); } catch (e) { return gone(e); }
+      if (st.isSocket()) return; // no copy holds them; the app makes them anew
+      if (st.isDirectory()) {
+        if (name) count(t, 'D', name, 0, 0, '');
+        let names; try { names = fs.readdirSync(at(p), { encoding: 'latin1' }); } catch (e) { return gone(e); }
+        for (const n of names.sort()) { visit(p + '/' + n, name ? name + '/' + n : n); if (out.more) return; }
+        return;
+      }
+      const key = `${st.dev}:${st.ino}`;
+      if (!st.isSymbolicLink() && st.nlink > 1n) { if (seen.has(key)) return count(t, 'H', name, 0, 0, seen.get(key)); seen.set(key, name); }
+      if (st.isSymbolicLink()) return count(t, 'L', name, 0, 0, fs.readlinkSync(at(p), 'latin1'));
+      if (!st.isFile()) return count(t, 'O', name, 0, 0, '');
+      count(t, 'F', name, Number(st.size), Number(st.mtimeNs / 1000000000n), '');
+    };
+    if (!out.socket) visit(root, '');
+    return { ...out, ...t };
+  };
+  console.log(JSON.stringify(roots.map(r => { try { return one(r); } catch (e) { if (peek) return { dir: true, bad: e.code || e.message }; throw e; } })));
+}
+const WALK = `${tally.toString().replace(/^/, 'const tally = ')};${count};(${walk})(process.argv.slice(1))`;
+// What is in folders and volumes ([type, name] each) of this server; `gone: true` for a folder that isn't there.
+async function look(mounts, mode = 'whole') {
+  if (!mounts.length) return [];
+  const self = await docker('GET', `/containers/${SELF}/json`).then(JSON.parse).catch(e => { if (e.status === 404) return null; throw e; });
+  const read = text => { try { return JSON.parse(text); } catch { throw httpError(502, `The folders could not be read: ${text.trim().split('\n').find(l => /^Error|EACCES|EIO/.test(l)) || text.trim().slice(-300)}`); } };
+  if (!self) { // on the server itself
+    const at = await Promise.all(mounts.map(async ([type, m]) => { if (type === 'bind') return m; const v = JSON.parse(await docker('GET', `/volumes/${encodeURIComponent(m)}`)); return hostFolder(v) || v.Mountpoint; }));
+    const here = at.map(p => fs.existsSync(p)), found = at.filter((_, i) => here[i]);
+    const said = !found.length ? [] : read(await new Promise(done => execFile(process.execPath, ['-e', WALK, mode, ...found], { maxBuffer: 2 ** 26 }, (e, out, err) => done(e ? err || e.message : out))));
+    return here.map(yes => yes ? said.shift() : { gone: true });
+  }
+  const gone = new Set();
+  for (;;) {
+    const on = mounts.filter((_, i) => !gone.has(i));
+    let id;
+    try {
+      if (on.length) ({ Id: id } = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: ['node', '-e', WALK, mode, ...on.map((_, i) => `/look/${i}`)], Cmd: [], User: '0', Labels: { 'homeport.backup': '1' },
+        HostConfig: { NetworkMode: 'none', SecurityOpt: ['label=disable'], Mounts: on.map(([Type, Source], i) => ({ Type, Source, Target: `/look/${i}`, ReadOnly: true })) } })));
+      if (id) await docker('POST', `/containers/${id}/start`);
+      if (id) await docker('POST', `/containers/${id}/wait`);
+      const said = id ? read(demux(await docker('GET', `/containers/${id}/logs?stdout=1&stderr=1`, null, true))) : [];
+      return mounts.map((_, i) => gone.has(i) ? { gone: true } : said.shift());
+    } catch (e) {
+      const miss = mounts.findIndex(([t, at], i) => t === 'bind' && !gone.has(i) && /does not exist/.test(e.message) && e.message.trim().endsWith(': ' + at));
+      if (miss < 0) throw e;
+      gone.add(miss);
+    } finally { if (id) await docker('DELETE', `/containers/${id}?force=1&v=1`).catch(() => {}); }
+  }
+}
+// The same tallies from a tar going by: `seen(name)` gives the tally a file belongs to and its name there. What comes out is
+// the tar without its end, so several can follow each other. One that stops before its end is an error, however it stopped.
+async function* tarBody(src, seen) {
+  const num = b => b[0] & 0x80 ? Number(BigInt.asIntN(88, BigInt('0x' + b.subarray(1).toString('hex')))) : parseInt(b.toString('latin1').replace(/\0.*$/s, '').trim() || '0', 8);
+  const str = b => { const i = b.indexOf(0); return b.toString('latin1', 0, i < 0 ? b.length : i); };
+  let head = Buffer.alloc(0), left = 0, note = null, pax = {}, ended = false;
+  const entry = h => {
+    const sum = num(h.subarray(148, 156)), was = h.reduce((a, b, i) => a + (i >= 148 && i < 156 ? 32 : b), 0);
+    if (sum !== was) throw httpError(502, 'The copy is damaged, or it stopped before its end.');
+    const type = String.fromCharCode(h[156] || 48);
+    let size = num(h.subarray(124, 136));
+    if (/[xgLK]/.test(type)) { note = { type, size, got: [] }; left = Math.ceil(size / 512) * 512; return; }
+    const ustar = h.toString('latin1', 257, 263) === 'ustar\0', name = pax.path ?? (ustar && h[345] ? str(h.subarray(345, 500)) + '/' : '') + str(h.subarray(0, 100));
+    if (pax.size !== undefined) size = +pax.size;
+    const link = pax.linkpath ?? str(h.subarray(157, 257)), mtime = Math.floor(pax.mtime !== undefined ? +pax.mtime : num(h.subarray(136, 148)));
+    pax = {};
+    left = type === '0' || type === '7' ? Math.ceil(size / 512) * 512 : 0;
+    const w = seen(name.replace(/\/+$/, ''));
+    if (!w) return;
+    const [t, own, base] = w;
+    if (type === '5') { if (own) count(t, 'D', own, 0, 0, ''); }
+    else if (type === '1') count(t, 'H', own, 0, 0, link.slice(base.length + 1));
+    else if (type === '2') count(t, 'L', own, 0, 0, link);
+    else if (type === '0' || type === '7') count(t, 'F', own, size, mtime, '');
+    else count(t, 'O', own, 0, 0, '');
+  };
+  const noted = () => {
+    const b = Buffer.concat(note.got).subarray(0, note.size);
+    if (note.type === 'L') pax.path = str(b); else if (note.type === 'K') pax.linkpath = str(b);
+    else if (note.type === 'x') for (let i = 0; i < b.length;) { const sp = b.indexOf(32, i), n = +b.toString('latin1', i, sp); if (!(n > 0)) break; const kv = b.toString('latin1', sp + 1, i + n - 1), eq = kv.indexOf('='); pax[kv.slice(0, eq)] = kv.slice(eq + 1); i += n; }
+    note = null;
+  };
+  for await (const c of src) {
+    if (ended) continue; // to its very end: a gzip's checksum comes last
+    for (let i = 0; i < c.length && !ended;) {
+      if (left) {
+        const part = c.subarray(i, i + left);
+        i += part.length; left -= part.length;
+        if (note) { note.got.push(part); if (!left) noted(); }
+        yield part;
+        continue;
+      }
+      const part = c.subarray(i, i + 512 - head.length);
+      head = head.length ? Buffer.concat([head, part]) : part; i += part.length;
+      if (head.length < 512) break;
+      if (head.every(b => b === 0)) { ended = true; break; }
+      const h = head; head = Buffer.alloc(0);
+      entry(h);
+      if (note && !left) noted();
+      yield h;
+    }
+  }
+  if (!ended) throw httpError(502, 'The copy stopped before its end.');
+}
+const TAR_END = Buffer.alloc(1024), FREE = 512 * 1024 ** 2;
+const gb = n => n < 1024 ** 3 ? `${Math.ceil(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`;
+// Whether folders on one disk or several have room for `bytes` each, with some left for everything else on it.
+function fits(list) {
+  const disks = new Map();
+  for (const { dev, free, bytes } of list) { const d = disks.get(dev) || { free, need: 0 }; d.need += bytes; disks.set(dev, d); }
+  for (const d of disks.values()) if (d.need > d.free - FREE) throw httpError(507, `There is not enough free space: ${gb(d.need)} are needed and ${gb(Math.max(0, d.free))} are free.`);
+}
+
+// A volume that only stands for a folder of the server (compose's driver_opts with o: bind): that folder.
+const hostFolder = v => { const o = (v.Driver === 'local' && v.Options) || {}; return /(^|,)r?bind(,|$)/.test(o.o || '') && (o.device || '').startsWith('/') ? o.device : null; };
+
+// Files an app keeps in the container itself, not in a folder or volume: they go when it is replaced. What systems and
+// runtimes write there on their own is left out; a guess, so it only decides what is said and what is kept aside.
+const OWN_WRITES = /^\/(dev|proc|sys|run|tmp|etc|usr|bin|sbin|lib\d*|boot|var\/(run|log|logs|cache|tmp|spool|lock|lib\/(apt|dpkg|apk|systemd|nginx|misc|logrotate|ucf|pam)))(\/|$)|\/(\.cache|\.npm|\.config|\.dotnet|__pycache__|cache|logs?|tmp|node_modules)(\/|$)|\.(pid|lock|log|pyc|sock)$|\/\.[a-z]+_history$/i;
+async function insideOf(c) {
+  const list = JSON.parse(await docker('GET', `/containers/${c.Id}/changes`)) || [], into = (c.Mounts || []).map(m => m.Destination);
+  const mine = list.filter(x => x.Kind !== 2 && !OWN_WRITES.test(x.Path) && !into.some(d => x.Path === d || x.Path.startsWith(d + '/') || d.startsWith(x.Path + '/'))).map(x => x.Path).sort();
+  // a changed folder is named by what changed in it
+  const ends = mine.filter((p, i) => !(mine[i + 1] || '').startsWith(p + '/'));
+  return [...new Set(ends.map(p => path.posix.dirname(p) === '/' ? p : path.posix.dirname(p)))];
+}
+// A container about to be deleted that has such files: kept as an image, which takes only their size.
+async function keepInside(ids) {
+  const kept = [];
+  for (const id of ids) {
+    const c = await inspect(id);
+    if (!(await insideOf(c)).length) continue;
+    const repo = 'homeport-kept/' + (c.Name.toLowerCase().replace(/-before-restore.*$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'app'), tag = new Date().toISOString().slice(0, 19).replace(/\D/g, '');
+    await docker('POST', `/commit?container=${id}&repo=${encodeURIComponent(repo)}&tag=${tag}&pause=false`, {});
+    kept.push(`${repo}:${tag}`);
+  }
+  return kept;
 }
 
 async function moveSpec(q) {
@@ -1159,13 +1350,16 @@ async function moveSpec(q) {
   const list = q.stack ? all.filter(c => (c.Labels || {})['com.docker.compose.project'] === q.stack) : all.filter(c => c.Id === q.id);
   if (!list.length) throw httpError(404, 'This app is no longer on this server');
   if (list.some(c => isSelf(c.Id))) throw httpError(400, 'Homeport cannot move or back up itself');
-  const spec = { stack: q.stack || null, root: await dataOrDefault(), containers: [], mounts: [], networks: [] }, auto = readAuto();
+  const spec = { stack: q.stack || null, root: await dataOrDefault(), containers: [], mounts: [], networks: [], inside: [] }, auto = readAuto();
   const names = list.map(c => c.Names[0].replace(/^\//, '')), byId = new Map(list.map((c, i) => [c.Id, names[i]]));
   spec.name = q.stack || names[0];
   const nets = new Map();
   for (const [i, { Id }] of list.entries()) {
     const c = await inspect(Id), img = JSON.parse(await docker('GET', `/images/${c.Image}/json`));
     const { cfg, nets: ends } = portable(c, img.Config || {}), host = hostOf(c);
+    keeps(c);
+    const inside = await insideOf(c);
+    if (inside.length) spec.inside.push({ name: names[i], at: inside.slice(0, 8) });
     const other = (host.NetworkMode || '').match(/^container:(.+)$/);
     if (other) {
       const name = [...byId].find(([id, n]) => id.startsWith(other[1]) || n === other[1]);
@@ -1183,16 +1377,10 @@ async function moveSpec(q) {
       if (!x) {
         x = { key, type: m.Type, at, uses: [], dir: true };
         if (m.Type === 'volume') {
-          const v = JSON.parse(await docker('GET', `/volumes/${encodeURIComponent(m.Name)}`));
-          x.volume = { Driver: v.Driver, DriverOpts: v.Options || {}, Labels: v.Labels || {} };
+          const v = JSON.parse(await docker('GET', `/volumes/${encodeURIComponent(m.Name)}`)), folder = hostFolder(v), { 'com.docker.compose.config-hash': _, ...Labels } = v.Labels || {};
+          x.volume = { Driver: v.Driver, DriverOpts: folder ? {} : v.Options || {}, Labels }; // copied, a folder's volume is one of Docker's own
           x.fixed = v.Driver !== 'local' || Object.keys(x.volume.DriverOpts).length > 0; // a network share: only its settings go
-          x.own = !x.fixed;
-        } else {
-          const s = await statIn(c.Id, m.Destination);
-          x.dir = !s || s.dir;
-          x.fixed = SYSTEM.test(at) || !!s && s.socket;
-          x.own = !x.fixed && (!x.dir || ownFolder(at, [spec.name, ...names], spec.root)); // a file on its own is a setting
-        }
+        } else x.fixed = SYSTEM.test(at);
         spec.mounts.push(x);
       }
       x.uses.push({ name: names[i], into: m.Destination });
@@ -1201,6 +1389,15 @@ async function moveSpec(q) {
       const d = JSON.parse(await docker('GET', `/networks/${encodeURIComponent(n)}`));
       nets.set(n, { name: n, lan: LAN_DRIVERS.includes(d.Driver), subnets: ((d.IPAM || {}).Config || []).map(x => x.Subnet), make: { Name: n, Driver: d.Driver, Internal: d.Internal, Attachable: d.Attachable, EnableIPv6: d.EnableIPv6, Labels: d.Labels || {}, Options: d.Options || {}, IPAM: d.IPAM } });
     }
+  }
+  const mine = spec.mounts.filter(m => !m.fixed), others = new Set(all.filter(c => !list.includes(c)).flatMap(c => (c.Mounts || []).filter(m => m.Type === 'bind').map(m => m.Source)));
+  for (const [i, l] of (await look(mine.map(m => [m.type, m.at]), 'peek')).entries()) {
+    const m = mine[i];
+    if (l.gone) { m.gone = true; m.own = ownFolder(m.at, [spec.name, ...names], spec.root); continue; }
+    Object.assign(m, { dir: l.dir, bytes: l.bytes, more: !!l.more, empty: l.dir && !l.files && !l.more && !l.bad, ram: l.ram });
+    if (l.socket) m.fixed = true;
+    // a file on its own is a setting
+    m.own = !l.socket && (m.type === 'volume' || !l.dir || ownFolder(m.at, [spec.name, ...names], spec.root) || !l.more && !(l.bytes >= BIG) && !others.has(m.at) && !LIBRARY.test(m.at));
   }
   spec.networks = [...nets.values()];
   spec.containers = inOrder(spec.containers);
@@ -1218,17 +1415,23 @@ function inOrder(list) {
 }
 
 // The new server's side: everything is made and checked before the original is even stopped.
-const moves = new Map(); // token -> what was made here for a move under way. ponytail: in memory; a restart leaves it to be removed by hand
+// token -> what was made here for a move or a restore under way; on disk too, so that half a copy is taken away after a restart
+const MOVES = path.join(DATA, 'moves.json'), moves = new Map(), saveMoves = () => writeJson(MOVES, [...moves.values()], 0o600);
+const endMove = token => { if (moves.delete(token)) saveMoves(); };
 // A restore uses it too: `old` are the containers it takes the place of, already renamed and stopped.
 async function movePrepare({ spec, copy }, old = [], word = 'moved') {
+  await ready;
   if (!spec || !Array.isArray(spec.containers) || !Array.isArray(copy)) throw httpError(400, 'Invalid request');
+  // half a copy of the same app, whose move was given up without a word: the server that led it went down
+  for (const [t, m] of moves) if (m.at && !m.finishing && m.spec.name === spec.name) { await undoMade(m); endMove(t); }
   const have = JSON.parse(await docker('GET', '/containers/json?all=1')).filter(h => !old.includes(h.Id));
   const next = (at, n) => `${at.replace(/-(moved|restored)-\d+$/, '')}-${word}-${n}`; // a second move doesn't pile up endings
   const image = ref => docker('GET', `/images/${ref}/json`).then(JSON.parse).catch(e => { if (e.status === 404) return null; throw e; });
   const clash = spec.containers.find(c => have.some(h => h.Names.includes('/' + c.name)));
   if (clash) throw httpError(409, `An app named ${clash.name} is already on the other server`);
   if (spec.stack && have.some(h => (h.Labels || {})['com.docker.compose.project'] === spec.stack)) throw httpError(409, `A stack named ${spec.stack} is already on the other server`);
-  const root = await dataOrDefault(), made = { helpers: [], containers: [], networks: [], volumes: [], spec }, helperOf = {}, at = {}, ports = {};
+  const root = await dataOrDefault(), made = { helpers: [], containers: [], networks: [], volumes: [], spec, word }, helperOf = {}, at = {}, ports = {}, free = {}, token = crypto.randomBytes(16).toString('hex');
+  moves.set(token, made);
   try {
     // the very version it ran: a database must not be upgraded on the way
     for (const c of spec.containers) {
@@ -1258,23 +1461,29 @@ async function movePrepare({ spec, copy }, old = [], word = 'moved') {
         if (wanted) for (let n = 2; await taken(to); n++) to = next(m.at, n);
         const here = !wanted && await taken(to);
         if (!wanted && !here && !m.fixed) throw httpError(409, `The volume ${to} is not on the other server. Choose to copy it.`);
-        if (wanted || !here) { await docker('POST', '/volumes/create', { Name: to, ...m.volume }); made.volumes.push(to); }
+        if (wanted || !here) { made.volumes.push(to); saveMoves(); await docker('POST', '/volumes/create', { Name: to, ...m.volume }); }
         if (wanted) helperOf[m.key] = await reach({ Binds: [`${to}:/homeport/${path.posix.basename(m.uses[0].into)}`] });
       } else if (!wanted) {
         // it has to be here already: Docker would make an empty folder in its place without a word
         await drop(await reach({ Mounts: [{ Type: 'bind', Source: to, Target: '/homeport' }] }).catch(e => { throw /does not exist/.test(e.message) ? httpError(409, m.fixed ? `The app uses ${to} of its server, and the other server has none.` : `${to} is not on the other server. Choose to copy it, or make it there first.`) : e; }));
       } else {
         const file = path.posix.basename(m.dir ? m.uses[0].into : m.at);
-        if (!m.dir && word === 'moved' && file !== path.posix.basename(m.uses[0].into)) throw httpError(400, `${m.at} is a single file with another name inside the app: copy it by hand, then move the app without it.`);
         for (let n = 2; ; n++) {
           const id = await reach({ Binds: [m.dir ? `${to}:/homeport/${file}` : `${path.posix.dirname(to)}:/homeport`] }), inside = `/homeport/${m.dir ? file : path.posix.basename(to)}`;
-          if (m.dir ? !await filled(id, inside) : !await statIn(id, inside)) { helperOf[m.key] = id; break; }
+          if (m.dir ? !await filled(id, inside) : !await isThere(id, inside)) { helperOf[m.key] = id; break; }
           await drop(id);
           // a restore can name a single file anew; a move copies it under its name, so into a folder of its own
           to = m.dir || word === 'restored' ? next(m.at.replace(/\/$/, ''), n) : path.posix.join(next(path.posix.dirname(m.at), n), path.posix.basename(m.at));
         }
       }
       at[m.key] = to;
+    }
+    const bound = spec.mounts.filter(m => !m.fixed), found = await look(bound.map(m => [m.type, m.dir ? at[m.key] : path.posix.dirname(at[m.key])]), 'peek');
+    for (const [i, m] of bound.entries()) {
+      const l = found[i];
+      if (l.ram && !m.ram && copy.includes(m.key)) throw httpError(409, `${at[m.key]} is in the other server's memory: everything in it would be lost at its next restart. Keep the app's files in a folder on one of its disks, then move it.`);
+      if (word === 'moved' && m.dir && !copy.includes(m.key) && m.empty === false && !l.files && !l.more && !l.bad) throw httpError(409, `${at[m.key]} is empty on the other server. Choose to copy it, or put its files there first.`);
+      if (copy.includes(m.key)) free[m.key] = { dev: l.dev, free: l.free };
     }
     const netName = {};
     const lans = JSON.parse(await docker('GET', '/networks'));
@@ -1293,8 +1502,10 @@ async function movePrepare({ spec, copy }, old = [], word = 'moved') {
     const taken = await takenPorts();
     for (const c of spec.containers) {
       const host = { ...c.host }, src = (type, s) => at[`${type}:${s}`] || s;
-      host.Binds = (host.Binds || []).map(b => { const [s, ...rest] = b.split(':'); return [src(s.startsWith('/') ? 'bind' : 'volume', s), ...rest].join(':'); });
-      host.Mounts = (host.Mounts || []).map(m => m.Type === 'bind' || m.Type === 'volume' ? { ...m, Source: src(m.Type, m.Source) } : m);
+      // nocopy: Docker fills a new volume with the image's own files, and those the app had deleted would be back among the copied ones
+      const ours = s => copy.includes('volume:' + s);
+      host.Binds = (host.Binds || []).map(b => { const [s, into, mode] = b.split(':'); return [src(s.startsWith('/') ? 'bind' : 'volume', s), into, ours(s) && !/nocopy/.test(mode) ? [mode, 'nocopy'].filter(Boolean).join() : mode].filter(x => x !== undefined).join(':'); });
+      host.Mounts = (host.Mounts || []).map(m => m.Type === 'bind' || m.Type === 'volume' ? { ...m, Source: src(m.Type, m.Source), ...(m.Type === 'volume' && ours(m.Source) && { VolumeOptions: { ...m.VolumeOptions, NoCopy: true } }) } : m);
       host.PortBindings = Object.fromEntries(Object.entries(host.PortBindings || {}).map(([k, v]) => [k, (v || []).map(b => {
         const was = +b.HostPort;
         let p = was;
@@ -1306,13 +1517,36 @@ async function movePrepare({ spec, copy }, old = [], word = 'moved') {
       if (netName[host.NetworkMode]) host.NetworkMode = netName[host.NetworkMode];
       const ends = Object.entries(c.nets).map(([n, e]) => [netName[n] || n, e]).sort(([a], [b]) => (b === host.NetworkMode) - (a === host.NetworkMode));
       const { Id } = JSON.parse(await docker('POST', `/containers/create?name=${encodeURIComponent(c.name)}`, { ...c.cfg, Image: c.image, HostConfig: host, NetworkingConfig: { EndpointsConfig: Object.fromEntries(ends.slice(0, 1)) } }));
-      made.containers.push(Id);
+      made.containers.push(Id); saveMoves();
       for (const [n, e] of ends.slice(1)) await docker('POST', `/networks/${encodeURIComponent(n)}/connect`, { Container: Id, EndpointConfig: e });
     }
-  } catch (e) { await undoMade(made); throw plain(e); }
-  const token = crypto.randomBytes(16).toString('hex');
-  moves.set(token, made);
-  return { token, helpers: helperOf, ports, at };
+  } catch (e) { await undoMade(made); endMove(token); throw plain(e); }
+  Object.assign(made, { at, copy }); saveMoves();
+  return { token, helpers: helperOf, ports, at, free, checks: true };
+}
+const isThere = (id, at) => new Promise((resolve, reject) => {
+  const req = http.request({ socketPath: SOCK, method: 'HEAD', path: `/containers/${id}/archive?path=${encodeURIComponent(at)}` }, res => { res.resume(); resolve(res.statusCode < 400); });
+  req.on('error', reject); req.end();
+});
+// The copied folders hold what they should: check is { key: tally } of the originals.
+async function compareCopy(made, check) {
+  const keys = Object.keys(check), now = await look(keys.map(k => [k.slice(0, k.indexOf(':')), made.at[k]]));
+  for (const [i, k] of keys.entries()) if (now[i].gone || now[i].files !== check[k].files || now[i].bytes !== check[k].bytes || now[i].sum !== check[k].sum)
+    throw httpError(502, `The copy of ${k.slice(k.indexOf(':') + 1)} is not whole: it has ${now[i].files || 0} files (${gb(now[i].bytes || 0)}), and the original ${check[k].files} (${gb(check[k].bytes)}).`);
+}
+// Where an app's data is after a restore or a move gave folders other names: its compose file still says the old ones, and
+// installed from it again the app would be back on its earlier data.
+const RENAMED = path.join(DATA, 'renamed-folders.json');
+function noteRenamed({ spec, at, copy }) {
+  const all = readObj(RENAMED, {}), mine = all[spec.name] || { volumes: {}, folders: {} }, moved = [];
+  for (const m of spec.mounts) if (copy.includes(m.key)) {
+    const to = at[m.key], first = firstName(m.at), key = ((m.volume || {}).Labels || {})['com.docker.compose.volume'];
+    if (to !== m.at) moved.push(`${m.at} → ${to}`);
+    if (m.type === 'volume' && key) { if (to === first) delete mine.volumes[key]; else mine.volumes[key] = to; }
+    if (m.type === 'bind') { if (to === first) delete mine.folders[first]; else mine.folders[first] = to; }
+  }
+  if (spec.stack) writeJson(RENAMED, { ...all, [spec.name]: mine });
+  return moved;
 }
 async function undoMade(made) {
   const left = [];
@@ -1322,31 +1556,65 @@ async function undoMade(made) {
   for (const v of made.volumes) await del('volumes', v); // only the ones this move made
   return left;
 }
-async function moveFinish(token) {
+async function moveFinish(token, check) {
   const made = moves.get(token);
   if (!made) throw httpError(404, 'This move is no longer known here');
+  made.finishing = true;
   for (const id of made.helpers.splice(0)) await docker('DELETE', `/containers/${id}?force=1`);
+  if (check) await compareCopy(made, check);
   const run = made.containers.filter((_, i) => made.spec.containers[i].running);
   try {
     for (const id of run) await docker('POST', `/containers/${id}/start`);
   } catch (e) { throw plain(e); }
-  // running, or done without an error; an app may fall a few times until its database is ready
-  let bad;
-  for (let i = 0; i < 12; i++) {
-    await new Promise(r => setTimeout(r, i ? 4000 : 6000));
-    bad = (await Promise.all(run.map(inspect))).filter(c => c.State.Restarting || !c.State.Running && c.State.ExitCode !== 0);
+  // running for ten seconds without falling, or done without an error; an app may fall a few times until its database is ready
+  let bad, seen = [];
+  for (let i = 0; i < 13; i++) {
+    await new Promise(r => setTimeout(r, 5000));
+    const now = await Promise.all(run.map(inspect));
+    bad = now.filter(({ State: x }, n) => x.Restarting || (x.Running ? !seen[1] || seen[1][n] !== x.StartedAt : x.ExitCode !== 0));
     if (!bad.length) break;
+    seen = [now.map(c => c.State.StartedAt), seen[0]];
   }
   if (bad.length) {
     const log = demux(await docker('GET', `/containers/${bad[0].Id}/logs?stdout=1&stderr=1&tail=5`, null, true).catch(() => Buffer.alloc(0)));
     throw httpError(502, `${bad[0].Name.slice(1)} does not stay running on the other server.\n${log.slice(-600)}`);
   }
-  moves.delete(token);
+  endMove(token);
+  const renamed = noteRenamed(made);
   const auto = readAuto(), more = made.spec.containers.filter(c => c.auto && !auto.includes(c.name)).map(c => c.name);
   if (more.length) writeAuto([...auto, ...more]);
   await resample();
-  return { ok: true };
+  return { ok: true, renamed };
 }
+
+// The old server's side: the app's folders are read through a container of their own, not the app's (inside it, one can be
+// a link to elsewhere). Its containers are watched too: started by anyone meanwhile, the copy is worth nothing.
+const opened = new Map(); // helper id -> { keys, mounts, ids, began }
+async function moveOpen(b) {
+  const spec = await moveSpec(b), mine = spec.mounts.filter(m => !m.fixed && (b.copy || []).includes(m.key)), none = mine.find(m => m.gone);
+  if (none) throw httpError(409, `${none.at} is not on the server now. Is its disk mounted?`);
+  const paths = Object.fromEntries(mine.map((m, i) => [m.key, `/homeport-files/${i}/${path.posix.basename(m.dir ? m.uses[0].into : m.at)}`]));
+  const Id = await reachAll(spec.containers[0].imageId, mine.map(m => [m.type, m.at, paths[m.key]]), true);
+  opened.set(Id, { keys: mine.map(m => m.key), mounts: mine.map(m => [m.type, m.at]), ids: spec.containers.map(c => c.id) });
+  return { id: Id, paths };
+}
+async function moveLook(id) {
+  const o = opened.get(id);
+  if (!o) throw httpError(404, 'This move is no longer known here');
+  const found = await look(o.mounts), now = await Promise.all(o.ids.map(inspect));
+  return { folders: Object.fromEntries(o.keys.map((k, i) => [k, found[i]])), running: now.filter(c => c.State.Running).map(c => c.Name.slice(1)), began: now.map(c => c.State.StartedAt).join() };
+}
+async function moveClose({ id, keep }) {
+  const o = opened.get(id);
+  if (!o) return { kept: [] };
+  opened.delete(id);
+  await docker('DELETE', `/containers/${id}?force=1`).catch(() => {});
+  return { kept: keep ? await keepInside(o.ids) : [] };
+}
+// Whether two looks at a folder found the same; the times too, when `live`.
+const same = (a, b, live) => !a.gone && !b.gone && a.files === b.files && a.bytes === b.bytes && a.sum === b.sum && (!live || a.live === b.live);
+const nameOfKey = k => k.slice(k.indexOf(':') + 1);
+
 // A folder out of a container here, and into the one standing in for it on the other server; never held in memory.
 function moveOut(id, at, res) {
   return new Promise((resolve, reject) => {
@@ -1397,7 +1665,8 @@ const appQuery = b => {
 async function movePlan(from, b) {
   const spec = await must(endpoint(from), 'GET', '/api/move/app?' + appQuery(b));
   return { name: spec.name, containers: spec.containers.map(c => c.name), lan: spec.networks.some(n => n.lan),
-    folders: spec.mounts.filter(m => !m.fixed).map(m => ({ key: m.key, type: m.type, at: m.at, own: m.own, into: m.uses.map(u => `${u.name}: ${u.into}`) })) };
+    folders: spec.mounts.filter(m => !m.fixed).map(m => ({ key: m.key, type: m.type, at: m.at, own: m.own, bytes: m.bytes, more: m.more, into: m.uses.map(u => `${u.name}: ${u.into}`) })),
+    shares: spec.mounts.filter(m => m.fixed && m.type === 'volume').map(m => m.at), inside: (spec.inside || []).flatMap(c => c.at.map(p => `${c.name}: ${p}`)) };
 }
 async function copyFolder(src, dst, id, at, helper, signal, count) {
   const from = await new Promise((resolve, reject) => {
@@ -1417,43 +1686,65 @@ async function copyFolder(src, dst, id, at, helper, signal, count) {
   catch (e) { if (!signal.aborted) await Promise.race([answer, new Promise(r => setTimeout(r, 1500))]); throw e; }
   await answer;
 }
+// Takes the copy away and starts the original again. Says what could not be done.
+async function undoMove(src, dst, token, stopped, tries = 6) {
+  const notes = [], min = 60e3;
+  await must(dst, 'POST', '/api/move/undo', { token }, 5 * min).then(r => { if (r.left.length) notes.push(`Left on ${dst.name}: ${r.left.join(', ')}.`); }, x => notes.push(`The copy on ${dst.name} could not be removed: ${x.message}`));
+  for (const c of stopped) {
+    let bad;
+    for (let i = 0; i < tries; i++) { bad = await must(src, 'POST', `/api/containers/${c.id}/start`, null, 5 * min).then(() => null, x => x); if (!bad) break; await new Promise(r => setTimeout(r, 5000)); }
+    if (bad) notes.push(`${c.name} did not start again on ${src.name}, start it by hand: ${bad.message}`);
+  }
+  return notes;
+}
+const MOVING = path.join(DATA, 'moving.json'); // the move under way: undone at the next start if Homeport dies meanwhile
 async function runMove(j) {
   const b = j.body, src = endpoint(b.from), dst = endpoint(b.to), min = 60e3, { signal } = j.stop;
   if (src.id === dst.id) throw httpError(400, 'It is already on this server');
   const go = step => { signal.throwIfAborted(); j.step = step; };
   go('prepare');
+  await undone;
   const spec = await must(src, 'GET', '/api/move/app?' + appQuery(b));
-  const copy = spec.mounts.filter(m => !m.fixed && b.copy.includes(m.key));
-  // a folder inside a copied one goes with it, so it can't be left out
-  for (const m of copy) {
-    m.use = m.uses.find(u => !spec.mounts.some(o => !copy.includes(o) && o.uses.some(x => x.name === u.name && x.into.startsWith(u.into.replace(/\/$/, '') + '/'))));
-    if (!m.use) throw httpError(400, `${m.at} has another folder inside it that you chose not to copy. Copy both, or neither.`);
-    m.uses = [m.use, ...m.uses.filter(u => u !== m.use)];
-  }
+  const copy = spec.mounts.filter(m => !m.fixed && b.copy.includes(m.key)).map(m => m.key);
   const oldHosts = (await must(src, 'GET', '/api/containers')).filter(c => c.web && c.web.addr).map(c => c.web.addr);
-  const prep = await must(dst, 'POST', '/api/move/prepare', { spec, copy: copy.map(m => m.key) }, 60 * min);
+  const prep = await must(dst, 'POST', '/api/move/prepare', { spec, copy }, 60 * min);
   const ran = spec.containers.filter(c => c.running), stopped = [];
+  const record = { src: src.id, dst: dst.id, token: prep.token, stop: ran.map(c => ({ id: c.id, name: c.name })) };
+  let open, whole, done;
   try {
+    writeJson(MOVING, record);
+    if (!prep.checks) throw httpError(400, `The Homeport on ${dst.name} is too old for this: update it first`);
     go('copy');
-    for (const c of [...ran].reverse()) { signal.throwIfAborted(); stopped.unshift(c); await must(src, 'POST', `/api/containers/${c.id}/stop`, null, 5 * min); }
-    for (const m of copy) {
-      signal.throwIfAborted();
-      await copyFolder(src, dst, spec.containers.find(c => c.name === m.use.name).id, m.use.into, prep.helpers[m.key], signal, n => { j.copied += n; });
-    }
+    open = await must(src, 'POST', '/api/move/open', { ...(spec.stack ? { stack: spec.stack } : { id: spec.containers[0].id }), copy }, 5 * min);
+    const lookAt = () => must(src, 'POST', '/api/move/look', { id: open.id }, 600 * min);
+    const first = (await lookAt()).folders;
+    try { fits(copy.map(k => ({ ...prep.free[k], bytes: first[k].bytes }))); } catch (e) { throw httpError(507, `${dst.name}: ${e.message}`); }
+    for (const c of [...ran].reverse()) { signal.throwIfAborted(); stopped.unshift(c); await must(src, 'POST', `/api/containers/${c.id}/stop?full=1`, null, 60 * min); }
+    whole = await lookAt();
+    for (const k of copy) { signal.throwIfAborted(); await copyFolder(src, dst, open.id, open.paths[k], prep.helpers[k], signal, n => { j.copied += n; }); }
+    const after = await lookAt(), odd = copy.find(k => !same(whole.folders[k], after.folders[k], true));
+    if (after.running.length || after.began !== whole.began) throw httpError(409, `${after.running[0] || spec.name} was started again while its files were copied.`);
+    if (odd) throw httpError(409, `Another app changed files in ${nameOfKey(odd)} while they were copied. Stop that app, then move this one.`);
     go('start');
     j.sure = true; // from here a cancel would come too late
-    await must(dst, 'POST', '/api/move/finish', { token: prep.token }, 10 * min);
+    done = await must(dst, 'POST', '/api/move/finish', { token: prep.token, check: Object.fromEntries(copy.map(k => [k, whole.folders[k]])) }, 600 * min);
+    fs.rmSync(MOVING, { force: true });
   } catch (e) {
     j.step = 'undo';
-    const notes = [];
-    await must(dst, 'POST', '/api/move/undo', { token: prep.token }, 5 * min).then(r => { if (r.left.length) notes.push(`Left on ${dst.name}: ${r.left.join(', ')}.`); }, x => notes.push(`The copy on ${dst.name} could not be removed: ${x.message}`));
-    for (const c of stopped) await must(src, 'POST', `/api/containers/${c.id}/start`, null, 5 * min).catch(x => notes.push(`${c.name} did not start again on ${src.name}, start it by hand: ${x.message}`));
+    if (open) await must(src, 'POST', '/api/move/close', { id: open.id }, min).catch(() => {});
+    const notes = await undoMove(src, dst, prep.token, stopped);
+    fs.rmSync(MOVING, { force: true });
     throw httpError(502, [signal.aborted ? 'Cancelled.' : e.message, `Nothing was moved: the app is still on ${src.name}.`, ...notes].join('\n'));
   }
+  const notes = [];
   try {
+    const { kept } = await must(src, 'POST', '/api/move/close', { id: open.id, keep: true }, 60 * min);
+    if (kept.length) notes.push(`Files it kept inside its container, not in a folder, did not go along; they are on ${src.name} as the image ${kept.join(', ')}`);
     if (spec.stack) await must(src, 'DELETE', `/api/stacks/${spec.stack}`, null, 5 * min);
     else await must(src, 'DELETE', `/api/containers/${spec.containers[0].id}`, null, 5 * min);
-  } catch (e) { j.note = `It runs on ${dst.name}, but the stopped original is still on ${src.name}: ${e.message}`; }
+  } catch (e) { notes.push(`It runs on ${dst.name}, but the stopped original is still on ${src.name}: ${e.message}`); }
+  if (done.renamed.length) notes.push(`its folders have other names there: ${done.renamed.join(', ')}`);
+  if (notes.length) j.note = notes.join(' · ');
   await hostWay();
   const now = await must(dst, 'GET', '/api/containers').catch(() => []);
   const addr = (now.find(c => spec.containers.some(o => o.name === c.name) && c.web && c.web.addr) || { web: {} }).web.addr;
@@ -1487,7 +1778,6 @@ function retarget(apps, hosts, used, host, ports) {
 // To keep them on another disk, mount that disk at Homeport's data/backups.
 const zlib = require('node:zlib');
 const BACKUPS = path.join(DATA, 'backups'), PLANS = path.join(DATA, 'backup-plans.json'), KEYS = path.join(DATA, 'backup-keys.json');
-const STOPPED = path.join(DATA, 'backup-stopped.json'); // { start: ids, names: { id: name } }: what a backup stopped or a restore set aside, put back if Homeport dies meanwhile
 const APPKEY = /^[sc]-[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/, BFILE = /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.tar\.gz$/; // s-<stack> or c-<container>
 const readObj = (file, none) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || none; } catch { return none; } };
 const readPlans = () => readObj(PLANS, {}), readKeys = () => readObj(KEYS, []);
@@ -1537,7 +1827,7 @@ async function appOf(key) {
 const room = () => { const s = fs.statfsSync(BACKUPS); return s.bavail * s.bsize; };
 // A container that never runs, only to reach folders of the server.
 const reachAll = async (image, mounts, ro) => JSON.parse(await docker('POST', '/containers/create', { Image: image, Entrypoint: ['true'], Cmd: [], Labels: { 'homeport.backup': '1' },
-  HostConfig: { NetworkMode: 'none', Mounts: mounts.map(([Type, Source], i) => ({ Type, Source, Target: `/homeport-files/${i}`, ReadOnly: ro })) } })).Id;
+  HostConfig: { NetworkMode: 'none', Mounts: mounts.map(([Type, Source, at], i) => ({ Type, Source, Target: at || `/homeport-files/${i}`, ReadOnly: ro })) } })).Id;
 
 // A folder's name before a move or a restore gave it another: what was ticked for it still holds. The page has the same.
 const firstName = k => k.replace(/-(moved|restored)-\d+(?=\/|$)/g, '');
@@ -1547,43 +1837,85 @@ async function runBackup(j) {
   const { copy = [], skip = [] } = j.body.copy ? j.body : plan || {}, has = (list, k) => list.map(firstName).includes(firstName(k));
   // a folder the app got since then goes by the same rule as in the page: its own ones are in
   const take = spec.mounts.filter(m => !m.fixed && (has(copy, m.key) || m.own && !has(skip, m.key)));
-  const dirs = take.filter(m => m.dir), dir = path.join(BACKUPS, key);
+  const none = take.find(m => m.gone);
+  if (none) throw httpError(409, `${none.at} is not on the server now, so it can't be backed up. Is its disk mounted?`);
+  const dirs = take.filter(m => m.dir), alone = take.filter(m => !m.dir), dir = path.join(BACKUPS, key), all = [...dirs, ...alone].map(m => [m.type, m.at]);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const enough = () => { if (room() < 512 * 1024 ** 2) throw httpError(507, 'There is not enough free space on the server for another backup.'); };
-  enough();
+  const enough = (more = 0) => { if (room() - more < FREE) throw httpError(507, 'There is not enough free space on the server for another backup.' + (more ? ` It needs ${gb(more)}, and ${gb(room())} are free.` : '')); };
+  const watched = () => { let next = 0, n = 0; return new Transform({ transform(c, _, done) { try { if ((n += c.length) >= next) { enough(); next = n + 64 * 1024 ** 2; } done(null, c); } catch (e) { done(e); } } }); };
+  enough((await look(all)).reduce((n, l) => n + (l.bytes || 0), 0)); // before the app stops
   const tmp = path.join(dir, '.part'), gz = tmp + '.gz', drop = () => [tmp, gz].forEach(f => fs.rmSync(f, { force: true })), ran = spec.containers.filter(c => c.running), notes = [];
-  let helper;
+  const got = dirs.map(tally), release = hold(spec.containers.map(c => c.id));
+  let helper, undo = () => {}, was;
   try {
-    if (dirs.length) helper = await reachAll(spec.containers[0].imageId, dirs.map(m => [m.type, m.at]), true);
+    if (all.length) helper = await reachAll(spec.containers[0].imageId, all, true);
     // stopped while copied, so a database's files are consistent
-    writeJson(STOPPED, { start: ran.map(c => c.id) });
-    for (const c of [...ran].reverse()) { signal.throwIfAborted(); await docker('POST', `/containers/${c.id}/stop`); }
-    const meta = { homeport: 2, spec, copy: take.map(m => m.key), dirs: dirs.map(m => m.key), files: {} };
-    for (const m of take) if (!m.dir) meta.files[m.key] = (await dockerBytes('GET', `/containers/${spec.containers.find(c => c.name === m.uses[0].name).id}/archive?path=${encodeURIComponent(m.uses[0].into)}`, null, 16 * 1024 ** 2)).toString('base64');
+    undo = mark({ start: ran.map(c => c.id) });
+    const state = async () => (await Promise.all(spec.containers.map(c => inspect(c.id)))).map(c => `${c.State.Running} ${c.State.StartedAt}`).join();
+    for (const c of [...ran].reverse()) { signal.throwIfAborted(); await stop(c.id); }
+    const quiet = await state();
+    was = await look(all);
+    const meta = { homeport: 3, spec, copy: take.map(m => m.key), dirs: dirs.map(m => m.key), files: {} };
+    for (const [i, m] of alone.entries()) meta.files[m.key] = (await dockerBytes('GET', `/containers/${helper}/archive?path=/homeport-files/${dirs.length + i}`, null, 100 * 1024 ** 2)).toString('base64');
     await pipeline(async function* () {
       yield* tarEntry('homeport-backup.json', Buffer.from(JSON.stringify(meta)));
-      if (!helper) { yield Buffer.alloc(1024); return; }
-      let next = 0;
-      for await (const c of await archive(helper, '/homeport-files')) {
-        if (j.copied >= next) { enough(); next = j.copied + 64 * 1024 ** 2; }
-        j.copied += c.length; yield c;
-      }
-    }, fs.createWriteStream(tmp, { mode: 0o600 }), { signal });
+      // each folder on its own: in one go, Docker would link a file of one to its twin in another, which can't be put back
+      for (const i of dirs.keys()) for await (const c of tarBody(await archive(helper, `/homeport-files/${i}`), inRoots(got))) { j.copied += c.length; yield c; }
+      yield TAR_END;
+    }, watched(), fs.createWriteStream(tmp, { mode: 0o600 }), { signal });
+    if (await state() !== quiet) throw httpError(409, 'The app was started by something else while its files were copied, so the copy was not kept. Try again.');
+    const after = await look(all);
+    for (const [i, l] of after.entries()) {
+      if (!same(was[i], l, true)) notes.push(`Another app changed files in ${all[i][1]} while they were copied: the backup may hold them half changed`);
+      else if (i < dirs.length && !same(got[i], was[i], true)) throw httpError(502, `Docker could not read all of ${all[i][1]}: it gave ${got[i].files} of its ${was[i].files} files, so the copy was not kept. Is its disk in order?`);
+    }
   } catch (e) { drop(); throw signal.aborted ? httpError(400, 'Cancelled.') : plain(e); }
   finally {
-    for (const c of ran) await docker('POST', `/containers/${c.id}/start`).catch(e => notes.push(`${c.name} did not start again, start it by hand: ${e.message}`));
-    fs.rmSync(STOPPED, { force: true });
+    const bad = [];
+    for (const c of ran) await insist(() => docker('POST', `/containers/${c.id}/start`)).catch(e => bad.push(`${c.name} did not start again, start it by hand: ${e.message}`));
+    undo(); release();
     if (helper) await docker('DELETE', `/containers/${helper}?force=1&v=1`).catch(() => {});
-    if (notes.length) { drop(); throw httpError(502, notes.join('\n')); }
+    if (bad.length) { drop(); throw httpError(502, bad.join('\n')); }
   }
   // made smaller only now: on a slow processor that takes far longer than the copy, and the app already runs again
   j.step = 'pack';
+  let name;
   try {
-    await pipeline(fs.createReadStream(tmp), zlib.createGzip({ level: 1 }), fs.createWriteStream(gz, { mode: 0o600 }), { signal });
-    fs.renameSync(gz, path.join(dir, new Date().toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-') + '.tar.gz'));
+    await pipeline(fs.createReadStream(tmp), zlib.createGzip({ level: 1 }), watched(), fs.createWriteStream(gz, { mode: 0o600 }), { signal });
+    fs.rmSync(tmp);
+    const fd = fs.openSync(gz, 'r+'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    // read back whole: only a file that gives everything again takes its place among the backups
+    const { found } = await readBackup(gz, signal);
+    if (!found.every((t, i) => same(t, got[i], true))) throw httpError(502, 'The backup could not be read back as it was written, so it was not kept. Is the disk in order?');
+    name = new Date().toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-') + '.tar.gz';
+    fs.renameSync(gz, path.join(dir, name));
   } catch (e) { throw signal.aborted ? httpError(400, 'Cancelled.') : plain(e); }
   finally { drop(); }
-  if (auto && plan) for (const f of backupsOf(key).slice(plan.keep)) fs.unlinkSync(path.join(dir, f.file));
+  if (auto && plan) {
+    const mine = backupsOf(key).find(f => f.file === name), rest = backupsOf(key).filter(f => f.file !== name), big = Math.max(0, ...rest.map(f => f.size)); // by name, in case the clock went back
+    // an app whose disk isn't mounted looks empty: the good backups must not give way to that
+    if (mine.size * 2 < big && big - mine.size > 1024 ** 2) notes.push(`This backup is far smaller than an earlier one (${gb(mine.size)}, ${gb(big)} then), so no earlier one was deleted. Is anything missing from the app? If all is well, delete the bigger ones`);
+    else for (const f of rest.slice(plan.keep - 1)) fs.unlinkSync(path.join(dir, f.file));
+  }
+  if (notes.length) j.note = notes.join(' · ');
+}
+// For tarBody: the files under <n>/ belong to the nth tally. `under` is what comes before that.
+const inRoots = (tallies, under = '') => name => {
+  const m = name.startsWith(under) && name.slice(under.length).match(/^(\d+)(?:\/|$)/s);
+  if (!m || !tallies[m[1]]) return null;
+  const base = under + m[1];
+  return [tallies[m[1]], name.slice(base.length + 1), base];
+};
+// Reads a backup from end to end: its settings and what its folders hold. Throws when anything is missing or damaged.
+async function readBackup(file, signal) {
+  const { meta, rest, close } = await openBackup(file);
+  try {
+    if (meta.homeport === 1) return { meta };
+    const found = meta.dirs.map(tally);
+    try { for await (const _ of tarBody(rest(), inRoots(found, meta.homeport === 2 ? 'homeport-files/' : ''))) if (signal) signal.throwIfAborted(); }
+    catch (e) { if (signal && signal.aborted) throw e; throw httpError(400, `This backup file is damaged or not whole: ${e.message}`); }
+    return { meta, found };
+  } finally { close(); }
 }
 function archive(id, at) {
   return new Promise((resolve, reject) => {
@@ -1618,41 +1950,54 @@ async function openBackup(file) {
     await need(end);
     const meta = JSON.parse(buf.toString('utf8', 512, 512 + size));
     const s = meta.spec;
-    if (meta.homeport !== 1 && !(meta.homeport === 2 && s && Array.isArray(s.containers) && s.containers.length && Array.isArray(s.mounts) && lines(meta.copy) && lines(meta.dirs))) throw bad;
+    if (meta.homeport !== 1 && !([2, 3].includes(meta.homeport) && s && Array.isArray(s.containers) && s.containers.length && Array.isArray(s.mounts) && lines(meta.copy) && lines(meta.dirs))) throw bad;
     return { meta, close: () => src.destroy(), rest: async function* () { yield buf.subarray(end); for (;;) { const { value, done } = await it.next(); if (done) return; yield value; } } };
   } catch { src.destroy(); throw bad; }
 }
 async function runRestore(j) {
-  const { meta, rest, close } = await openBackup(j.upload);
-  if (meta.homeport === 1) { close(); return restore(fs.readFileSync(j.upload)); }
+  j.step = 'read';
+  const { meta, found } = await readBackup(j.upload); // all of it, before anything is touched
+  if (meta.homeport === 1) return restore(fs.readFileSync(j.upload));
+  j.step = null;
   const { spec } = meta, api = (method, id, path) => docker(method, `/containers/${id}${path}`);
   // what it takes the place of: kept under another name, stopped, until the restored one runs
   const old = JSON.parse(await docker('GET', '/containers/json?all=1')).filter(c => spec.stack ? (c.Labels || {})['com.docker.compose.project'] === spec.stack : c.Names.includes('/' + spec.containers[0].name));
-  if (old.some(c => isSelf(c.Id))) { close(); throw httpError(400, 'Homeport cannot move or back up itself'); }
-  const nameOf = c => c.Names[0].slice(1), ran = old.filter(c => c.State === 'running'), renamed = [];
-  let made;
+  if (old.some(c => isSelf(c.Id))) throw httpError(400, 'Homeport cannot move or back up itself');
+  for (const c of old) keeps(await inspect(c.Id));
+  const nameOf = c => c.Names[0].slice(1), ran = old.filter(c => ['running', 'paused', 'restarting'].includes(c.State)), renamed = [], aside = `-before-restore-${Date.now().toString(36)}`;
+  const release = hold(old.map(c => c.Id)), undo = mark({ start: ran.map(c => c.Id), names: Object.fromEntries(old.map(c => [c.Id, nameOf(c)])) });
+  let made, opening, done;
   try {
-    writeJson(STOPPED, { start: ran.map(c => c.Id), names: Object.fromEntries(old.map(c => [c.Id, nameOf(c)])) });
-    for (const c of ran) await api('POST', c.Id, '/stop');
-    for (const c of old) { await api('POST', c.Id, `/rename?name=${encodeURIComponent(nameOf(c) + '-before-restore')}`); renamed.push(c); }
+    for (const c of ran) await stop(c.Id);
+    for (const c of old) { await api('POST', c.Id, `/rename?name=${encodeURIComponent(nameOf(c) + aside)}`); renamed.push(c); }
     const prep = await movePrepare({ spec, copy: meta.copy }, old.map(c => c.Id), 'restored');
     made = { token: prep.token, ...moves.get(prep.token) };
+    fits(meta.dirs.map((k, i) => ({ ...prep.free[k], bytes: found[i].bytes })));
     for (const [key, tar] of Object.entries(meta.files)) await putTar(prep.helpers[key], '/homeport', [tarRename(Buffer.from(tar, 'base64'), path.posix.basename(prep.at[key]))]);
     if (meta.dirs.length) {
-      const id = await reachAll(spec.containers[0].image, meta.dirs.map(k => [k.split(':')[0], prep.at[k]]), false);
+      const id = await reachAll(spec.containers[0].image, meta.dirs.map(k => [k.slice(0, k.indexOf(':')), prep.at[k]]), false);
       made.helpers.push(id);
-      await putTar(id, '/', (async function* () { for await (const c of rest()) { j.copied += c.length; yield c; } })());
+      opening = await openBackup(j.upload);
+      await putTar(id, meta.homeport === 2 ? '/' : '/homeport-files', (async function* () { for await (const c of tarBody(opening.rest(), () => null)) { j.copied += c.length; yield c; } yield TAR_END; })());
     }
-    await moveFinish(prep.token);
+    done = await moveFinish(prep.token, Object.fromEntries(meta.dirs.map((k, i) => [k, found[i]])));
     j.moved = Object.entries(prep.ports).map(([a, z]) => `${a} → ${z}`);
   } catch (e) {
     const notes = [];
-    if (made) { moves.delete(made.token); const left = await undoMade(made); if (left.length) notes.push(`Left on the server: ${left.join(', ')}.`); }
-    for (const c of renamed) await api('POST', c.Id, `/rename?name=${encodeURIComponent(nameOf(c))}`).catch(x => notes.push(`${nameOf(c)}: ${x.message}`));
-    for (const c of ran) await api('POST', c.Id, '/start').catch(x => notes.push(`${nameOf(c)} did not start again, start it by hand: ${x.message}`));
-    throw httpError(502, [e.message.replace(/the other server/g, 'this server'), old.length ? 'Nothing was restored: the app is as it was.' : 'Nothing was restored.', ...notes].join('\n'));
-  } finally { close(); fs.rmSync(STOPPED, { force: true }); }
-  for (const c of old) await api('DELETE', c.Id, '?force=1');
+    if (made) { const left = await undoMade(made); if (!left.length) endMove(made.token); if (left.length) notes.push(`Left on the server: ${left.join(', ')}.`); }
+    for (const c of renamed) await insist(() => api('POST', c.Id, `/rename?name=${encodeURIComponent(nameOf(c))}`)).catch(x => notes.push(`${nameOf(c)}: ${x.message}`));
+    for (const c of ran) await insist(() => api('POST', c.Id, '/start')).catch(x => notes.push(`${nameOf(c)} did not start again, start it by hand: ${x.message}`));
+    throw httpError(e.status || 502, [e.message.replace(/the other server/g, 'this server'), old.length ? 'Nothing was restored: the app is as it was.' : 'Nothing was restored.', ...notes].join('\n'));
+  } finally { if (opening) opening.close(); undo(); release(); }
+  const notes = [], extra = old.filter(c => !spec.containers.some(x => x.name === nameOf(c))).map(nameOf);
+  try {
+    const kept = await keepInside(old.map(c => c.Id));
+    if (kept.length) notes.push(`Files the app kept inside its container, not in a folder, are in the image ${kept.join(', ')}`);
+    for (const c of old) await api('DELETE', c.Id, '?force=1');
+  } catch (e) { notes.push(`The app as it was before is still here, stopped, under names ending in ${aside}: ${e.message}`); }
+  if (extra.length) notes.push(`Not in this backup, so no longer in the stack: ${extra.join(', ')}; the volumes are still here`);
+  if (done.renamed.length) notes.push(`its files are now in other folders, the earlier ones stay as they were: ${done.renamed.join(', ')}`);
+  if (notes.length) j.note = notes.join(' · ');
 }
 // A backup file sent by the page: kept until its job is over.
 async function restoreUpload(req) {
@@ -1675,25 +2020,38 @@ function backupTick() {
   for (const [key, p] of Object.entries(readPlans())) {
     if (!APPKEY.test(key) || !validPlan(p) || !p.on || backupDay[key] === day || !due(p.time, now)) continue;
     backupDay[key] = day;
-    const was = jobs.findIndex(j => j.key === key && j.state === 'failed'); // last night's failure gives way to tonight's
+    const was = jobs.findIndex(j => j.key === key && ['failed', 'done'].includes(j.state)); // last night's failure or warning gives way to tonight's
     if (was >= 0) jobs.splice(was, 1);
     addJob({ kind: 'backup', body: { key, auto: true } }).key = key;
   }
 }
-// After Homeport itself was stopped in the middle of a backup: the app it had stopped runs again, and half files go.
-async function afterBackup() {
-  const { start = [], names = {} } = readObj(STOPPED, {}), say = e => console.error('putting an app back failed:', e.message);
-  const all = JSON.parse(await docker('GET', '/containers/json?all=1'));
-  // one with the name of a container set aside is the unfinished restore's. ponytail: the folders it had begun to fill stay, under their new names
-  for (const c of all) if (Object.values(names).some(n => c.Names.includes('/' + n)) && !names[c.Id]) await docker('DELETE', `/containers/${c.Id}?force=1`).catch(say);
-  for (const c of all) if (names[c.Id] && !c.Names.includes('/' + names[c.Id])) await docker('POST', `/containers/${c.Id}/rename?name=${encodeURIComponent(names[c.Id])}`).catch(say);
-  for (const id of start) await docker('POST', `/containers/${id}/start`).catch(say);
+// After Homeport itself was stopped in the middle of something: what it had stopped or set aside is put back, and half copies go.
+let ready = Promise.resolve(), undone = ready; // nothing new begins before that: it would write over the notes these are done from
+async function afterCut() {
+  const say = e => console.error('putting an app back failed:', e.message), again = f => insist(f).catch(say);
+  let all, told;
+  while (!all) try { all = JSON.parse(await docker('GET', '/containers/json?all=1')); } catch (e) { if (!told) say(e); told = true; await new Promise(r => setTimeout(r, 5000)); } // Docker can start after Homeport
+  // those that only stood in for a folder: whoever made them is gone
+  for (const c of all.filter(c => ['homeport.backup', 'homeport.move'].some(l => (c.Labels || {})[l]))) await again(() => docker('DELETE', `/containers/${c.Id}?force=1&v=1`));
+  for (const made of readObj(MOVES, [])) await undoMade(made);
+  fs.rmSync(MOVES, { force: true });
+  for (const { start = [], names = {} } of [readObj(STOPPED, [])].flat()) {
+    // one with the name of a container set aside is the unfinished new one
+    for (const c of all) if (Object.values(names).some(n => c.Names.includes('/' + n)) && !names[c.Id]) await again(() => docker('DELETE', `/containers/${c.Id}?force=1`));
+    for (const c of all) if (names[c.Id] && !c.Names.includes('/' + names[c.Id])) await again(() => docker('POST', `/containers/${c.Id}/rename?name=${encodeURIComponent(names[c.Id])}`));
+    for (const id of start) await again(() => docker('POST', `/containers/${id}/start`));
+  }
   fs.rmSync(STOPPED, { force: true });
   let dirs = [];
   try { dirs = fs.readdirSync(BACKUPS); } catch {}
   for (const f of dirs.flatMap(d => d.startsWith('.upload-') ? [d] : [d + '/.part', d + '/.part.gz'])) fs.rmSync(path.join(BACKUPS, f), { force: true });
-  // those that only stood in for a folder, a move's too: whoever made them is gone
-  for (const c of all.filter(c => ['homeport.backup', 'homeport.move'].some(l => (c.Labels || {})[l]))) await docker('DELETE', `/containers/${c.Id}?force=1&v=1`);
+}
+async function afterCutMove() {
+  const m = readObj(MOVING, null);
+  if (!m) return;
+  // after a power cut the other server can take longer to start than this one
+  try { for (const n of await undoMove(endpoint(m.src), endpoint(m.dst), m.token, m.stop, 120)) console.error('a move cut short:', n); } catch (e) { console.error('a move cut short:', e.message); }
+  fs.rmSync(MOVING, { force: true });
 }
 
 async function handle(req, res) {
@@ -1722,12 +2080,16 @@ async function handle(req, res) {
   if (get && url === '/api/move') { requireAdmin(req); const q = query(); return send(200, await movePlan(q.from, q)); }
   if (get && url === '/api/move/app') { requireAdmin(req); const q = query(); appQuery(q); return send(200, await moveSpec(q)); }
   if (req.method === 'POST' && url === '/api/move/prepare') { requireAdmin(req); return send(200, await movePrepare(await readJson(req))); }
-  if (req.method === 'POST' && url === '/api/move/finish') { requireAdmin(req); return send(200, await moveFinish((await readJson(req)).token)); }
+  if (req.method === 'POST' && url === '/api/move/finish') { requireAdmin(req); const b = await readJson(req); return send(200, await moveFinish(b.token, b.check)); }
+  if (req.method === 'POST' && url === '/api/move/open') { requireAdmin(req); const b = await readJson(req); appQuery(b); return send(200, await moveOpen(b)); }
+  if (req.method === 'POST' && url === '/api/move/look') { requireAdmin(req); return send(200, await moveLook((await readJson(req)).id)); }
+  if (req.method === 'POST' && url === '/api/move/close') { requireAdmin(req); return send(200, await moveClose(await readJson(req))); }
   if (req.method === 'POST' && url === '/api/move/undo') {
     requireAdmin(req);
     const { token } = await readJson(req), made = moves.get(token);
-    moves.delete(token);
-    return send(200, { left: made ? await undoMade(made) : [] });
+    const left = made ? await undoMade(made) : [];
+    if (!left.length) endMove(token);
+    return send(200, { left });
   }
   const mo = url.match(/^\/api\/move\/(out|in)\/([a-f0-9]{64})$/);
   if (mo && get && mo[1] === 'out') { requireAdmin(req); return moveOut(mo[2], query().path || '/', res); }
@@ -1832,6 +2194,7 @@ async function handle(req, res) {
   if (req.method === 'DELETE' && st) {
     requireAdmin(req);
     if (!STACK.test(st[1])) throw httpError(400, 'Invalid stack name');
+    if (JSON.parse(await docker('GET', '/containers/json?all=1')).some(c => held.has(c.Id) && (c.Labels || {})['com.docker.compose.project'] === st[1])) hold([...held]);
     // Removes the stack's containers and networks; volumes and the saved compose file stay.
     await compose(['-p', st[1], 'down']);
     await resample();
@@ -1840,7 +2203,9 @@ async function handle(req, res) {
   const ct = url.match(/^\/api\/containers\/([a-f0-9]{12,64})(?:\/(start|stop|restart))?$/);
   if (ct && (req.method === 'POST' && ct[2] || req.method === 'DELETE' && !ct[2])) {
     requireAdmin(req);
-    await docker(req.method, ct[2] ? `/containers/${ct[1]}/${ct[2]}` : `/containers/${ct[1]}?force=1`);
+    if ([...held].some(id => id.startsWith(ct[1]))) hold([...held]);
+    if (ct[2] === 'stop' && query().full) await stop(ct[1]); // for a move
+    else await docker(req.method, ct[2] ? `/containers/${ct[1]}/${ct[2]}` : `/containers/${ct[1]}?force=1`);
     await resample();
     return send(200, { ok: true });
   }
@@ -1903,7 +2268,7 @@ if (require.main === module && helper) {
   tick(); setInterval(tick, EVERY);
   setInterval(autoTick, 60e3); setInterval(backupTick, 60e3);
   jobsRunning = true; // nothing from the queue until what was cut off is put back
-  afterBackup().catch(e => console.error('after a backup:', e.message)).finally(() => { jobsRunning = false; runJobs(); });
+  ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { tally, tarBody, inRoots, readBackup, hostFolder, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

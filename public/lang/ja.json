@@ -370,5 +370,9 @@
   "Restore {name} as it was on {date}? If it is installed now, the restored one takes its place. Its present folders and volumes stay on the server, beside the restored ones.": "{name} を {date} の状態に復元しますか? 現在インストールされている場合は、復元したものに置き換わります。現在のフォルダーとボリュームは、復元したものと並んでサーバーに残ります。",
   "Its settings are always in the backup, passwords included. The app is stopped while its files are copied, then starts again.": "設定は、パスワードも含めて常にバックアップに入ります。ファイルのコピー中はアプリが停止し、その後再び起動します。",
   "Backups are kept on the server, in Homeport's data folder. To have them on your PC or another disk too, connect Backup Labs to this Homeport: in Backup Labs, choose Homeport when you add what to back up.": "バックアップはサーバーの Homeport のデータ フォルダーに保存されます。PC や別のディスクにも置くには、Backup Labs をこの Homeport に接続してください。Backup Labs でバックアップ対象を追加するときに Homeport を選びます。",
-  "Compressing the backup; the app runs again": "バックアップを圧縮中。アプリは再び動いています"
+  "Compressing the backup; the app runs again": "バックアップを圧縮中。アプリは再び動いています",
+  "Not in the backup: {folders}. Tick them to have their files in it.": "バックアップに含まれません: {folders}。ファイルを含めるにはチェックを入れてください。",
+  "On a network share or another storage, so only the settings are copied: {volumes}.": "ネットワーク共有または別のストレージにあるため、設定だけがコピーされます: {volumes}。",
+  "The app may keep files inside its container, not in a folder. They are not copied, and any update of the app loses them: {places}": "このアプリはフォルダーではなくコンテナー内にファイルを保存している可能性があります。コピーされず、アプリを更新すると失われます: {places}",
+  "Checking the backup file…": "バックアップファイルを確認しています…"
 }

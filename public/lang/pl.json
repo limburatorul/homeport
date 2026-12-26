@@ -370,5 +370,9 @@
   "Restore {name} as it was on {date}? If it is installed now, the restored one takes its place. Its present folders and volumes stay on the server, beside the restored ones.": "Przywrócić {name} do stanu z {date}? Jeśli aplikacja jest teraz zainstalowana, przywrócona zajmie jej miejsce. Obecne foldery i woluminy zostaną na serwerze obok przywróconych.",
   "Its settings are always in the backup, passwords included. The app is stopped while its files are copied, then starts again.": "Ustawienia są zawsze w kopii, razem z hasłami. Aplikacja jest zatrzymywana na czas kopiowania plików, a potem uruchamia się ponownie.",
   "Backups are kept on the server, in Homeport's data folder. To have them on your PC or another disk too, connect Backup Labs to this Homeport: in Backup Labs, choose Homeport when you add what to back up.": "Kopie są przechowywane na serwerze, w folderze danych Homeport. Aby mieć je też na komputerze lub innym dysku, połącz Backup Labs z tym Homeport: w Backup Labs wybierz Homeport przy dodawaniu tego, co ma być kopiowane.",
-  "Compressing the backup; the app runs again": "Kompresowanie kopii; aplikacja już działa"
+  "Compressing the backup; the app runs again": "Kompresowanie kopii; aplikacja już działa",
+  "Not in the backup: {folders}. Tick them to have their files in it.": "Poza kopią zapasową: {folders}. Zaznacz je, aby ich pliki się w niej znalazły.",
+  "On a network share or another storage, so only the settings are copied: {volumes}.": "Na udziale sieciowym lub w innym magazynie, więc kopiowane są tylko ustawienia: {volumes}.",
+  "The app may keep files inside its container, not in a folder. They are not copied, and any update of the app loses them: {places}": "Aplikacja może trzymać pliki wewnątrz kontenera, a nie w folderze. Nie są one kopiowane i przepadają przy każdej aktualizacji aplikacji: {places}",
+  "Checking the backup file…": "Sprawdzanie pliku kopii zapasowej…"
 }

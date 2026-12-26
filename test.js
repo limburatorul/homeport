@@ -227,6 +227,26 @@ assert.ok(validPlan({ on: true, time: '03:00', keep: 7, copy: [], skip: [] }) &&
   assert.deepEqual(Object.entries(untar(got)).map(([k, v]) => [k, String(v)]), [['site.conf', 'hi']]);
   assert.ok(got.subarray(0, 512).equals(tarEntry('site.conf', Buffer.from('hi'))[0]) || got.toString('latin1', 148, 154) === tarEntry('site.conf', Buffer.from('hi'))[0].toString('latin1', 148, 154));
 }
+// a copy that lacks a file, or stops early, is told from a whole one
+(async () => {
+  const { tally, tarBody, inRoots, hostFolder, same, fits } = require('./server.js');
+  const entry = (name, body, type) => { const [h, ...rest] = tarEntry(name, Buffer.from(body || '')); if (type) { h[156] = type.charCodeAt(0); h.fill(32, 148, 156); h.write(h.reduce((a, b) => a + b, 0).toString(8).padStart(6, '0') + '\0 ', 148); } return [h, ...rest]; };
+  const long = 'a'.repeat(150), pax = `${`path=2/${long}`.length + 5} path=2/${long}\n`, end = Buffer.alloc(1024);
+  const read = async (tar, step) => { const t = [tally(), tally(), tally()]; const out = []; for await (const c of tarBody((function* () { for (let i = 0; i < tar.length; i += step) yield tar.subarray(i, i + step); })(), inRoots(t))) out.push(c); return { t, out: Buffer.concat(out) }; };
+  const body = Buffer.concat([...entry('0/', '', '5'), ...entry('0/x', 'hello'), ...entry('0/sub/', '', '5'), ...entry('1/x', 'h'.repeat(1000)), ...entry('PaxHeader', pax, 'x'), ...entry('2/short', 'hi'), ...entry('9/none', 'x')]);
+  const whole = Buffer.concat([body, end]), was = await read(whole, 1e6);
+  assert.deepEqual(was.t.map(t => [t.files, t.bytes]), [[2, 5], [1, 1000], [1, 2]]);
+  assert.ok(was.out.equals(body)); // without its end, so that another can follow
+  for (const step of [1, 511, 513]) assert.deepEqual((await read(whole, step)).t, was.t);
+  for (const cut of [body, body.subarray(0, body.length - 512), body.subarray(0, 700), Buffer.alloc(0)]) await assert.rejects(read(cut, 1000), /before its end/);
+  const bad = Buffer.from(whole); bad[512] ^= 1; await assert.rejects(read(bad, 1000), /damaged/);
+  const less = await read(Buffer.concat([...entry('0/', '', '5'), ...entry('0/x', 'hellO'), ...entry('0/subs/', '', '5'), end]), 1000);
+  assert.ok(!same(less.t[0], was.t[0]) && same(was.t[0], was.t[0], true) && !same({ gone: true }, was.t[0]));
+  assert.equal(hostFolder({ Driver: 'local', Options: { type: 'none', o: 'rw,bind', device: '/srv/x' } }), '/srv/x');
+  for (const Options of [null, { type: 'nfs', o: 'addr=10.0.0.9,rw', device: ':/x' }, { type: 'cifs', device: '//nas/x' }]) assert.equal(hostFolder({ Driver: 'local', Options }), null);
+  const g = 1024 ** 3; fits([{ dev: 1, free: 3 * g, bytes: g }, { dev: 2, free: 3 * g, bytes: 2 * g }]);
+  assert.throws(() => fits([{ dev: 1, free: 3 * g, bytes: 2 * g }, { dev: 1, free: 3 * g, bytes: g }]), /free space/); // together on one disk
+})().catch(e => { console.error(e); process.exit(1); });
 (async () => {
   const fs = require('node:fs'), zlib = require('node:zlib'), file = require('node:path').join(fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'hp-')), 'b');
   const meta = { homeport: 2, spec: { containers: [{ name: 'x' }], mounts: [] }, copy: [], dirs: [], pad: 'é'.repeat(90000) }, data = require('node:crypto').randomBytes(300000);

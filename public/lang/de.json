@@ -370,5 +370,9 @@
   "Restore {name} as it was on {date}? If it is installed now, the restored one takes its place. Its present folders and volumes stay on the server, beside the restored ones.": "{name} so wiederherstellen, wie es am {date} war? Falls die App installiert ist, tritt die wiederhergestellte an ihre Stelle. Die jetzigen Ordner und Volumes bleiben neben den wiederhergestellten auf dem Server.",
   "Its settings are always in the backup, passwords included. The app is stopped while its files are copied, then starts again.": "Die Einstellungen sind immer in der Sicherung enthalten, auch Passwörter. Die App wird angehalten, während ihre Dateien kopiert werden, und startet danach wieder.",
   "Backups are kept on the server, in Homeport's data folder. To have them on your PC or another disk too, connect Backup Labs to this Homeport: in Backup Labs, choose Homeport when you add what to back up.": "Sicherungen liegen auf dem Server, im Datenordner von Homeport. Um sie auch auf dem PC oder einem anderen Datenträger zu haben, verbinden Sie Backup Labs mit diesem Homeport: Wählen Sie in Backup Labs Homeport, wenn Sie etwas zum Sichern hinzufügen.",
-  "Compressing the backup; the app runs again": "Sicherung wird komprimiert; die App läuft wieder"
+  "Compressing the backup; the app runs again": "Sicherung wird komprimiert; die App läuft wieder",
+  "Not in the backup: {folders}. Tick them to have their files in it.": "Nicht in der Sicherung: {folders}. Haken Sie sie an, um ihre Dateien mitzusichern.",
+  "On a network share or another storage, so only the settings are copied: {volumes}.": "Auf einer Netzwerkfreigabe oder einem anderen Speicher, daher werden nur die Einstellungen kopiert: {volumes}.",
+  "The app may keep files inside its container, not in a folder. They are not copied, and any update of the app loses them: {places}": "Die App speichert möglicherweise Dateien im Container selbst statt in einem Ordner. Sie werden nicht kopiert und gehen bei jeder Aktualisierung der App verloren: {places}",
+  "Checking the backup file…": "Sicherungsdatei wird geprüft…"
 }

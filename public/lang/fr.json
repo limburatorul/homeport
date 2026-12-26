@@ -370,5 +370,9 @@
   "Restore {name} as it was on {date}? If it is installed now, the restored one takes its place. Its present folders and volumes stay on the server, beside the restored ones.": "Restaurer {name} dans son état du {date} ? Si elle est installée, la version restaurée prend sa place. Ses dossiers et volumes actuels restent sur le serveur, à côté de ceux restaurés.",
   "Its settings are always in the backup, passwords included. The app is stopped while its files are copied, then starts again.": "Ses paramètres sont toujours dans la sauvegarde, mots de passe compris. L'application est arrêtée pendant la copie de ses fichiers, puis redémarre.",
   "Backups are kept on the server, in Homeport's data folder. To have them on your PC or another disk too, connect Backup Labs to this Homeport: in Backup Labs, choose Homeport when you add what to back up.": "Les sauvegardes sont conservées sur le serveur, dans le dossier de données de Homeport. Pour les avoir aussi sur votre PC ou un autre disque, connectez Backup Labs à ce Homeport : dans Backup Labs, choisissez Homeport en ajoutant ce qu'il faut sauvegarder.",
-  "Compressing the backup; the app runs again": "Compression de la sauvegarde ; l'application tourne de nouveau"
+  "Compressing the backup; the app runs again": "Compression de la sauvegarde ; l'application tourne de nouveau",
+  "Not in the backup: {folders}. Tick them to have their files in it.": "Hors de la sauvegarde : {folders}. Cochez-les pour y inclure leurs fichiers.",
+  "On a network share or another storage, so only the settings are copied: {volumes}.": "Sur un partage réseau ou un autre stockage, seuls les réglages sont donc copiés : {volumes}.",
+  "The app may keep files inside its container, not in a folder. They are not copied, and any update of the app loses them: {places}": "L'application garde peut-être des fichiers dans son conteneur et non dans un dossier. Ils ne sont pas copiés et toute mise à jour de l'application les perd : {places}",
+  "Checking the backup file…": "Vérification du fichier de sauvegarde…"
 }

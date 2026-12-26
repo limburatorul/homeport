@@ -370,5 +370,9 @@
   "Restore {name} as it was on {date}? If it is installed now, the restored one takes its place. Its present folders and volumes stay on the server, beside the restored ones.": "Восстановить {name} в состоянии на {date}? Если приложение сейчас установлено, восстановленное займёт его место. Нынешние папки и тома останутся на сервере рядом с восстановленными.",
   "Its settings are always in the backup, passwords included. The app is stopped while its files are copied, then starts again.": "Настройки всегда входят в копию, включая пароли. Приложение останавливается на время копирования файлов, затем запускается снова.",
   "Backups are kept on the server, in Homeport's data folder. To have them on your PC or another disk too, connect Backup Labs to this Homeport: in Backup Labs, choose Homeport when you add what to back up.": "Копии хранятся на сервере, в папке данных Homeport. Чтобы они были и на вашем компьютере или другом диске, подключите Backup Labs к этому Homeport: в Backup Labs выберите Homeport, когда добавляете, что копировать.",
-  "Compressing the backup; the app runs again": "Сжатие копии; приложение снова работает"
+  "Compressing the backup; the app runs again": "Сжатие копии; приложение снова работает",
+  "Not in the backup: {folders}. Tick them to have their files in it.": "Не войдёт в резервную копию: {folders}. Отметьте их, чтобы их файлы были в копии.",
+  "On a network share or another storage, so only the settings are copied: {volumes}.": "В сетевой папке или другом хранилище, поэтому копируются только настройки: {volumes}.",
+  "The app may keep files inside its container, not in a folder. They are not copied, and any update of the app loses them: {places}": "Возможно, приложение хранит файлы внутри контейнера, а не в папке. Они не копируются и теряются при любом обновлении приложения: {places}",
+  "Checking the backup file…": "Проверка файла резервной копии…"
 }

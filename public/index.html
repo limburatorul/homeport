@@ -378,6 +378,7 @@ dialog fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 dialog label.check { display: flex; align-items: center; gap: 10px; color: var(--text); }
 dialog label.check input { width: 18px; height: 18px; flex: none; }
 .err { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(127,29,29,.5); border: 1px solid rgba(248,113,113,.4); font-size: 13px; white-space: pre-line; max-height: 30vh; overflow: auto; }
+form .warn { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(120,72,10,.45); border: 1px solid rgba(251,191,36,.4); font-size: 13px; white-space: pre-line; overflow-wrap: anywhere; }
 dialog { width: min(460px, calc(100vw - 32px)); padding: 22px; border-radius: 24px; color: var(--text);
   background: rgba(20,24,42,.86); border: 1px solid var(--line); box-shadow: 0 30px 80px rgba(0,0,0,.5);
   -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); }
@@ -726,6 +727,7 @@ dialog footer .spacer { flex: 1; }
     <p class="hint" id="moveWhat"></p>
     <fieldset id="moveFolders" class="folders"><legend>Copy these folders</legend><div></div></fieldset>
     <small class="hint" id="moveKeep">A folder left unticked has to be on the other server already, at the same place.</small>
+    <p class="warn" id="moveWarn" role="status" hidden></p>
     <p class="hint">The app is stopped while its files are copied. It is removed from the old server only once it runs on the new one, and its folders and volumes stay there too. If something fails, it starts again where it was.</p>
     <p class="err" id="moveErr" role="alert" hidden></p>
     <footer>
@@ -742,6 +744,7 @@ dialog footer .spacer { flex: 1; }
     <div id="bkApp">
       <p class="hint" id="bkWhat"></p>
       <fieldset id="bkFolders" class="folders"><legend>Back up these folders</legend><div></div></fieldset>
+      <p class="warn" id="bkWarn" role="status" hidden></p>
       <label class="check"><input type="checkbox" name="on">Back up every day</label>
       <div class="row">
         <label>Time<input type="time" name="time" required></label>
@@ -2245,7 +2248,7 @@ function renderJobs(list) {
     if (box.children[i] !== li) box.insertBefore(li, box.children[i] || null);
     const up = j.kind === 'update', mv = j.kind === 'move', bk = j.kind === 'backup', rs = j.kind === 'restore';
     li.querySelector('b').textContent = j.name + (servers.length && !mv ? ' · ' + srvName(j.srv) : '');
-    li.querySelector('small').textContent = (bk || rs) && j.state === 'running' ? T(j.step === 'pack' ? 'Compressing the backup; the app runs again' : bk ? 'Backing up: {size}' : 'Restoring: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'done' ? [T(bk ? 'Backed up' : 'Restored'), j.ports && j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') })].filter(Boolean).join(' · ')
+    li.querySelector('small').textContent = (bk || rs) && j.state === 'running' ? T(j.step === 'pack' ? 'Compressing the backup; the app runs again' : j.step === 'read' ? 'Checking the backup file…' : bk ? 'Backing up: {size}' : 'Restoring: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'done' ? [T(bk ? 'Backed up' : 'Restored'), j.ports && j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ')
       : mv && j.state === 'running' ? T({ copy: 'Copying its files: {size}', start: 'Starting it there…', undo: 'Putting it back…' }[j.step] || 'Getting the other server ready…', { size: size(j.copied) })
       : mv && j.state === 'done' ? [T('Moved'), j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ') : j.state === 'queued' ? T('Waiting') : j.state === 'done' ? T(up ? 'Updated' : 'Installed') : j.state === 'failed' ? T('Failed')
       : j.total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(j.done / j.total * 100), done: size(j.done), total: size(j.total) }) : T(up ? 'Updating…' : 'Installing…');
@@ -2628,9 +2631,20 @@ function folderTicks(box, folders, on) {
   box.hidden = !folders.length;
   box.querySelector('div').replaceChildren(...folders.map(f => {
     const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'checkbox', value: f.key, checked: on(f) }), t = document.createElement('span'), s = document.createElement('small');
-    l.className = 'check'; t.textContent = f.at; s.textContent = f.into.join(', '); t.append(s); l.append(i, t);
+    l.className = 'check'; t.textContent = f.at; s.textContent = [f.into.join(', '), f.bytes !== undefined && (f.more ? '> ' : '') + size(f.bytes)].filter(Boolean).join(' · '); t.append(s); l.append(i, t);
     return l;
   }));
+}
+// What a move or a backup would leave behind, said before it starts.
+function folderWarn(p, box, form, backup) {
+  const show = () => {
+    const off = backup ? [...form.querySelectorAll('.folders input:not(:checked)')].map(i => p.folders.find(f => f.key === i.value).at) : [];
+    const said = [off.length && T('Not in the backup: {folders}. Tick them to have their files in it.', { folders: off.join(', ') }),
+      p.shares && p.shares.length && T('On a network share or another storage, so only the settings are copied: {volumes}.', { volumes: p.shares.join(', ') }),
+      p.inside && p.inside.length && T('The app may keep files inside its container, not in a folder. They are not copied, and any update of the app loses them: {places}', { places: p.inside.join(', ') })].filter(Boolean);
+    box.textContent = said.join('\n'); box.hidden = !said.length;
+  };
+  form.onchange = show; show();
 }
 async function openMove(c, to) {
   const others = everyone().filter(id => id !== c.srv), sel = moveForm.elements.to, go = $('#moveGo'), err = $('#moveErr'), box = $('#moveFolders');
@@ -2638,7 +2652,7 @@ async function openMove(c, to) {
   $('#moveT').textContent = T('Move {name} from {server}', { name, server: srvName(c.srv) });
   sel.replaceChildren(...others.map(id => new Option(srvName(id), id)));
   sel.value = to === undefined ? others[0] : to;
-  go.disabled = true; err.hidden = true; box.hidden = $('#moveKeep').hidden = true;
+  go.disabled = true; err.hidden = true; box.hidden = $('#moveKeep').hidden = $('#moveWarn').hidden = true;
   $('#moveWhat').textContent = T('Reading what the app needs…');
   moveFree(); $('#moveDlg').showModal();
   try {
@@ -2646,7 +2660,7 @@ async function openMove(c, to) {
     if (moving !== me) return;
     $('#moveWhat').textContent = (p.containers.length > 1 ? T('All its containers move together: {names}.', { names: p.containers.join(', ') }) : '') + (p.lan ? ' ' + T('It keeps its own address on your network.') : '');
     $('#moveKeep').hidden = !p.folders.length;
-    folderTicks(box, p.folders, f => f.own);
+    folderTicks(box, p.folders, f => f.own); folderWarn(p, $('#moveWarn'), moveForm, false);
     go.disabled = false;
   } catch (e) {
     if (moving !== me) return;
@@ -2686,7 +2700,7 @@ async function openBackups(c) {
   for (const x of [f.on, f.time, f.keep]) x.disabled = !c;
   f.on.checked = false; f.time.value = '03:00'; f.keep.value = 7;
   $('#bkList').replaceChildren(); $('#bkKeys').replaceChildren(); $('#bkClock').textContent = '';
-  $('#bkErr').hidden = $('#bkNone').hidden = $('#bkFolders').hidden = true; $('#bkNow').disabled = $('#bkSave').disabled = true;
+  $('#bkErr').hidden = $('#bkNone').hidden = $('#bkFolders').hidden = $('#bkWarn').hidden = true; $('#bkNow').disabled = $('#bkSave').disabled = true;
   $('#bkWhat').textContent = T('Reading what the app needs…');
   $('#bkDlg').showModal();
   await listBackups();
@@ -2696,7 +2710,7 @@ async function openBackups(c) {
     if (bkOf !== me) return;
     me.folders = p.folders;
     $('#bkWhat').textContent = p.containers.length > 1 ? T('All its containers are backed up together: {names}.', { names: p.containers.join(', ') }) : '';
-    folderTicks($('#bkFolders'), p.folders, x => plan ? has(plan.copy, x.key) || x.own && !has(plan.skip, x.key) : x.own);
+    folderTicks($('#bkFolders'), p.folders, x => plan ? has(plan.copy, x.key) || x.own && !has(plan.skip, x.key) : x.own); folderWarn(p, $('#bkWarn'), bkForm, true);
     if (plan) { f.on.checked = plan.on; f.time.value = plan.time; f.keep.value = plan.keep; }
     $('#bkNow').disabled = $('#bkSave').disabled = false;
   } catch (e) { if (bkOf !== me) return; $('#bkWhat').textContent = ''; bkFail(e); }
