@@ -113,11 +113,14 @@ const NO_PAGE = new Set([21, 25, 111, 139, 445, 1433, 1521, 1883, 2049, 3306, 54
 const pages = list => list.filter(c => c.state === 'running' && !c.self && c.web && c.web.port && !NO_PAGE.has((c.inside || {})[c.web.port] || c.web.port));
 // Which app a container with a page is: its stack, or its service when a stack has several pages, or its own name.
 const appName = (c, list) => c.stack ? (list.filter(o => o.stack === c.stack).length > 1 && c.service && c.service !== c.stack ? `${c.stack}-${c.service}` : c.stack) : c.name;
-function foundTiles(list, host) {
+// Without those `have` holds a tile for: one that leads to any port of the app (its plain page beside the HTTPS one), or has its name.
+function foundTiles(list, host, have = []) {
   const found = pages(list), at = h => h.includes(':') && !h.startsWith('[') ? `[${h}]` : h;
-  return found.map(c => ({ name: appName(c, found).split(/[-_. ]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ').slice(0, 100) || c.name,
+  const to = have.flatMap(a => { try { const u = new URL(a.url); return [[u.hostname, +u.port || (u.protocol === 'https:' ? 443 : 80)]]; } catch { return []; } });
+  const names = have.map(a => a.name.toLowerCase()), tiled = c => to.some(([h, p]) => h === at(c.web.ip || c.web.addr || host) && (c.web.ip || p === c.web.port || (c.ports || []).includes(p)));
+  return found.filter(c => !tiled(c)).map(c => ({ name: appName(c, found).split(/[-_. ]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ').slice(0, 100) || c.name,
     url: `${c.web.https ? 'https' : 'http'}://${at(c.web.ip || c.web.addr || host)}:${c.web.port}`, icon: c.image.split('/').pop().split(/[:@]/)[0] }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .filter(a => !names.includes(a.name.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // Any HTTP answer below 500 counts as up (401/403 from a login page is fine; 502 from a proxy is not).
@@ -2680,11 +2683,7 @@ async function handle(req, res) {
   const file = get && { '/manifest.webmanifest': 'application/manifest+json', '/icon.png': 'image/png' }[url];
   if (file) return send(200, fs.readFileSync(path.join(path.dirname(INDEX), url)), file);
   if (get && url === '/api/config') { await containers().catch(() => {}); return send(200, readConfig(pageHost(req))); }
-  if (get && url === '/api/found') { // apps that run here and have no tile yet
-    const key = u => { try { const x = new URL(u); return x.hostname + ':' + (x.port || (x.protocol === 'https:' ? 443 : 80)); } catch { return u; } };
-    const have = readConfig(pageHost(req)).apps, keys = have.map(a => key(a.url)), names = have.map(a => a.name.toLowerCase());
-    return send(200, foundTiles(await containers(), pageHost(req)).filter(a => !keys.includes(key(a.url)) && !names.includes(a.name.toLowerCase())));
-  }
+  if (get && url === '/api/found') return send(200, foundTiles(await containers(), pageHost(req), readConfig(pageHost(req)).apps)); // apps that run here and have no tile yet
   if (get && url === '/wallpaper') {
     if (!fs.existsSync(WALL)) return send(404, { error: 'Not found' });
     const b = fs.readFileSync(WALL);

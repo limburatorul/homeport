@@ -270,6 +270,9 @@ assert.ok(validPlan({ on: true, time: '03:00', keep: 7, copy: [], skip: [] }) &&
   const app = (id, name, port, o = {}) => ({ id, name, image: `x/${name}:1`, state: 'running', web: { port }, inside: { [port]: port }, ...o });
   const list = [app('1', 'vaultwarden', 3002), app('2', 'paper-web-1', 8000, { stack: 'paper', service: 'web' }), app('3', 'paper-db-1', 5432, { stack: 'paper', service: 'db' }), app('4', 'homeport', 80), app('5', 'me', 3000, { self: true }), app('6', 'off', 81, { state: 'exited' })];
   assert.deepEqual(foundTiles(list, '10.0.0.2').map(t => [t.name, t.url]), [['Homeport', 'http://10.0.0.2:80'], ['Paper', 'http://10.0.0.2:8000'], ['Vaultwarden', 'http://10.0.0.2:3002']]);
+  // an app has its tile when one leads to any of its ports there, or has its name; the same port elsewhere is another app
+  const two = [{ id: 'a', name: 'keepass', image: 'x', state: 'running', ports: [3003, 3004], inside: { 3003: 3000, 3004: 3001 }, web: { addr: '10.0.0.2', port: 3004, https: true } }], offered = (name, url) => foundTiles(two, 'x', [{ name, url }]).length;
+  assert.deepEqual([offered('K', 'http://10.0.0.2:3003'), offered('K', 'https://10.0.0.2:3004/'), offered('Keepass', 'https://k.example.com'), offered('K', 'http://10.0.0.9:3003'), offered('K', 'http://10.0.0.2:81')], [0, 0, 0, 1, 1]);
   const s = { id: 'a', name: 'Living Room', url: 'http://10.0.0.9:3000' }, at = appSites(list, [{ s, list: [app('7', 'vaultwarden', 90), app('1', 'twin', 91), app('8', 'gitea', 92, { web: { port: 92, ip: '10.0.0.50' } })] }], { gw: '172.18.0.1' });
   assert.deepEqual([...at].map(([n, t]) => `${n} ${t.host}:${t.port}`), ['homeport-2 172.18.0.1:80', 'paper 172.18.0.1:8000', 'vaultwarden 172.18.0.1:3002', 'gitea 10.0.0.50:92', 'vaultwarden-living-room 10.0.0.9:90']);
   assert.deepEqual([...appSites(list, [{ s, list: [app('9', 'off', 90)] }], {}).keys()].at(-1), 'off-living-room'); // stopped here: its name isn't given to another server's
