@@ -285,3 +285,14 @@ assert.ok(validPlan({ on: true, time: '03:00', keep: 7, copy: [], skip: [] }) &&
   const key = require('node:crypto').generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, req = certRequest(key, '*.home.example.com');
   assert.ok(req[0] === 0x30 && req.length === (req[1] === 0x82 ? 4 + req.readUInt16BE(2) : req[1] === 0x81 ? 3 + req[2] : 2 + req[1])); // read by a real server in the tests on the VM
 }
+(async () => { // the helper on the server's network: only who has the key comes through, only to this server, and it ends with Homeport
+  const net = require('node:net'), app = net.createServer(k => k.on('error', () => {}).on('data', b => k.end('app:' + b))).listen(0, '127.0.0.1');
+  await new Promise(ok => app.once('listening', ok));
+  const p = require('node:child_process').spawn(process.execPath, ['-e', `(${require('./server.js').doorman})()`], { env: { ...process.env, KEY: 'k1', AT: '127.0.0.1' } }), gone = new Promise(ok => p.once('exit', ok));
+  const port = +await new Promise(ok => p.stdout.once('data', ok)), to = app.address().port;
+  const say = (...parts) => new Promise(ok => { let got = ''; const k = net.connect(port, '127.0.0.1', async () => { for (const x of parts) { k.write(x); await new Promise(r => setTimeout(r, 50)); } }); k.on('data', b => got += b).on('error', () => {}).on('close', () => ok(got)); });
+  assert.deepEqual(await Promise.all([say(`k1 127.0.0.1 ${to}\nhi`), say('k1 127.0.', `0.1 ${to}\n`, 'hi'), say(`no 127.0.0.1 ${to}\nhi`), say(`k1 192.0.2.1 ${to}\nhi`), say(`k1 127.0.0.1 x\nhi`), say('x'.repeat(300))]), ['app:hi', 'app:hi', '', '', '', '']);
+  const hold = net.connect(port, '127.0.0.1', () => hold.write('k1\n'));
+  assert.equal(String(await new Promise(ok => hold.once('data', ok))), 'ok');
+  hold.destroy(); await gone; app.close();
+})().catch(e => { console.error(e); process.exit(1); });

@@ -1,6 +1,8 @@
 // Homeport: zero dependencies, Node 18.15+.
 const http = require('node:http');
 const https = require('node:https');
+const net = require('node:net');
+const tls = require('node:tls');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -393,7 +395,7 @@ async function takeSample() {
   const t = Date.now();
   push(hist.host, [t, cpuLoad * 100, os.totalmem() - os.freemem(), temperature()]);
   let list;
-  try { list = JSON.parse(await docker('GET', '/containers/json?all=1')); latestErr = null; }
+  try { list = JSON.parse(await docker('GET', '/containers/json?all=1')).filter(c => !(c.Labels || {})['homeport.door']); latestErr = null; } // its door (see openDoor) comes and goes with it
   catch (e) { latest = null; latestErr = e; return; }
   const way = await hostWay();
   const lanNets = new Set(await docker('GET', '/networks').then(JSON.parse).then(ns => ns.filter(n => LAN_DRIVERS.includes(n.Driver)).map(n => n.Name)).catch(() => []));
@@ -2384,7 +2386,7 @@ function appSites(own, others, w) {
       if (s && (out.has(name) || kept.has(name))) name = `${base}-${slug(s.name)}`;
       for (let n = 2; out.has(name) || name === 'homeport'; n++) name = `${base}-${n}`;
       const near = c.web.addr && c.web.addr !== w.host ? c.web.addr : w.gw || w.bridge || '127.0.0.1';
-      out.set(name, { id: c.id, https: c.web.https, port: c.web.port, host: c.web.ip || (s ? c.web.addr || far : near), at: c.web.ip ? [c.web.ip] : [c.web.addr, ...(s ? [far] : [w.host, ...(w.addrs || []), readHttps().ip])] });
+      out.set(name, { id: c.id, near: !s && !c.web.ip, https: c.web.https, port: c.web.port, host: c.web.ip || (s ? c.web.addr || far : near), at: c.web.ip ? [c.web.ip] : [c.web.addr, ...(s ? [far] : [w.host, ...(w.addrs || []), readHttps().ip])] });
     }
     // a stopped app keeps its name: whoever opens it must not land in another server's app, and sign in there
     for (const c of list) for (const n of [c.stack || c.name, ...(c.stack ? [`${c.stack}-${c.service}`] : [])]) kept.add(slug(n));
@@ -2393,9 +2395,69 @@ function appSites(own, others, w) {
 }
 const sites = () => latest ? appSites(latest, elsewhere, way) : new Map(); // not before this server's own are known
 
+// Some Dockers (up to 27, with userland-proxy off, as on a QNAP) drop what a container sends to a port another one
+// publishes, when the two are on different networks. From the server's own network the ports answer, so there Homeport
+// starts a helper: it sits on the server's network, listens only at the bridge's gateway, and takes who has its key to a
+// port of this server. It ends, and Docker removes it, as soon as Homeport lets go of `hold`.
+function doorman() {
+  const net = require('node:net'), { KEY, AT } = process.env;
+  const here = a => Object.values(require('node:os').networkInterfaces()).flat().some(i => i.address === a);
+  let held = false;
+  setTimeout(() => held || process.exit(), 30e3);
+  const door = net.createServer(k => {
+    let got = Buffer.alloc(0);
+    const late = setTimeout(() => k.destroy(), 5e3);
+    k.on('error', () => k.destroy()); k.on('close', () => clearTimeout(late));
+    k.on('data', function first(b) {
+      got = Buffer.concat([got, b]);
+      const end = got.indexOf(10);
+      if (end < 0) return void (got.length > 200 && k.destroy());
+      clearTimeout(late); k.off('data', first); k.pause();
+      const [key, host, port] = got.toString('latin1', 0, end).split(' ');
+      if (key !== KEY || host && !(here(host) && +port > 0 && +port < 65536)) return k.destroy();
+      if (!host) { held = true; k.setKeepAlive(true, 30e3); k.on('close', () => process.exit()); k.write('ok'); return k.resume(); }
+      const app = net.connect(+port, host);
+      app.on('error', () => k.destroy()); app.on('close', () => k.destroy()); k.on('close', () => app.destroy());
+      app.write(got.subarray(end + 1));
+      k.pipe(app).pipe(k);
+    });
+  });
+  door.listen(0, AT, () => console.log(door.address().port));
+}
+let door = null, doorTried = 0; // { hold, connect }
+const straight = new Set(); // the apps reached without it, by container
+async function openDoor(at) {
+  const key = crypto.randomBytes(24).toString('hex');
+  const { Id } = JSON.parse(await docker('POST', '/containers/create?name=homeport-door-' + key.slice(0, 6), { Image: (await inspect(SELF)).Image, Entrypoint: ['node', '-e', `(${doorman})()`], Cmd: [], User: '65534:65534',
+    Env: ['KEY=' + key, 'AT=' + at], Labels: { 'homeport.door': '1' }, HostConfig: { NetworkMode: 'host', AutoRemove: true, ReadonlyRootfs: true, CapDrop: ['ALL'], SecurityOpt: ['no-new-privileges'] } }));
+  try {
+    await docker('POST', `/containers/${Id}/start`);
+    let port;
+    for (let i = 0; i < 40 && !port; i++) { await pause(250); port = parseInt(demux(await docker('GET', `/containers/${Id}/logs?stdout=1`, null, true)), 10); }
+    if (!port) throw new Error('it did not start');
+    const enter = line => { const k = net.connect(port, at); k.on('error', () => {}); k.write(`${key}${line}\n`); return k; }, hold = enter('');
+    await new Promise((ok, no) => { hold.once('data', ok); hold.once('error', no); hold.once('close', () => no(new Error('it closed'))); hold.setTimeout(5000, () => hold.destroy(new Error('it does not answer'))); });
+    hold.setTimeout(0); hold.setKeepAlive(true, 30e3); hold.on('close', () => { door = null; });
+    door = { hold, connect: t => enter(` ${t.host} ${t.port}`) };
+    if (!front) hold.destroy(); // turned off meanwhile
+  } catch (e) { await docker('DELETE', `/containers/${Id}?force=1&v=1`).catch(() => {}); throw e; }
+}
+async function checkDoor() {
+  const w = await hostWay(), at = w.gw || w.bridge, wait = () => !front || door || Date.now() - doorTried < 600e3;
+  if (!at || wait()) return;
+  await containers();
+  const stuck = await Promise.all([...sites().values()].filter(t => t.near && !straight.has(t.id)).map(t => new Promise(ok => {
+    const k = net.connect({ host: t.host, port: t.port, timeout: 3000 }, () => { straight.add(t.id); k.destroy(); ok(false); });
+    k.on('timeout', () => { k.destroy(); ok(true); }); k.on('error', e => ok(e.code !== 'ECONNREFUSED'));
+  })));
+  if (!stuck.includes(true) || wait()) return;
+  doorTried = Date.now();
+  await openDoor(at).catch(e => console.error('the way to the apps:', e.message));
+}
+
 // The HTTPS side: Homeport itself at homeport.<domain>, the apps at theirs.
 let front = null, frontPort = null;
-const closeFront = () => { if (front) { front.close(); front.closeAllConnections(); } front = frontPort = null; };
+const closeFront = () => { if (front) { front.close(); front.closeAllConnections(); } front = frontPort = null; if (door) door.hold.destroy(); doorTried = 0; };
 function siteOf(req) {
   const { domain } = readHttps(), host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
   if (!domain || !host.endsWith('.' + domain)) return null;
@@ -2408,7 +2470,9 @@ function relay(t, req, up) {
   delete headers.forwarded; // what the browser says of these is not to be believed
   delete headers.trailer; // Node throws on one it can't keep
   Object.assign(headers, { 'x-forwarded-for': from, 'x-real-ip': from, 'x-forwarded-proto': 'https', 'x-forwarded-host': req.headers.host });
-  return (t.https ? https : http).request({ host: t.host, port: t.port, method: req.method, path: req.url, headers, rejectUnauthorized: false, agent: false }); // an app's own certificate is its own word anyway
+  const o = { host: t.host, port: t.port, method: req.method, path: req.url, headers, rejectUnauthorized: false }; // an app's own certificate is its own word anyway
+  if (t.near && door) { const k = door.connect(t); o.createConnection = () => t.https ? tls.connect({ socket: k, rejectUnauthorized: false, servername: req.headers.host.replace(/:\d+$/, '') }) : k; } else o.agent = false;
+  return (t.https ? https : http).request(o);
 }
 function pass(req, res) {
   const t = siteOf(req);
@@ -2457,7 +2521,7 @@ async function openFront() {
     try { await new Promise((ok, no) => { server.once('error', no); server.listen(port, () => { server.off('error', no); ok(); }); }); front = server; frontPort = port; break; }
     catch (e) { httpsNow.error = `Port ${port} is taken: ${e.message}`; }
   }
-  if (front) { httpsNow.error = null; await reachApps(); await lookElsewhere(); }
+  if (front) { httpsNow.error = null; await reachApps(); await lookElsewhere(); await checkDoor(); }
 }
 // The port the HTTPS side is reached at; null when Homeport's container doesn't publish it yet.
 async function httpsPort() {
@@ -2468,7 +2532,7 @@ async function httpsPort() {
 }
 async function publishHttps() {
   const w = await hostWay(), taken = await takenPorts(), form = await settings(SELF);
-  const open = port => new Promise(ok => { const k = require('node:net').connect({ host: w.bridge || '127.0.0.1', port, timeout: 2000 }, () => { k.destroy(); ok(true); }); k.on('error', () => ok(false)); k.on('timeout', () => { k.destroy(); ok(false); }); });
+  const open = port => new Promise(ok => { const k = net.connect({ host: w.bridge || '127.0.0.1', port, timeout: 2000 }, () => { k.destroy(); ok(true); }); k.on('error', () => ok(false)); k.on('timeout', () => { k.destroy(); ok(false); }); });
   let port;
   for (const p of [443, 8443, 9443]) if (!taken.has(p) && !await open(p)) { port = p; break; }
   if (!port) throw httpError(409, 'The ports 443, 8443 and 9443 of the server are all taken');
@@ -2737,9 +2801,9 @@ if (require.main === module && helper) {
   const tick = () => sample().catch(e => console.error('sample failed:', e.message));
   tick(); setInterval(tick, EVERY);
   setInterval(autoTick, 60e3); setInterval(backupTick, 60e3); setInterval(() => watchTick().catch(e => console.error('watch failed:', e.message)), 60e3); setInterval(copyTick, 600e3);
-  hostWay().then(openFront).catch(e => console.error('HTTPS:', e.message)); setInterval(lookElsewhere, 60e3); setTimeout(() => renew(), 60e3); setInterval(() => renew(), 3600e3);
+  hostWay().then(openFront).catch(e => console.error('HTTPS:', e.message)); setInterval(() => lookElsewhere().then(checkDoor).catch(e => console.error('names:', e.message)), 60e3); setTimeout(() => renew(), 60e3); setInterval(() => renew(), 3600e3);
   jobsRunning = true; // nothing from the queue until what was cut off is put back
   ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { appSites, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { appSites, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

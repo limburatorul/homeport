@@ -46,6 +46,8 @@ Homeport points `*.your-name` at the server's address at home and gets one Let's
 
 If the names don't open, the router is probably hiding names that lead to an address at home (DNS rebind protection). Allow your name there, or use another DNS server on the device. Some apps answer only to names they know: Nextcloud wants the name in `trusted_domains`, Homepage in `HOMEPAGE_ALLOWED_HOSTS`.
 
+On some servers, a QNAP among them, Docker keeps a container from the ports of the others. Homeport notices and starts a small helper, `homeport-door-…`, on the server's network. It has no rights and no access to Docker, lets only Homeport through, and is removed when Homeport stops or HTTPS is turned off.
+
 ## Security
 
 - Homeport uses the Docker socket, which is the same as root on the server. Keep it on your own network.
