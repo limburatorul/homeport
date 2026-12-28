@@ -420,5 +420,16 @@
   "Turn off HTTPS? The names stop working; the apps still open at their addresses.": "Wyłączyć HTTPS? Nazwy przestaną działać; aplikacje nadal będą się otwierać pod swoimi adresami.",
   "Turn on": "Włącz",
   "Your apps stay on your network: the name only says this server's address at home, and no port is opened on the router.": "Twoje aplikacje zostają w Twojej sieci: nazwa podaje tylko domowy adres tego serwera, a na routerze nie jest otwierany żaden port.",
-  "before its update": "przed aktualizacją"
+  "before its update": "przed aktualizacją",
+  "AI access": "Dostęp dla AI",
+  "AI access…": "Dostęp dla AI…",
+  "Let Claude, or another app that speaks MCP, look at your containers and help with them.": "Pozwól Claude lub innej aplikacji obsługującej MCP oglądać kontenery i pomagać przy nich.",
+  "An app gets in with a key of its own, not with the admin password. It can't install, delete, restore or move containers. Passwords and keys in their options are hidden from it, but the logs are shown as they are.": "Aplikacja wchodzi z własnym kluczem, a nie z hasłem administratora. Nie może instalować, usuwać, przywracać ani przenosić kontenerów. Hasła i klucze w ich opcjach są przed nią ukryte, ale dzienniki widzi takie, jakie są.",
+  "May also change things": "Może też wprowadzać zmiany",
+  "Start and stop containers, change their options, update them, back them up, and edit the tiles. Keep such a key like the admin password.": "Uruchamianie i zatrzymywanie kontenerów, zmiana ich opcji, aktualizacje, kopie zapasowe i edycja kafelków. Przechowuj taki klucz jak hasło administratora.",
+  "Shown only now. To add it to Claude Code, run this in a terminal:": "Widoczny tylko teraz. Aby dodać go do Claude Code, uruchom to w terminalu:",
+  "Make a key": "Utwórz klucz",
+  "Looks and changes things, since {date}": "Ogląda i zmienia, od {date}",
+  "Only looks, since {date}": "Tylko ogląda, od {date}",
+  "In another app: the address is {url}, and the header is Authorization: Bearer, then the key.": "W innej aplikacji: adres to {url}, a nagłówek to Authorization: Bearer, a po nim klucz."
 }

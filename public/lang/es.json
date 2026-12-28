@@ -420,5 +420,16 @@
   "Turn off HTTPS? The names stop working; the apps still open at their addresses.": "¿Desactivar HTTPS? Los nombres dejan de funcionar; las aplicaciones siguen abriéndose en sus direcciones.",
   "Turn on": "Activar",
   "Your apps stay on your network: the name only says this server's address at home, and no port is opened on the router.": "Tus aplicaciones se quedan en tu red: el nombre solo indica la dirección de este servidor en casa y no se abre ningún puerto en el router.",
-  "before its update": "antes de su actualización"
+  "before its update": "antes de su actualización",
+  "AI access": "Acceso para IA",
+  "AI access…": "Acceso para IA…",
+  "Let Claude, or another app that speaks MCP, look at your containers and help with them.": "Deja que Claude, u otra aplicación que hable MCP, vea tus contenedores y te ayude con ellos.",
+  "An app gets in with a key of its own, not with the admin password. It can't install, delete, restore or move containers. Passwords and keys in their options are hidden from it, but the logs are shown as they are.": "Una aplicación entra con su propia clave, no con la contraseña de administrador. No puede instalar, eliminar, restaurar ni mover contenedores. No ve las contraseñas ni las claves de sus opciones, pero los registros se le muestran tal cual.",
+  "May also change things": "También puede cambiar cosas",
+  "Start and stop containers, change their options, update them, back them up, and edit the tiles. Keep such a key like the admin password.": "Iniciar y detener contenedores, cambiar sus opciones, actualizarlos, hacer copias de seguridad y editar los mosaicos. Guarda una clave así como la contraseña de administrador.",
+  "Shown only now. To add it to Claude Code, run this in a terminal:": "Solo se muestra ahora. Para añadirla a Claude Code, ejecuta esto en un terminal:",
+  "Make a key": "Crear una clave",
+  "Looks and changes things, since {date}": "Ve y cambia cosas, desde el {date}",
+  "Only looks, since {date}": "Solo ve, desde el {date}",
+  "In another app: the address is {url}, and the header is Authorization: Bearer, then the key.": "En otra aplicación: la dirección es {url} y el encabezado es Authorization: Bearer, seguido de la clave."
 }

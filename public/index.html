@@ -349,11 +349,11 @@ dialog { max-height: calc(100vh - 32px); overflow: auto; }
 textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .updset { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
 .updrow { grid-template-columns: 160px 1fr; }
-#srvList, #bkList, #bkKeys, #webList { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
-#srvList li, #bkList li, #bkKeys li { display: flex; align-items: center; gap: 12px; }
-#srvList li div, #bkList li div, #bkKeys li div { flex: 1; min-width: 0; display: grid; }
+#srvList, #bkList, #bkKeys, #webList, #aiList { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+#srvList li, #bkList li, #bkKeys li, #aiList li { display: flex; align-items: center; gap: 12px; }
+#srvList li div, #bkList li div, #bkKeys li div, #aiList li div { flex: 1; min-width: 0; display: grid; }
 #bkList { max-height: 38vh; overflow: auto; }
-#bkList small, #bkKeys small { color: var(--muted); }
+#bkList small, #bkKeys small, #aiList small { color: var(--muted); }
 @media (max-width: 520px) { #bkList li { flex-wrap: wrap; } #bkList li div { flex-basis: 100%; } }
 #webList { max-height: 30vh; overflow: auto; }
 #srvList a, #webList a { overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
@@ -728,6 +728,11 @@ dialog footer .spacer { flex: 1; }
       <small class="hint">Every app at a name of its own, like https://vaultwarden.myhome.duckdns.org, with a certificate browsers accept.</small>
       <div><button type="button" class="btn" id="webBtn">HTTPS and names…</button></div>
     </div>
+    <div class="updset">
+      <b>AI access</b>
+      <small class="hint">Let Claude, or another app that speaks MCP, look at your containers and help with them.</small>
+      <div><button type="button" class="btn" id="aiBtn">AI access…</button></div>
+    </div>
     <footer>
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Cancel</button>
@@ -821,6 +826,27 @@ dialog footer .spacer { flex: 1; }
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Close</button>
       <button class="btn primary" id="msgGo">Save and send a test</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="aiDlg" class="mid" aria-labelledby="aiT">
+  <form id="aiForm">
+    <h2 id="aiT">AI access</h2>
+    <p class="hint" style="margin:0 0 14px">An app gets in with a key of its own, not with the admin password. It can't install, delete, restore or move containers. Passwords and keys in their options are hidden from it, but the logs are shown as they are.</p>
+    <ul id="aiList"></ul>
+    <label>Name<input name="name" required maxlength="60" placeholder="Claude" autocomplete="off"></label>
+    <label class="check"><input type="checkbox" name="write" aria-describedby="aiWarn">May also change things</label>
+    <small class="hint" id="aiWarn">Start and stop containers, change their options, update them, back them up, and edit the tiles. Keep such a key like the admin password.</small>
+    <p class="err" id="aiErr" role="alert" hidden></p>
+    <div id="aiNew" role="status" hidden>
+      <label>Shown only now. To add it to Claude Code, run this in a terminal:<textarea id="aiCmd" rows="4" readonly spellcheck="false"></textarea></label>
+      <small class="hint" id="aiOther"></small>
+    </div>
+    <footer>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+      <button class="btn primary" id="aiGo">Make a key</button>
     </footer>
   </form>
 </dialog>
@@ -2795,6 +2821,12 @@ async function openBackups(c) {
     $('#bkNow').disabled = $('#bkSave').disabled = false;
   } catch (e) { if (bkOf !== me) return; $('#bkWhat').textContent = ''; bkFail(e); }
 }
+const listRow = fail => (title, small, ...btns) => {
+  const li = document.createElement('li'), d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('small');
+  b.textContent = title; s.textContent = small; d.append(b, s);
+  li.append(d, ...btns.map(([label, run, cls]) => { const x = Object.assign(document.createElement('button'), { type: 'button', className: 'btn ' + (cls || ''), textContent: label }); x.setAttribute('aria-label', `${label}: ${title}`); x.onclick = async () => { x.disabled = true; try { await run(); } catch (e) { fail(e); } x.disabled = false; }; return x; }));
+  return li;
+};
 async function listBackups() {
   const me = bkOf, ids = me.c ? [me.c.srv] : everyone(), rows = [], keys = [];
   $('#bkErr').hidden = true;
@@ -2806,12 +2838,7 @@ async function listBackups() {
   } catch (e) { if (bkOf !== me) return; if (e.message === 'Cancelled') return $('#bkDlg').close(); bkFail(e); }
   if (bkOf !== me) return;
   const at = id => servers.length ? ' · ' + srvName(id) : '', when = t => new Date(t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
-  const row = (title, small, ...btns) => {
-    const li = document.createElement('li'), d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('small');
-    b.textContent = title; s.textContent = small; d.append(b, s);
-    li.append(d, ...btns.map(([label, run, cls]) => { const x = Object.assign(document.createElement('button'), { type: 'button', className: 'btn ' + (cls || ''), textContent: label }); x.setAttribute('aria-label', `${label}: ${title}`); x.onclick = async () => { x.disabled = true; try { await run(); } catch (e) { bkFail(e); } x.disabled = false; }; return x; }));
-    return li;
-  };
+  const row = listRow(bkFail);
   $('#bkList').replaceChildren(...rows.sort((a, b) => b.t - a.t).map(b => row(me.c ? when(b.t) : b.name + at(b.srv), (me.c ? '' : when(b.t) + ' · ') + size(b.size) + (b.before ? ' · ' + T('before its update') : ''),
     [T('Restore'), () => restoreBackup(b)], [T('Download'), () => saveBackup(b)],
     [T('Delete'), async () => { if (await ask(T('Delete the backup of {name} from {date}?', { name: b.name, date: when(b.t) }), T('Delete'), true)) { await dockerApi('DELETE', `api/backups/${b.key}/${b.file}`, undefined, b.srv); await listBackups(); } }, 'danger'])));
@@ -2896,6 +2923,29 @@ const msgSave = async url => {
 };
 msgForm.addEventListener('submit', e => { e.preventDefault(); msgSave(msgUrl.value.trim()); });
 $('#msgOff').onclick = () => msgSave('');
+
+/* AI access */
+const aiForm = $('#aiForm'), aiSay = e => { $('#aiErr').textContent = e || ''; $('#aiErr').hidden = !e; };
+const aiFail = e => { if (e.message !== 'Cancelled') aiSay(e.message); };
+const aiShow = keys => $('#aiList').replaceChildren(...keys.map(k => listRow(aiFail)(k.name, T(k.write ? 'Looks and changes things, since {date}' : 'Only looks, since {date}', { date: new Date(k.t).toLocaleDateString(LOCALE, { dateStyle: 'medium' }) }),
+  [T('Remove'), async () => aiShow(await dockerApi('DELETE', 'api/ai?' + new URLSearchParams({ name: k.name }), undefined, '')), 'danger'])));
+$('#aiBtn').onclick = async () => {
+  try { aiShow(await dockerApi('GET', 'api/ai', undefined, '')); } catch (e) { if (e.message !== 'Cancelled') toast(e.message); return; }
+  aiForm.reset(); aiSay(); $('#aiNew').hidden = true; $('#aiDlg').showModal();
+};
+$('#aiDlg').addEventListener('close', () => { $('#aiCmd').value = ''; });
+aiForm.addEventListener('submit', async e => {
+  e.preventDefault(); aiSay(); $('#aiGo').disabled = true;
+  try {
+    const { key } = await dockerApi('POST', 'api/ai', { name: aiForm.elements.name.value, write: aiForm.elements.write.checked }, ''), url = new URL('mcp', location.href).href.replace(/[?#].*/, '');
+    aiForm.reset(); // the command is in the form too
+    $('#aiCmd').value = `claude mcp add --scope user --transport http homeport ${url} --header "Authorization: Bearer ${key}"`;
+    $('#aiOther').textContent = T('In another app: the address is {url}, and the header is Authorization: Bearer, then the key.', { url });
+    $('#aiNew').hidden = false; $('#aiCmd').focus(); $('#aiCmd').select();
+    aiShow(await dockerApi('GET', 'api/ai', undefined, ''));
+  } catch (x) { aiFail(x); }
+  $('#aiGo').disabled = false;
+});
 
 /* HTTPS and names */
 const webForm = $('#webForm'), wf = webForm.elements, webSay = e => { $('#webErr').textContent = e || ''; $('#webErr').hidden = !e; };

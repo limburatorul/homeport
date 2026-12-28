@@ -420,5 +420,16 @@
   "Turn off HTTPS? The names stop working; the apps still open at their addresses.": "Выключить HTTPS? Имена перестанут работать; приложения по-прежнему открываются по своим адресам.",
   "Turn on": "Включить",
   "Your apps stay on your network: the name only says this server's address at home, and no port is opened on the router.": "Приложения остаются в вашей сети: имя лишь указывает домашний адрес сервера, порты на роутере не открываются.",
-  "before its update": "до обновления"
+  "before its update": "до обновления",
+  "AI access": "Доступ для ИИ",
+  "AI access…": "Доступ для ИИ…",
+  "Let Claude, or another app that speaks MCP, look at your containers and help with them.": "Позвольте Claude или другому приложению с поддержкой MCP видеть ваши контейнеры и помогать с ними.",
+  "An app gets in with a key of its own, not with the admin password. It can't install, delete, restore or move containers. Passwords and keys in their options are hidden from it, but the logs are shown as they are.": "Приложение входит со своим ключом, а не с паролем администратора. Оно не может устанавливать, удалять, восстанавливать или переносить контейнеры. Пароли и ключи в их параметрах от него скрыты, но журналы показываются как есть.",
+  "May also change things": "Может также вносить изменения",
+  "Start and stop containers, change their options, update them, back them up, and edit the tiles. Keep such a key like the admin password.": "Запускать и останавливать контейнеры, менять их параметры, обновлять их, делать резервные копии и изменять плитки. Храните такой ключ как пароль администратора.",
+  "Shown only now. To add it to Claude Code, run this in a terminal:": "Показывается только сейчас. Чтобы добавить его в Claude Code, выполните в терминале:",
+  "Make a key": "Создать ключ",
+  "Looks and changes things, since {date}": "Видит и меняет, с {date}",
+  "Only looks, since {date}": "Только видит, с {date}",
+  "In another app: the address is {url}, and the header is Authorization: Bearer, then the key.": "В другом приложении: адрес {url}, заголовок Authorization: Bearer, затем ключ."
 }

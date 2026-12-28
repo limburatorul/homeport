@@ -420,5 +420,16 @@
   "Turn off HTTPS? The names stop working; the apps still open at their addresses.": "HTTPS ausschalten? Die Namen funktionieren dann nicht mehr; die Apps öffnen sich weiter unter ihren Adressen.",
   "Turn on": "Einschalten",
   "Your apps stay on your network: the name only says this server's address at home, and no port is opened on the router.": "Deine Apps bleiben in deinem Netzwerk: Der Name nennt nur die Heimadresse dieses Servers, und am Router wird kein Port geöffnet.",
-  "before its update": "vor dem Update"
+  "before its update": "vor dem Update",
+  "AI access": "KI-Zugriff",
+  "AI access…": "KI-Zugriff…",
+  "Let Claude, or another app that speaks MCP, look at your containers and help with them.": "Lass Claude oder eine andere App, die MCP spricht, deine Container ansehen und dabei helfen.",
+  "An app gets in with a key of its own, not with the admin password. It can't install, delete, restore or move containers. Passwords and keys in their options are hidden from it, but the logs are shown as they are.": "Eine App kommt mit einem eigenen Schlüssel hinein, nicht mit dem Admin-Passwort. Sie kann keine Container installieren, löschen, wiederherstellen oder verschieben. Passwörter und Schlüssel in deren Optionen bleiben ihr verborgen, die Protokolle sieht sie aber so, wie sie sind.",
+  "May also change things": "Darf auch Dinge ändern",
+  "Start and stop containers, change their options, update them, back them up, and edit the tiles. Keep such a key like the admin password.": "Container starten und stoppen, ihre Optionen ändern, sie aktualisieren und sichern und die Kacheln bearbeiten. Bewahre einen solchen Schlüssel wie das Admin-Passwort auf.",
+  "Shown only now. To add it to Claude Code, run this in a terminal:": "Wird nur jetzt angezeigt. Um ihn zu Claude Code hinzuzufügen, führe dies in einem Terminal aus:",
+  "Make a key": "Schlüssel erstellen",
+  "Looks and changes things, since {date}": "Sieht und ändert Dinge, seit {date}",
+  "Only looks, since {date}": "Sieht nur, seit {date}",
+  "In another app: the address is {url}, and the header is Authorization: Bearer, then the key.": "In einer anderen App: Die Adresse ist {url}, der Header ist Authorization: Bearer, dann der Schlüssel."
 }

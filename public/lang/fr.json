@@ -420,5 +420,16 @@
   "Turn off HTTPS? The names stop working; the apps still open at their addresses.": "Désactiver HTTPS ? Les noms ne fonctionneront plus ; les applications s'ouvriront toujours à leurs adresses.",
   "Turn on": "Activer",
   "Your apps stay on your network: the name only says this server's address at home, and no port is opened on the router.": "Vos applications restent sur votre réseau : le nom indique seulement l'adresse locale de ce serveur, et aucun port n'est ouvert sur le routeur.",
-  "before its update": "avant sa mise à jour"
+  "before its update": "avant sa mise à jour",
+  "AI access": "Accès pour l'IA",
+  "AI access…": "Accès pour l'IA…",
+  "Let Claude, or another app that speaks MCP, look at your containers and help with them.": "Laissez Claude, ou une autre application qui parle MCP, voir vos conteneurs et vous aider.",
+  "An app gets in with a key of its own, not with the admin password. It can't install, delete, restore or move containers. Passwords and keys in their options are hidden from it, but the logs are shown as they are.": "Une application entre avec sa propre clé, pas avec le mot de passe administrateur. Elle ne peut pas installer, supprimer, restaurer ni déplacer des conteneurs. Les mots de passe et les clés de leurs options lui sont cachés, mais les journaux lui sont montrés tels quels.",
+  "May also change things": "Peut aussi faire des changements",
+  "Start and stop containers, change their options, update them, back them up, and edit the tiles. Keep such a key like the admin password.": "Démarrer et arrêter des conteneurs, changer leurs options, les mettre à jour, les sauvegarder et modifier les vignettes. Gardez une telle clé comme le mot de passe administrateur.",
+  "Shown only now. To add it to Claude Code, run this in a terminal:": "Affichée seulement maintenant. Pour l'ajouter à Claude Code, exécutez ceci dans un terminal :",
+  "Make a key": "Créer une clé",
+  "Looks and changes things, since {date}": "Voit et change, depuis le {date}",
+  "Only looks, since {date}": "Voit seulement, depuis le {date}",
+  "In another app: the address is {url}, and the header is Authorization: Bearer, then the key.": "Dans une autre application : l'adresse est {url} et l'en-tête est Authorization: Bearer, suivi de la clé."
 }

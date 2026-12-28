@@ -420,5 +420,16 @@
   "Turn off HTTPS? The names stop working; the apps still open at their addresses.": "關閉 HTTPS?名稱將失效;應用程式仍可透過原位址開啟。",
   "Turn on": "開啟",
   "Your apps stay on your network: the name only says this server's address at home, and no port is opened on the router.": "你的應用程式仍留在自己的網路中:名稱只指出此伺服器的家中位址,路由器上不會開放任何連接埠。",
-  "before its update": "更新前"
+  "before its update": "更新前",
+  "AI access": "AI 存取",
+  "AI access…": "AI 存取…",
+  "Let Claude, or another app that speaks MCP, look at your containers and help with them.": "讓 Claude 或其他支援 MCP 的應用程式查看你的容器並提供協助。",
+  "An app gets in with a key of its own, not with the admin password. It can't install, delete, restore or move containers. Passwords and keys in their options are hidden from it, but the logs are shown as they are.": "應用程式使用自己的金鑰進入，而不是管理員密碼。它不能安裝、刪除、還原或移動容器。容器選項中的密碼和金鑰會對它隱藏，但記錄會原樣顯示。",
+  "May also change things": "也可以進行變更",
+  "Start and stop containers, change their options, update them, back them up, and edit the tiles. Keep such a key like the admin password.": "啟動和停止容器、變更其選項、更新、備份以及編輯磚。請像保管管理員密碼一樣保管這樣的金鑰。",
+  "Shown only now. To add it to Claude Code, run this in a terminal:": "僅現在顯示。若要加入 Claude Code，請在終端機中執行：",
+  "Make a key": "建立金鑰",
+  "Looks and changes things, since {date}": "可查看和變更，自 {date} 起",
+  "Only looks, since {date}": "僅查看，自 {date} 起",
+  "In another app: the address is {url}, and the header is Authorization: Bearer, then the key.": "在其他應用程式中：位址是 {url}，標頭是 Authorization: Bearer，後面加上金鑰。"
 }

@@ -420,5 +420,16 @@
   "Turn off HTTPS? The names stop working; the apps still open at their addresses.": "Disattivare HTTPS? I nomi smettono di funzionare; le app si aprono ancora ai loro indirizzi.",
   "Turn on": "Attiva",
   "Your apps stay on your network: the name only says this server's address at home, and no port is opened on the router.": "Le tue app restano nella tua rete: il nome indica solo l'indirizzo di questo server in casa e sul router non si apre nessuna porta.",
-  "before its update": "prima dell'aggiornamento"
+  "before its update": "prima dell'aggiornamento",
+  "AI access": "Accesso per l'IA",
+  "AI access…": "Accesso per l'IA…",
+  "Let Claude, or another app that speaks MCP, look at your containers and help with them.": "Lascia che Claude, o un'altra app che parla MCP, veda i tuoi container e ti aiuti.",
+  "An app gets in with a key of its own, not with the admin password. It can't install, delete, restore or move containers. Passwords and keys in their options are hidden from it, but the logs are shown as they are.": "Un'app entra con una chiave propria, non con la password di amministratore. Non può installare, eliminare, ripristinare o spostare container. Le password e le chiavi nelle loro opzioni le restano nascoste, ma i log le vengono mostrati così come sono.",
+  "May also change things": "Può anche fare modifiche",
+  "Start and stop containers, change their options, update them, back them up, and edit the tiles. Keep such a key like the admin password.": "Avviare e fermare i container, cambiarne le opzioni, aggiornarli, farne il backup e modificare i riquadri. Conserva una chiave così come la password di amministratore.",
+  "Shown only now. To add it to Claude Code, run this in a terminal:": "Mostrata solo adesso. Per aggiungerla a Claude Code, esegui questo in un terminale:",
+  "Make a key": "Crea una chiave",
+  "Looks and changes things, since {date}": "Vede e modifica, dal {date}",
+  "Only looks, since {date}": "Vede soltanto, dal {date}",
+  "In another app: the address is {url}, and the header is Authorization: Bearer, then the key.": "In un'altra app: l'indirizzo è {url} e l'intestazione è Authorization: Bearer, seguita dalla chiave."
 }

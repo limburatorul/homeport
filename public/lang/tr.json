@@ -420,5 +420,16 @@
   "Turn off HTTPS? The names stop working; the apps still open at their addresses.": "HTTPS kapatılsın mı? Adlar çalışmaz olur; uygulamalar yine adreslerinde açılır.",
   "Turn on": "Aç",
   "Your apps stay on your network: the name only says this server's address at home, and no port is opened on the router.": "Uygulamalarınız ağınızda kalır: ad yalnızca bu sunucunun evdeki adresini söyler, yönlendiricide hiçbir bağlantı noktası açılmaz.",
-  "before its update": "güncellemeden önce"
+  "before its update": "güncellemeden önce",
+  "AI access": "Yapay zekâ erişimi",
+  "AI access…": "Yapay zekâ erişimi…",
+  "Let Claude, or another app that speaks MCP, look at your containers and help with them.": "Claude'un veya MCP konuşan başka bir uygulamanın kapsayıcılarınızı görmesine ve yardım etmesine izin verin.",
+  "An app gets in with a key of its own, not with the admin password. It can't install, delete, restore or move containers. Passwords and keys in their options are hidden from it, but the logs are shown as they are.": "Uygulama yönetici parolasıyla değil, kendi anahtarıyla girer. Kapsayıcı yükleyemez, silemez, geri yükleyemez veya taşıyamaz. Seçeneklerdeki parolalar ve anahtarlar ondan gizlenir, ancak günlükler olduğu gibi gösterilir.",
+  "May also change things": "Değişiklik de yapabilir",
+  "Start and stop containers, change their options, update them, back them up, and edit the tiles. Keep such a key like the admin password.": "Kapsayıcıları başlatıp durdurabilir, seçeneklerini değiştirebilir, güncelleyebilir, yedekleyebilir ve kutucukları düzenleyebilir. Böyle bir anahtarı yönetici parolası gibi saklayın.",
+  "Shown only now. To add it to Claude Code, run this in a terminal:": "Yalnızca şimdi gösterilir. Claude Code'a eklemek için bunu bir terminalde çalıştırın:",
+  "Make a key": "Anahtar oluştur",
+  "Looks and changes things, since {date}": "Görür ve değiştirir, {date} tarihinden beri",
+  "Only looks, since {date}": "Yalnızca görür, {date} tarihinden beri",
+  "In another app: the address is {url}, and the header is Authorization: Bearer, then the key.": "Başka bir uygulamada: adres {url}, üst bilgi ise Authorization: Bearer ve ardından anahtardır."
 }

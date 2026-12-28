@@ -13,6 +13,7 @@ Your home servers on one page: a tile for every app, Docker containers installed
 - **Backups.** Every night or on demand, the app and its database together, read back whole before they count. A copy can go to another of your servers by itself, and be restored there.
 - **HTTPS and names.** `https://vaultwarden.myhome.duckdns.org` in place of `192.168.1.10:8222`, with a certificate browsers accept. Works with a free DuckDNS name or your own domain at Cloudflare. No port is opened on the router.
 - **Messages on your phone** when an app goes down, a backup or an update fails, or the disk is almost full: ntfy, Discord or Telegram.
+- **Help from Claude, or another AI app.** Homeport is an MCP server too, so an assistant can read the logs and find out why an app doesn't open. Only if you say so can it change anything.
 - **A store** with over 550 apps from four community stores in the CasaOS format. Your own Compose files work too.
 - **It finds what you already run.** The first page is made of the containers it finds.
 - **Addresses from your network** for containers that need one, over macvlan or ipvlan.
@@ -47,6 +48,16 @@ Homeport points `*.your-name` at the server's address at home and gets one Let's
 If the names don't open, the router is probably hiding names that lead to an address at home (DNS rebind protection). Allow your name there, or use another DNS server on the device. Some apps answer only to names they know: Nextcloud wants the name in `trusted_domains`, Homepage in `HOMEPAGE_ALLOWED_HOSTS`.
 
 On some servers, a QNAP among them, Docker keeps a container from the ports of the others. Homeport notices and starts a small helper, `homeport-door-…`, on the server's network. It has no rights and no access to Docker, lets only Homeport through, and is removed when Homeport stops or HTTPS is turned off.
+
+## AI access
+
+In Settings, under **AI access**, make a key. The page gives the command that adds it to Claude Code; other apps that speak MCP over HTTP need the address, `http://<server>:3000/mcp`, and the key in the header `Authorization: Bearer <key>`.
+
+- A key looks: containers, logs, options, tiles, the server. One made with "May also change things" also starts, stops, updates and backs up containers, changes their options and edits the tiles.
+- No key installs, deletes, restores or moves a container, changes its folders or ports, or touches Homeport itself.
+- Passwords and keys in the options are hidden, told apart by their names, so one under an unusual name can slip through. The logs are shown as they are, and what the assistant reads goes to the company that runs it.
+- Each change is written in Homeport's own log with the key's name. Remove a key and it stops working at once.
+- It covers the server it was made on, not the others managed from the same page.
 
 ## Security
 

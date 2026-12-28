@@ -296,3 +296,11 @@ assert.ok(validPlan({ on: true, time: '03:00', keep: 7, copy: [], skip: [] }) &&
   assert.equal(String(await new Promise(ok => hold.once('data', ok))), 'ok');
   hold.destroy(); await gone; app.close();
 })().catch(e => { console.error(e); process.exit(1); });
+{ // what an AI app is told of an app's options, and secrets made for it
+  const { masked, fillRandom, newEnv } = require('./server.js');
+  assert.deepEqual(['DB_PASSWORD=a=b', 'APP_KEY=x', 'TZ=Europe/Paris', 'EMPTY_TOKEN=', 'DB=mysql://u:p4/s@s@db/x', 'CONN=Server=db;Password=x', 'NOTHING'].map(masked), [['DB_PASSWORD', '(hidden)'], ['APP_KEY', '(hidden)'], ['TZ', 'Europe/Paris'], ['EMPTY_TOKEN', ''], ['DB', 'mysql://u:(hidden)@db/x'], ['CONN', '(hidden)'], ['NOTHING', '']]);
+  assert.match(fillRandom('base64:{random}'), /^base64:[\w+/]{43}=$/); assert.notEqual(fillRandom('{random}'), fillRandom('{random}')); assert.equal(fillRandom('$& {x}'), '$& {x}');
+  assert.deepEqual(newEnv(['A=1', 'B=x=y', 'C=3'], { B: '2', D: '4' }, ['C']), ['A=1', 'B=2', 'D=4']);
+  assert.throws(() => newEnv(['APP_KEY=base64:abc='], { APP_KEY: 'base64:{random}' }, []), /already has a value/);
+  assert.match(newEnv(['APP_KEY='], { APP_KEY: 'base64:{random}' }, [])[0], /^APP_KEY=base64:.{44}$/);
+}

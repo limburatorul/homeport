@@ -420,5 +420,16 @@
   "Turn off HTTPS? The names stop working; the apps still open at their addresses.": "HTTPS をオフにしますか?名前は使えなくなりますが、アプリは元のアドレスで開けます。",
   "Turn on": "オンにする",
   "Your apps stay on your network: the name only says this server's address at home, and no port is opened on the router.": "アプリは自宅のネットワークの中のままです。名前は自宅でのこのサーバーのアドレスを示すだけで、ルーターのポートは開きません。",
-  "before its update": "更新前"
+  "before its update": "更新前",
+  "AI access": "AI アクセス",
+  "AI access…": "AI アクセス…",
+  "Let Claude, or another app that speaks MCP, look at your containers and help with them.": "Claude や MCP に対応した他のアプリが、コンテナーを見て手助けできるようにします。",
+  "An app gets in with a key of its own, not with the admin password. It can't install, delete, restore or move containers. Passwords and keys in their options are hidden from it, but the logs are shown as they are.": "アプリは管理者パスワードではなく、専用のキーで接続します。コンテナーのインストール、削除、復元、移動はできません。オプション内のパスワードやキーは隠されますが、ログはそのまま表示されます。",
+  "May also change things": "変更も許可する",
+  "Start and stop containers, change their options, update them, back them up, and edit the tiles. Keep such a key like the admin password.": "コンテナーの開始と停止、オプションの変更、更新、バックアップ、タイルの編集ができます。このキーは管理者パスワードと同じように大切に保管してください。",
+  "Shown only now. To add it to Claude Code, run this in a terminal:": "表示されるのは今だけです。Claude Code に追加するには、ターミナルで次を実行します:",
+  "Make a key": "キーを作成",
+  "Looks and changes things, since {date}": "閲覧と変更、{date} から",
+  "Only looks, since {date}": "閲覧のみ、{date} から",
+  "In another app: the address is {url}, and the header is Authorization: Bearer, then the key.": "他のアプリの場合: アドレスは {url}、ヘッダーは Authorization: Bearer の後にキーです。"
 }
