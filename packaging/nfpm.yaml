@@ -15,7 +15,7 @@ description: |
   what each one uses.
 vendor: Protagonist Labs
 homepage: https://protagonistlabs.app/homeport/
-license: Proprietary
+license: AGPL-3.0-only
 
 overrides:
   deb:
