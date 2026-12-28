@@ -265,3 +265,20 @@ assert.ok(validPlan({ on: true, time: '03:00', keep: 7, copy: [], skip: [] }) &&
   await assert.rejects(read());
   fs.rmSync(require('node:path').dirname(file), { recursive: true });
 })().catch(e => { console.error(e); process.exit(1); });
+{
+  const { appSites, foundTiles, letter, watch, certRequest } = require('./server.js');
+  const app = (id, name, port, o = {}) => ({ id, name, image: `x/${name}:1`, state: 'running', web: { port }, inside: { [port]: port }, ...o });
+  const list = [app('1', 'vaultwarden', 3002), app('2', 'paper-web-1', 8000, { stack: 'paper', service: 'web' }), app('3', 'paper-db-1', 5432, { stack: 'paper', service: 'db' }), app('4', 'homeport', 80), app('5', 'me', 3000, { self: true }), app('6', 'off', 81, { state: 'exited' })];
+  assert.deepEqual(foundTiles(list, '10.0.0.2').map(t => [t.name, t.url]), [['Homeport', 'http://10.0.0.2:80'], ['Paper', 'http://10.0.0.2:8000'], ['Vaultwarden', 'http://10.0.0.2:3002']]);
+  const s = { id: 'a', name: 'Living Room', url: 'http://10.0.0.9:3000' }, at = appSites(list, [{ s, list: [app('7', 'vaultwarden', 90), app('1', 'twin', 91), app('8', 'gitea', 92, { web: { port: 92, ip: '10.0.0.50' } })] }], { gw: '172.18.0.1' });
+  assert.deepEqual([...at].map(([n, t]) => `${n} ${t.host}:${t.port}`), ['homeport-2 172.18.0.1:80', 'paper 172.18.0.1:8000', 'vaultwarden 172.18.0.1:3002', 'gitea 10.0.0.50:92', 'vaultwarden-living-room 10.0.0.9:90']);
+  assert.deepEqual([...appSites(list, [{ s, list: [app('9', 'off', 90)] }], {}).keys()].at(-1), 'off-living-room'); // stopped here: its name isn't given to another server's
+  assert.equal(JSON.parse(letter('https://api.telegram.org/bot1/sendMessage?chat_id=5', 'a', 'b').body).chat_id, '5');
+  assert.equal(letter('https://ntfy.sh/x', 'ă', 'b').url, 'https://ntfy.sh/x?title=%C4%83');
+  const say = (oks) => { const k = 'w' + oks; return [...oks].map((o, i) => watch(k, o === '1', 1e6 + i * 60e3)).map((x, i) => x && `${x}@${i}`).filter(Boolean).join(); };
+  assert.equal(say('1110111'), ''); // a restart is no news
+  assert.equal(say('100000111'), 'bad@3,ok@8');
+  assert.equal(say('1010101010'), 'bad@3'); // falls and starts again and again: said once
+  const key = require('node:crypto').generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, req = certRequest(key, '*.home.example.com');
+  assert.ok(req[0] === 0x30 && req.length === (req[1] === 0x82 ? 4 + req.readUInt16BE(2) : req[1] === 0x81 ? 3 + req[2] : 2 + req[1])); // read by a real server in the tests on the VM
+}

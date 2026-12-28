@@ -15,21 +15,6 @@ const DATA = path.join(__dirname, 'data');
 const CONFIG = path.join(DATA, 'config.json');
 const INDEX = path.join(__dirname, 'public', 'index.html');
 
-const DEFAULT = {
-  title: 'Homeport',
-  wallpaper: '',
-  apps: [
-    { name: 'Jellyfin', url: 'http://192.168.1.10:8096', group: 'Media', color: '#7c3aed', description: 'Movies & shows' },
-    { name: 'qBittorrent', url: 'http://192.168.1.10:8080', group: 'Media', color: '#2563eb' },
-    { name: 'Home Assistant', url: 'http://192.168.1.11:8123', group: 'Home', color: '#0ea5e9', icon: 'home-assistant-alt' },
-    { name: 'Pi-hole', url: 'http://192.168.1.2/admin', group: 'Network', color: '#dc2626', description: 'DNS & ad blocking' },
-    { name: 'Uptime Kuma', url: 'http://192.168.1.10:3001', group: 'Network', color: '#16a34a' },
-    { name: 'Proxmox', url: 'https://192.168.1.5:8006', group: 'System', color: '#ea580c' },
-    { name: 'Portainer', url: 'http://192.168.1.10:9000', group: 'System', color: '#0891b2' },
-    { name: 'Nextcloud', url: 'http://192.168.1.10:8081', group: 'Files', color: '#0284c7' },
-  ],
-};
-
 const isUrl = s => typeof s === 'string' && /^https?:\/\/\S+$/i.test(s);
 
 // An uploaded wallpaper: one file in the data folder, which the config names as "wallpaper?v=<time>" so a new one
@@ -77,23 +62,27 @@ const writeAuto = names => writeJson(AUTO, names);
 // When updates are looked for: every day at `time` on the server's clock, if `check`. Then `auto` says which
 // containers update by themselves: 'chosen' (ticked in their settings), 'all', or 'none'.
 const SCHED = path.join(DATA, 'update-schedule.json');
-const SCHED_DEFAULT = { check: true, time: '04:00', auto: 'chosen' };
-const validSched = s => !!s && typeof s.check === 'boolean' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) && ['chosen', 'all', 'none'].includes(s.auto);
-const readSched = () => { try { const s = JSON.parse(fs.readFileSync(SCHED, 'utf8')); if (validSched(s)) return s; } catch {} return SCHED_DEFAULT; };
+const SCHED_DEFAULT = { check: true, time: '04:00', auto: 'chosen', backup: true };
+const validSched = s => !!s && typeof s.check === 'boolean' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) && ['chosen', 'all', 'none'].includes(s.auto) && typeof (s.backup ?? true) === 'boolean';
+const readSched = () => { try { const s = JSON.parse(fs.readFileSync(SCHED, 'utf8')); if (validSched(s)) return { ...SCHED_DEFAULT, ...s }; } catch {} return SCHED_DEFAULT; };
 // The last check, for the page's Update buttons: { t, images }; and the last automatic updates: [{ name, ok, message, t }].
 let lastCheck = null, autoLast = [], autoDay = '';
 async function autoUpdate() {
-  while (jobsRunning) await new Promise(r => setTimeout(r, 5000)); // a backup has its containers stopped, or an install is under way
   const s = readSched(), names = readAuto();
   const up = await updates(), out = [];
   lastCheck = { t: Date.now(), images: up };
   if (s.auto === 'none') return;
-  // Homeport last: its helper stops it, which would cut off whatever came after.
-  for (const c of (await containers()).sort((a, b) => isSelf(a.id) - isSelf(b.id))) {
-    if (s.auto === 'chosen' && !names.includes(c.name) || up[c.image] !== true) continue;
-    try { await recreate(c.id); out.push({ name: c.name, ok: true, t: Date.now() }); }
-    catch (e) { out.push({ name: c.name, ok: false, message: e.message, t: Date.now() }); }
-  }
+  while (jobsRunning) await new Promise(r => setTimeout(r, 5000)); // a backup has its containers stopped, or an install is under way
+  jobsRunning = true; // and none starts meanwhile
+  try {
+    // Homeport last: its helper stops it, which would cut off whatever came after.
+    for (const c of (await containers()).sort((a, b) => isSelf(a.id) - isSelf(b.id))) {
+      if (s.auto === 'chosen' && !names.includes(c.name) || up[c.image] !== true) continue;
+      if ((readObj(STAY, {})[c.name] || []).some(d => d.endsWith('@' + newest.get(c.image)))) continue; // the user went back from this very version
+      try { await updateApp(c.id); out.push({ name: c.name, ok: true, t: Date.now() }); }
+      catch (e) { out.push({ name: c.name, ok: false, message: e.message, t: Date.now() }); notify(`${c.name} was not updated`, e.message); }
+    }
+  } finally { jobsRunning = false; runJobs(); }
   autoLast = out;
   if (out.length) await resample();
 }
@@ -107,9 +96,28 @@ function autoTick() {
   autoUpdate().catch(e => console.error('auto-update failed:', e.message));
 }
 
-function readConfig() {
-  if (!fs.existsSync(CONFIG)) writeConfig(DEFAULT);
-  return JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+// Until someone changes the page, its tiles are the apps found running, at `host`: the address the page was opened at.
+function readConfig(host) {
+  if (fs.existsSync(CONFIG)) return JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+  return { title: 'Homeport', wallpaper: '', apps: foundTiles(latest || [], host || way.host || 'localhost') };
+}
+// The host name or address a request came to; the server's own address when it came by one of the HTTPS names.
+function pageHost(req) {
+  let h = 'localhost';
+  try { h = new URL('http://' + req.headers.host).hostname; } catch {}
+  const { domain, ip } = readHttps();
+  return domain && ip && h.endsWith('.' + domain) ? ip : h;
+}
+// Databases, queues and the like publish ports too, but have no page.
+const NO_PAGE = new Set([21, 25, 111, 139, 445, 1433, 1521, 1883, 2049, 3306, 5432, 5672, 6379, 6380, 8883, 9042, 9092, 11211, 27017, 33060]);
+const pages = list => list.filter(c => c.state === 'running' && !c.self && c.web && c.web.port && !NO_PAGE.has((c.inside || {})[c.web.port] || c.web.port));
+// Which app a container with a page is: its stack, or its service when a stack has several pages, or its own name.
+const appName = (c, list) => c.stack ? (list.filter(o => o.stack === c.stack).length > 1 && c.service && c.service !== c.stack ? `${c.stack}-${c.service}` : c.stack) : c.name;
+function foundTiles(list, host) {
+  const found = pages(list), at = h => h.includes(':') && !h.startsWith('[') ? `[${h}]` : h;
+  return found.map(c => ({ name: appName(c, found).split(/[-_. ]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ').slice(0, 100) || c.name,
+    url: `${c.web.https ? 'https' : 'http'}://${at(c.web.ip || c.web.addr || host)}:${c.web.port}`, icon: c.image.split('/').pop().split(/[:@]/)[0] }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // Any HTTP answer below 500 counts as up (401/403 from a login page is fine; 502 from a proxy is not).
@@ -177,7 +185,7 @@ async function hostWay() {
     way = { at, gw: lan && bridge ? bridge[1].Gateway : null, bridge: bridge ? bridge[1].Gateway : null, addrs,
       host: lan && addrs.find(a => sameNet(a, lan[1].IPAddress, lan[1].IPPrefixLen)) || null, self: lan ? lan[1].IPAddress : null };
     if (way.host) { // tiles saved at Homeport's own address with another app's port: that app is on the server
-      const cfg = readConfig(), apps = movedTiles(cfg.apps, way.self, way.host, PORT);
+      const cfg = fs.existsSync(CONFIG) ? readConfig() : { apps: [] }, apps = movedTiles(cfg.apps, way.self, way.host, PORT);
       if (apps.some((a, i) => a !== cfg.apps[i])) writeConfig({ ...cfg, apps });
     }
   } catch { way = { at, gw: null, bridge: null, addrs: [], host: null, self: null }; } // not in a container, or Docker not reachable: check as before
@@ -254,10 +262,11 @@ function serverUrl(text) {
 }
 
 // A request to another Homeport. Only connecting has a time limit: a backup or an update can take minutes to answer.
+// Keep-alive notices a server that lost its power meanwhile.
 function toServer(s, method, path, headers = {}) {
   const u = new URL(s.url + path), out = (u.protocol === 'https:' ? https : http).request(u, { method, headers, agent: false }); // no kept connection, which the other side may have closed
   const t = setTimeout(() => out.destroy(new Error('no answer in 5 seconds')), 5000);
-  out.on('socket', k => { const ok = () => clearTimeout(t); if (k.connecting) k.once('connect', ok); else ok(); });
+  out.on('socket', k => { k.setKeepAlive(true, 60e3); const ok = () => clearTimeout(t); if (k.connecting) k.once('connect', ok); else ok(); });
   out.on('close', () => clearTimeout(t));
   return out;
 }
@@ -296,7 +305,7 @@ async function addServer(b) {
 
 // Passes one of the page's requests to another server. Its password goes along only when the request carries this
 // Homeport's own; without it, that server answers as it would to anyone (and asks for a password where it needs one).
-const FORWARD = /^\/api\/on\/([a-f0-9]{8})(\/api\/(?:containers|updates|history|jobs|pulls|image-info|networks|lan-guess|auto|backups|restore|stacks|stats)(?:[/?].*)?)$/;
+const FORWARD = /^\/api\/on\/([a-f0-9]{8})(\/api\/(?:containers|updates|history|jobs|pulls|image-info|networks|lan-guess|auto|backups|restore|stacks|stats|found)(?:[/?].*)?)$/;
 async function forward(req, res, id, path) {
   const s = readServers().find(x => x.id === id);
   if (!s) throw httpError(404, 'This server is no longer in the list');
@@ -387,8 +396,10 @@ async function takeSample() {
   const lanNets = new Set(await docker('GET', '/networks').then(JSON.parse).then(ns => ns.filter(n => LAN_DRIVERS.includes(n.Driver)).map(n => n.Name)).catch(() => []));
   const raw = new Map();
   let cpu = 0, mem = 0;
+  const before = readObj(BEFORE, {});
   latest = await Promise.all(list.map(async c => {
-    const hostMode = (c.HostConfig || {}).NetworkMode === 'host';
+    if (isSelf(c.Id)) c.Ports = (c.Ports || []).filter(p => p.PrivatePort !== 443); // its page is at the other one; this is for the names
+    const hostMode = (c.HostConfig || {}).NetworkMode === 'host', stackOf = (c.Labels || {})['com.docker.compose.project'];
     // on the host's network, or on a home-network one alone, Docker lists no ports: the image's exposed ones stand in
     const listed = (c.Ports || []).some(p => p.Type === 'tcp');
     const web = webOf(hostMode || !listed ? { ...c, Ports: await imagePorts(c.ImageID) } : c, lanNets, way.host);
@@ -397,8 +408,8 @@ async function takeSample() {
       web.https = (c.Labels || {})['homeport.https'] === 'true' || /443$/.test(String(web.port));
       delete web.alt;
     }
-    const o = { id: c.Id, self: isSelf(c.Id), name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: (c.Labels || {})['com.docker.compose.project'], web,
-      service: (c.Labels || {})['com.docker.compose.service'],
+    const o = { id: c.Id, self: isSelf(c.Id), name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: stackOf, web,
+      service: (c.Labels || {})['com.docker.compose.service'], before: before[stackOf ? 's-' + stackOf : 'c-' + (c.Names[0] || '').slice(1)] ? true : undefined, // can go back to before its update
       ports: [...new Set((c.Ports || []).filter(p => p.PublicPort).map(p => p.PublicPort))], // the page matches tiles to containers by these
       inside: Object.fromEntries((c.Ports || []).filter(p => p.PublicPort && p.Type === 'tcp').map(p => [p.PublicPort, p.PrivatePort])) };
     if (c.State !== 'running') return o;
@@ -421,6 +432,7 @@ async function takeSample() {
   }));
   prevRaw = raw;
   push(hist.total, [t, cpu, mem]);
+  watchApps(latest, t);
   for (const id of hist.ct.keys()) if (!list.some(c => c.Id === id)) hist.ct.delete(id);
 }
 
@@ -566,6 +578,7 @@ async function imageInfo(image) {
   return { ports, volumes, data: volumes.length ? await dataDir() : '' };
 }
 
+const newest = new Map(); // image -> the digest the registry has now
 // true = the registry has a newer image, false = up to date, null = cannot tell (local image, registry unreachable).
 async function updates() {
   const images = [...new Set((await containers()).map(c => c.image).filter(i => !/^sha256:|^[a-f0-9]{12,64}$/.test(i)))];
@@ -575,6 +588,7 @@ async function updates() {
         docker('GET', `/distribution/${withTag(image)}/json`).then(JSON.parse),
         docker('GET', `/images/${withTag(image)}/json`).then(JSON.parse),
       ]);
+      newest.set(image, remote.Descriptor.digest);
       return !(local.RepoDigests || []).some(d => d.endsWith('@' + remote.Descriptor.digest));
     } catch { return null; }
   }));
@@ -633,6 +647,7 @@ async function recreate(id, edit) {
   const c = JSON.parse(await docker('GET', `/containers/${id}/json`));
   if (isSelf(c.Id) && !helper) {
     if (!edit) await pull(withTag(c.Config.Image)); // here, where the page sees its progress; the helper then finds it pulled
+    if (edit) installSpec(edit); // refused here, where someone sees why
     return recreateSelf(c, edit);
   }
   if (!helper) keeps(c);
@@ -658,7 +673,10 @@ async function recreate(id, edit) {
   try {
     if (c.State.Running) await stop(c.Id);
     await docker('POST', `/containers/${id}/rename?name=${parked}`);
-    const created = JSON.parse(await docker('POST', `/containers/create?name=${q}`, { ...cfg, HostConfig: host, NetworkingConfig: { EndpointsConfig: nets } }));
+    // one network at first, the others after: Docker before 25 takes no more at once
+    const ends = Object.entries(nets).sort(([a], [b]) => (b === host.NetworkMode) - (a === host.NetworkMode));
+    const created = JSON.parse(await docker('POST', `/containers/create?name=${q}`, { ...cfg, HostConfig: host, NetworkingConfig: { EndpointsConfig: Object.fromEntries(ends.slice(0, 1)) } }));
+    for (const [n, e] of ends.slice(1)) await docker('POST', `/networks/${encodeURIComponent(n)}/connect`, { Container: created.Id, EndpointConfig: e });
     if (c.State.Running) await docker('POST', `/containers/${created.Id}/start`);
   } catch (e) {
     // Put the old container back exactly as it was. The one with its name now is the new one, or itself if it never got to be renamed.
@@ -670,7 +688,33 @@ async function recreate(id, edit) {
     });
     throw httpError(502, `It failed and the old container was restored: ${e.message}`);
   } finally { undo(); release(); }
-  await docker('DELETE', `/containers/${id}?force=1`);
+  // the new one runs: that the old one can't be removed is no failure, and must not cost the backup from before
+  await docker('DELETE', `/containers/${id}?force=1`).catch(e => console.error(`${parked} is still here, stopped: ${e.message}`));
+}
+
+/* updating, and going back */
+// Before an app moves to a newer version it is backed up whole, so it can go back with the data it had then.
+// { key: { file, t, names: { container: digests of the version it was given } } }: one such backup an app, the last.
+const BEFORE = path.join(DATA, 'before-update.json'), STAY = path.join(DATA, 'went-back.json'); // STAY: container -> digests it went back from
+async function updateApp(id, j = {}) {
+  const c = await inspect(id), name = c.Name.slice(1), ref = withTag(c.Config.Image), stack = (c.Config.Labels || {})['com.docker.compose.project'], key = stack ? 's-' + stack : 'c-' + name;
+  let file, was = readObj(BEFORE, {})[key], next;
+  if (!isSelf(c.Id) && readSched().backup) {
+    await pull(ref);
+    next = JSON.parse(await docker('GET', `/images/${ref}/json`));
+    // the other containers of a stack updated in the same hour go back together, to before the first
+    const fresh = was && Date.now() - was.t < 3600e3 && fs.existsSync(path.join(BACKUPS, key, was.file));
+    if (next.Id !== c.Image && !fresh) try { file = await runBackup(Object.assign(j, { copied: 0, stop: new AbortController(), body: { ...j.body, key } })); }
+      catch (e) { throw httpError(e.status || 502, `Not updated, because it could not be backed up first: ${e.message}\nTo update without a backup, turn that off in Settings, under Updates.`); }
+  }
+  if (j.id) { j.step = null; j.stop = undefined; }
+  try { await recreate(id); } catch (e) { if (file) fs.rmSync(path.join(BACKUPS, key, file), { force: true }); throw e; }
+  const { [name]: _, ...stay } = readObj(STAY, {});
+  if (_) writeJson(STAY, stay);
+  if (!next || next.Id === c.Image) return;
+  if (file) { if (was) fs.rmSync(path.join(BACKUPS, key, was.file), { force: true }); was = { file, t: Date.now(), names: {} }; }
+  was.names[name] = next.RepoDigests || [];
+  writeJson(BEFORE, { ...readObj(BEFORE, {}), [key]: was });
 }
 
 // Containers being worked on: started, stopped or removed meanwhile, their files would be copied half written.
@@ -1015,12 +1059,13 @@ async function runJobs() {
   for (let j; (j = jobs.find(j => j.state === 'queued'));) {
     j.state = 'running';
     try {
-      j.result = j.kind === 'move' ? await runMove(j) : j.kind === 'backup' ? await runBackup(j) : j.kind === 'restore' ? await runRestore(j) : j.kind === 'update' ? await recreate(j.body.id) : j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
+      j.result = j.kind === 'move' ? await runMove(j) : j.kind === 'backup' ? await runBackup(j) : j.kind === 'restore' ? await runRestore(j) : j.kind === 'update' ? await updateApp(j.body.id, j) : j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
       await hostWay();
       await resample().catch(() => {}); // the tile's address is read from the container just made
       addTile(j);
       j.state = 'done'; // last, so whoever sees it done also sees its address
-    } catch (e) { j.state = 'failed'; j.error = e.message; if (j.body.auto) console.error(`backup of ${j.name} failed:`, e.message); }
+    } catch (e) { j.state = 'failed'; j.error = e.message; if (j.body.auto) { console.error(`backup of ${j.name} failed:`, e.message); if (!j.gone) notify(`${j.name} was not backed up`, e.message); } }
+    if (j.body.auto && j.state === 'done' && j.note) notify(`The backup of ${j.name} needs a look`, j.note);
     if (j.body.auto && (j.state === 'done' && !j.note || j.gone)) jobs.splice(jobs.indexOf(j), 1); // the nightly ones speak only when something is wrong
     if (j.upload && path.dirname(j.upload) === BACKUPS) fs.rmSync(j.upload, { force: true }); // an uploaded one; those kept are in a folder of their app's
     delete j.body; // it can hold passwords in its options; nothing needs it now
@@ -1071,7 +1116,7 @@ function saveTile(t, url, hosts, twin) {
   const app = { name: t.name.trim().slice(0, 100), url };
   if (typeof t.icon === 'string' && t.icon) app.icon = t.icon;
   if (typeof t.description === 'string' && t.description) app.description = t.description.slice(0, 200);
-  const cfg = readConfig(), next = { ...cfg, apps: twin ? [...cfg.apps, app] : placeTile(cfg.apps, app, hosts) };
+  const cfg = readConfig(typeof t.host === 'string' && /^[\w.:-]{1,253}$/.test(t.host) ? t.host : null), next = { ...cfg, apps: twin ? [...cfg.apps, app] : placeTile(cfg.apps, app, hosts) };
   if (!valid(next)) return false;
   writeConfig(next);
   return true;
@@ -1079,6 +1124,7 @@ function saveTile(t, url, hosts, twin) {
 function jobView(j) {
   const v = { id: j.id, kind: j.kind, name: j.name, state: j.state, error: j.error, url: j.url, moved: !!j.result && Object.keys(j.result.moved || {}).length > 0 };
   if (j.kind === 'backup' || j.kind === 'restore') Object.assign(v, { step: j.step, copied: j.copied, note: j.note, ports: j.moved, moved: false, cancel: j.kind === 'backup' && j.state === 'running' });
+  if (j.kind === 'update' && j.stop) Object.assign(v, { step: 'backup', copied: j.copied, cancel: true });
   if (j.kind === 'move') Object.assign(v, { step: j.step, copied: j.copied, note: j.note, ports: j.moved, moved: false, cancel: j.state === 'running' && !j.sure && j.step !== 'undo' });
   if (j.state === 'running') {
     v.done = v.total = 0;
@@ -1133,6 +1179,63 @@ async function installStack(b) {
   const got = JSON.parse(await docker('GET', `/containers/${c.Id}/json`));
   const port = Object.keys(got.Config.ExposedPorts || {}).filter(k => k.endsWith('/tcp')).map(k => +k.split('/')[0]).sort((x, y) => x - y)[0];
   return { ok: true, moved, ip: (got.NetworkSettings.Networks[net] || {}).IPAddress, port };
+}
+
+/* messages */
+// Where Homeport writes when something needs a look: an ntfy topic, a Discord webhook or a Telegram bot. Whoever has the
+// address can write there too, so it is shown only with the password.
+const NOTIFY = path.join(DATA, 'notify.json');
+function letter(url, title, text) {
+  const u = new URL(url), json = o => ({ url, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) });
+  if (/^(.+\.)?discord(app)?\.com$/.test(u.hostname)) return json({ content: `**${title}**\n${text}`.slice(0, 1900), allowed_mentions: { parse: [] } });
+  if (u.hostname === 'api.telegram.org') return json({ chat_id: u.searchParams.get('chat_id'), text: `${title}\n${text}`.slice(0, 4000) });
+  u.searchParams.set('title', title);
+  return { url: u.href, headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: text.slice(0, 3900) };
+}
+async function sendLetter(to, title, text) {
+  const { url, ...o } = letter(to, title, text), res = await fetch(url, { method: 'POST', ...o, signal: AbortSignal.timeout(15e3) }).catch(e => { throw httpError(502, `The message could not be sent: ${(e.cause || e).message}`); });
+  if (!res.ok) throw httpError(502, `The message was refused: ${res.status} ${(await res.text().catch(() => '')).slice(0, 200)}`);
+}
+// ponytail: one try; a message about the internet being down is lost.
+function notify(title, text) {
+  const { url } = readObj(NOTIFY, {});
+  if (url) sendLetter(url, title, text).catch(e => console.error(`"${title}":`, e.message));
+}
+// Something is worth a message once it has been wrong for two minutes, and is over once it has been right for two:
+// 'bad' or 'ok' the one time each is so. An app that keeps falling and starting stays wrong all along.
+const watched = new Map(), LONG = 120e3;
+function watch(key, ok, t) {
+  const w = watched.get(key) || {};
+  watched.set(key, w);
+  if (!ok) { w.right = 0; w.wrong ||= t; if (w.told || t - w.wrong < LONG) return null; w.told = true; return 'bad'; }
+  w.right ||= t;
+  if (!w.wrong || t - w.right < LONG) return null;
+  const { told } = w;
+  w.wrong = 0; w.told = false;
+  return told ? 'ok' : null;
+}
+const meant = new Set(); // containers stopped from the page, until they run again
+function watchApps(list, t) {
+  for (const c of list) {
+    if (c.state === 'running') meant.delete(c.name);
+    const sick = c.state === 'restarting' || /\(unhealthy\)/.test(c.status), key = 'app ' + c.name;
+    // one that ended without an error was stopped or was done; one never seen running is not missed
+    const down = !['running', 'restarting', 'paused', 'created'].includes(c.state) && !/^Exited \(0\)/.test(c.status) && watched.has(key);
+    if (held.has(c.id) || meant.has(c.name) || c.state !== 'running' && !sick && !down) { watched.delete(key); continue; }
+    const now = watch(key, !sick && !down, t);
+    if (now === 'bad') notify(`${c.name} is down`, `Its state: ${c.status}. Its logs in Homeport say more.`);
+    if (now === 'ok') notify(`${c.name} runs again`, c.status);
+  }
+}
+async function watchTick() {
+  if (!readObj(NOTIFY, {}).url) return;
+  const t = Date.now(), disks = new Map();
+  for (const at of ['/', BACKUPS]) try { const d = fs.statfsSync(at); disks.set(`${d.blocks} ${d.bfree}`, [at, d]); } catch {}
+  for (const [at, d] of disks.values()) if (watch('disk ' + at, d.bavail / d.blocks > 0.1, t) === 'bad') notify('The disk is almost full', `${gb(d.bavail * d.bsize)} are free of ${gb(d.blocks * d.bsize)}. Backups and updates stop when there is no room.`);
+  for (const s of readServers()) {
+    const r = await askServer(s, 'GET', '/api/stats', null, 10e3).catch(() => null), now = watch('server ' + s.id, !!r && r.status === 200, Date.now());
+    if (now) notify(now === 'bad' ? `${s.name} does not answer` : `${s.name} answers again`, s.url);
+  }
 }
 
 /* moving an app to another server */
@@ -1756,7 +1859,7 @@ async function runMove(j) {
   const newHost = addr || (dst.id ? hostOfUrl(dst) : way.host || page);
   const used = spec.containers.flatMap(c => Object.values(c.host.PortBindings || {}).flat().map(p => +p.HostPort)).filter(Boolean);
   if (newHost) {
-    const cfg = readConfig(), next = { ...cfg, apps: retarget(cfg.apps, hosts, used, newHost, prep.ports) };
+    const cfg = readConfig(page), next = { ...cfg, apps: retarget(cfg.apps, hosts, used, newHost, prep.ports) };
     if (valid(next)) writeConfig(next);
   }
   j.moved = Object.entries(prep.ports).map(([a, z]) => `${a} → ${z}`);
@@ -1781,7 +1884,7 @@ function retarget(apps, hosts, used, host, ports) {
 // To keep them on another disk, mount that disk at Homeport's data/backups.
 const zlib = require('node:zlib');
 const BACKUPS = path.join(DATA, 'backups'), PLANS = path.join(DATA, 'backup-plans.json'), KEYS = path.join(DATA, 'backup-keys.json');
-const APPKEY = /^[sc]-[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/, BFILE = /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.tar\.gz$/; // s-<stack> or c-<container>
+const APPKEY = /^[sc]-[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}(@[a-z0-9-]{1,50})?$/, BFILE = /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.tar\.gz$/; // s-<stack> or c-<container>; with @<server>, a copy from another one
 const readObj = (file, none) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || none; } catch { return none; } };
 const readPlans = () => readObj(PLANS, {}), readKeys = () => readObj(KEYS, []);
 const validPlan = p => !!p && typeof p.on === 'boolean' && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) && Number.isInteger(p.keep) && p.keep >= 1 && p.keep <= 365 && lines(p.copy) && lines(p.skip);
@@ -1795,7 +1898,7 @@ function backupFile(key, file) {
 function backupsOf(key) {
   let names = [];
   try { names = fs.readdirSync(path.join(BACKUPS, key)); } catch {}
-  return names.filter(f => BFILE.test(f)).sort().reverse().map(file => ({ file, t: Date.parse(file.slice(0, 10) + 'T' + file.slice(11, 19).replace(/-/g, ':') + 'Z'), size: fs.statSync(path.join(BACKUPS, key, file)).size }));
+  return names.filter(f => BFILE.test(f)).sort().reverse().map(file => ({ file, t: Date.parse(file.slice(0, 10) + 'T' + file.slice(11, 19).replace(/-/g, ':') + 'Z'), size: fs.statSync(path.join(BACKUPS, key, file)).size, ...((readObj(BEFORE, {})[key] || {}).file === file && { before: true }) }));
 }
 function listBackups() {
   const plans = readPlans();
@@ -1819,6 +1922,15 @@ function requireReader(req) {
   if (!/^hpb_[a-f0-9]{64}$/.test(got)) { requireAdmin(req); return true; }
   if (!readKeys().some(k => k.hash === hash(got))) throw httpError(401, 'This key is no longer accepted');
   return false;
+}
+
+// Only the newest `keep` stay, the one just made among them. Says why when none was deleted for a reason.
+function prune(key, name, keep) {
+  const safe = (readObj(BEFORE, {})[key] || {}).file, all = backupsOf(key); // the one from before an update waits for the next update
+  const mine = all.find(f => f.file === name), rest = all.filter(f => f.file !== name), big = Math.max(0, ...rest.map(f => f.size)); // by name, in case the clock went back
+  // an app whose disk isn't mounted looks empty: the good backups must not give way to that
+  if (mine.size * 2 < big && big - mine.size > 1024 ** 2) return `This backup is far smaller than an earlier one (${gb(mine.size)}, ${gb(big)} then), so no earlier one was deleted. Is anything missing from the app? If all is well, delete the bigger ones`;
+  for (const f of rest.filter(f => f.file !== safe).slice(keep - 1)) fs.unlinkSync(path.join(BACKUPS, key, f.file));
 }
 
 async function appOf(key) {
@@ -1894,13 +2006,9 @@ async function runBackup(j) {
     fs.renameSync(gz, path.join(dir, name));
   } catch (e) { throw signal.aborted ? httpError(400, 'Cancelled.') : plain(e); }
   finally { drop(); }
-  if (auto && plan) {
-    const mine = backupsOf(key).find(f => f.file === name), rest = backupsOf(key).filter(f => f.file !== name), big = Math.max(0, ...rest.map(f => f.size)); // by name, in case the clock went back
-    // an app whose disk isn't mounted looks empty: the good backups must not give way to that
-    if (mine.size * 2 < big && big - mine.size > 1024 ** 2) notes.push(`This backup is far smaller than an earlier one (${gb(mine.size)}, ${gb(big)} then), so no earlier one was deleted. Is anything missing from the app? If all is well, delete the bigger ones`);
-    else for (const f of rest.slice(plan.keep - 1)) fs.unlinkSync(path.join(dir, f.file));
-  }
+  if (auto && plan) { const odd = prune(key, name, plan.keep); if (odd) notes.push(odd); }
   if (notes.length) j.note = notes.join(' · ');
+  return name;
 }
 // For tarBody: the files under <n>/ belong to the nth tally. `under` is what comes before that.
 const inRoots = (tallies, under = '') => name => {
@@ -2001,6 +2109,8 @@ async function runRestore(j) {
   if (extra.length) notes.push(`Not in this backup, so no longer in the stack: ${extra.join(', ')}; the volumes are still here`);
   if (done.renamed.length) notes.push(`its files are now in other folders, the earlier ones stay as they were: ${done.renamed.join(', ')}`);
   if (notes.length) j.note = notes.join(' · ');
+  const { [j.body.key]: before, ...others } = readObj(BEFORE, {});
+  if (before && before.file === j.body.file) { writeJson(STAY, { ...readObj(STAY, {}), ...before.names }); writeJson(BEFORE, others); } // gone back: not updated to that version again by itself
 }
 // A backup file sent by the page: kept until its job is over.
 async function restoreUpload(req) {
@@ -2013,6 +2123,51 @@ async function restoreUpload(req) {
     close();
     return addJob({ kind: 'restore', body: { name: meta.homeport === 1 ? String((meta.settings || {}).name) : String(meta.spec.name) } }, file);
   } catch (e) { fs.rmSync(file, { force: true }); throw e; }
+}
+
+/* copies on another server */
+// The managing Homeport keeps an app's newest backup on a second server too: { "<server>/<key>": { to, as } }, the servers
+// by id ('' is this one) and `as` the name the copy has there. It looks every ten minutes, so a server that was off catches up.
+const COPIES = path.join(DATA, 'backup-copies.json');
+let copying = false;
+async function copyTick() {
+  if (copying) return;
+  copying = true;
+  try {
+    for (const [k, { to, as }] of Object.entries(readObj(COPIES, {}))) {
+      const [from, key] = k.split('/');
+      let error;
+      try { await copyBackup(endpoint(from), endpoint(to), key, `${key}@${as}`); } catch (e) { error = e.message; }
+      if (watch('copy ' + k, !error, Date.now()) === 'bad') notify(`No copy of ${key.slice(2)}'s backup`, error);
+    }
+  } finally { copying = false; }
+}
+async function copyBackup(src, dst, key, name) {
+  const files = async (s, k) => { const a = (await must(s, 'GET', '/api/backups')).apps.find(a => a.key === k); return a || { files: [] }; };
+  const app = await files(src, key), last = app.files[0];
+  if (!last || (await files(dst, name)).files.some(f => f.file === last.file)) return;
+  const res = await new Promise((resolve, reject) => { const q = toServer(src, 'GET', `/api/backups/${key}/${last.file}`, { Authorization: bearer(src) }); q.on('error', e => reject(noAnswer(src, e))); q.on('response', resolve); q.end(); });
+  if (res.statusCode !== 200) { res.resume(); throw httpError(502, `${src.name}: error ${res.statusCode}`); }
+  await new Promise((resolve, reject) => {
+    const q = toServer(dst, 'PUT', `/api/backups/${name}/${last.file}?keep=${app.plan ? app.plan.keep : 7}`, { Authorization: bearer(dst), 'Content-Length': res.headers['content-length'] });
+    q.on('response', r => { let t = ''; r.on('data', c => { t += c; }); r.on('end', () => { if (r.statusCode === 200) return resolve(); let e; try { e = JSON.parse(t).error; } catch {} reject(httpError(502, e === 'Not found' ? `The Homeport on ${dst.name} is too old for this: update it first` : `${dst.name}: ${e || 'error ' + r.statusCode}`)); }); });
+    q.on('error', e => reject(noAnswer(dst, e)));
+    pipeline(res, q).catch(() => {}); // told by q's error or answer
+  });
+}
+// The side that gets it: read back whole before it takes its place.
+async function takeCopy(req, key, name, keep) {
+  if (!APPKEY.test(key) || !key.includes('@') || !BFILE.test(name) || !(keep >= 1 && keep <= 365)) throw httpError(400, 'Invalid request');
+  const dir = path.join(BACKUPS, key), file = path.join(BACKUPS, `.upload-${crypto.randomBytes(8).toString('hex')}`);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (+req.headers['content-length'] > room() - FREE) throw httpError(507, 'There is not enough free space on the server for this file.');
+  try {
+    await pipeline(req, fs.createWriteStream(file, { mode: 0o600 }));
+    await readBackup(file);
+    const fd = fs.openSync(file, 'r+'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(file, path.join(dir, name));
+  } catch (e) { fs.rmSync(file, { force: true }); throw e; }
+  prune(key, name, keep);
 }
 
 // Every minute: the apps whose time it is, each once a day (see autoTick). They wait in the installs' queue.
@@ -2055,6 +2210,275 @@ async function afterCutMove() {
   // after a power cut the other server can take longer to start than this one
   try { for (const n of await undoMove(endpoint(m.src), endpoint(m.dst), m.token, m.stop, 120)) console.error('a move cut short:', n); } catch (e) { console.error('a move cut short:', e.message); }
   fs.rmSync(MOVING, { force: true });
+}
+
+/* HTTPS, and a name for every app */
+// Every app here and on the servers managed from here opens at https://<app>.<domain>, and Homeport at homeport.<domain>.
+// The domain's *.<domain> record, at DuckDNS or Cloudflare, says this server's address at home. One Let's Encrypt
+// certificate covers all the names; it is got by answering in DNS, so nothing is opened to the internet, and it names
+// no app in the public logs. https.json: { domain, provider, token, ip, account, key, cert, from, until }
+const HTTPS = path.join(DATA, 'https.json'), readHttps = () => readObj(HTTPS, {});
+const httpsNow = { step: null, error: null, tried: 0 }; // step: 'dns' or 'cert' while a certificate is being got
+const TOKEN = /^[\w-]{20,200}$/, DOMAIN = /^(?=.{4,200}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const web = (url, o = {}) => fetch(url, { ...o, signal: AbortSignal.timeout(30e3) }).catch(e => { throw httpError(502, `${new URL(url).hostname} does not answer: ${(e.cause || e).message}`); });
+
+async function duck(h, q) {
+  const r = await web(`https://www.duckdns.org/update?domains=${h.domain.split('.')[0]}&token=${h.token}&${q}`);
+  if (!/^OK/.test(await r.text())) throw httpError(400, 'DuckDNS did not accept this name and token. Check both on duckdns.org.');
+}
+async function flare(h, method, path, body) {
+  const r = await web('https://api.cloudflare.com/client/v4' + path, { method, headers: { Authorization: 'Bearer ' + h.token, 'Content-Type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) });
+  const j = await r.json().catch(() => ({}));
+  if (!j.success) throw httpError(r.status < 500 ? 400 : 502, `Cloudflare: ${((j.errors || [])[0] || {}).message || 'error ' + r.status}`);
+  return j.result;
+}
+async function flareZone(h) {
+  for (const l = h.domain.split('.'); l.length > 1; l.shift()) { const [z] = await flare(h, 'GET', '/zones?name=' + l.join('.')); if (z) return `/zones/${z.id}/dns_records`; }
+  throw httpError(400, `This Cloudflare token does not reach ${h.domain}. It needs the permission Zone, DNS, Edit for that domain.`);
+}
+const PROVIDERS = {
+  duckdns: {
+    point: h => duck(h, 'ip=' + h.ip),
+    txt: async (h, v) => { await duck(h, 'txt=' + v); return () => duck(h, `txt=${v}&clear=true`); },
+  },
+  cloudflare: {
+    async point(h) {
+      const at = await flareZone(h), name = '*.' + h.domain, rec = { type: 'A', name, content: h.ip, ttl: 60, proxied: false, comment: 'Homeport' };
+      const have = (await flare(h, 'GET', `${at}?name=${encodeURIComponent(name)}`)).filter(x => ['A', 'AAAA', 'CNAME'].includes(x.type));
+      // a record someone made for something else is not taken over
+      if (have.some(x => x.comment !== 'Homeport' && !(x.type === 'A' && x.content === h.ip))) throw httpError(409, `${name} already points somewhere else in Cloudflare. Use a name of its own for Homeport, like home.${h.domain}`);
+      if (!have.length) return flare(h, 'POST', at, rec);
+      if (have[0].content !== h.ip) await flare(h, 'PUT', `${at}/${have[0].id}`, rec);
+    },
+    async txt(h, v) {
+      const at = await flareZone(h), { id } = await flare(h, 'POST', at, { type: 'TXT', name: '_acme-challenge.' + h.domain, content: `"${v}"`, ttl: 60, comment: 'Homeport' });
+      return () => flare(h, 'DELETE', `${at}/${id}`);
+    },
+  },
+};
+
+// A certificate request for one name (PKCS#10), which Node can't make by itself.
+const der = (tag, ...parts) => { const b = Buffer.concat(parts.map(p => Buffer.from(p))), n = b.length; return Buffer.concat([Buffer.from([tag, ...(n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 255])]), b]); };
+function certRequest(key, name) {
+  const san = der(0x30, der(0x30, der(6, [0x55, 0x1d, 0x11]), der(4, der(0x30, der(0x82, name)))));
+  const info = der(0x30, der(2, [0]), der(0x30), crypto.createPublicKey(key).export({ type: 'spki', format: 'der' }),
+    der(0xa0, der(0x30, der(6, [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 9, 0x0e]), der(0x31, san))));
+  return der(0x30, info, der(0x30, der(6, [0x2a, 0x86, 0x48, 0xce, 0x3d, 4, 3, 2])), der(3, [0], crypto.sign('sha256', info, key)));
+}
+const newKey = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, pem = k => k.export({ type: 'pkcs8', format: 'pem' });
+const pause = ms => new Promise(r => setTimeout(r, ms));
+
+// Let's Encrypt (ACME, RFC 8555).
+async function getCert(h) {
+  const dir = await (await web('https://acme-v02.api.letsencrypt.org/directory')).json(), account = h.account ? crypto.createPrivateKey(h.account) : newKey();
+  const { crv, kty, x, y } = crypto.createPublicKey(account).export({ format: 'jwk' }), jwk = { crv, kty, x, y }, b64 = b => Buffer.from(b).toString('base64url');
+  let nonce, kid;
+  const post = async (url, payload) => {
+    for (let i = 0; ; i++) {
+      nonce ||= (await web(dir.newNonce, { method: 'HEAD' })).headers.get('replay-nonce');
+      const head = b64(JSON.stringify({ alg: 'ES256', nonce, url, ...(kid ? { kid } : { jwk }) })), body = payload ? b64(JSON.stringify(payload)) : '';
+      const signature = b64(crypto.sign('sha256', Buffer.from(`${head}.${body}`), { key: account, dsaEncoding: 'ieee-p1363' }));
+      const r = await web(url, { method: 'POST', headers: { 'Content-Type': 'application/jose+json' }, body: JSON.stringify({ protected: head, payload: body, signature }) });
+      nonce = r.headers.get('replay-nonce');
+      const text = await r.text();
+      let json = {};
+      try { json = JSON.parse(text); } catch {}
+      if (r.ok) return { at: r.headers.get('location'), json, text };
+      if (!/badNonce/.test(json.type) || i > 3) throw httpError(502, `Let's Encrypt: ${json.detail || 'error ' + r.status}`);
+    }
+  };
+  const until = async (url, good) => {
+    for (let i = 0; i < 90; i++) {
+      const { json } = await post(url);
+      if (good.includes(json.status)) return json;
+      if (json.status === 'invalid') throw httpError(502, `Let's Encrypt: ${(((json.challenges || []).find(c => c.error) || json).error || {}).detail || 'refused'}`);
+      await pause(2000);
+    }
+    throw httpError(504, "Let's Encrypt did not finish in time");
+  };
+  kid = (await post(dir.newAccount, { termsOfServiceAgreed: true })).at;
+  const name = '*.' + h.domain, order = await post(dir.newOrder, { identifiers: [{ type: 'dns', value: name }] });
+  for (const url of order.json.authorizations) {
+    const a = (await post(url)).json;
+    if (a.status === 'valid') continue;
+    const c = a.challenges.find(c => c.type === 'dns-01'), value = b64(crypto.createHash('sha256').update(`${c.token}.${b64(crypto.createHash('sha256').update(JSON.stringify(jwk)).digest())}`).digest());
+    const clear = await PROVIDERS[h.provider].txt(h, value);
+    try {
+      // asked only once the record is seen: a wrong answer counts against the domain. After two minutes, asked anyway
+      for (let i = 0; i < 24; i++) {
+        await pause(5000);
+        if (await web(`https://dns.google/resolve?type=TXT&name=_acme-challenge.${h.domain}`).then(r => r.text()).then(t => t.includes(value), () => false)) break;
+      }
+      await post(c.url, {});
+      await until(url, ['valid']);
+    } finally { await clear().catch(() => {}); }
+  }
+  const key = newKey();
+  await until(order.at, ['ready', 'valid']);
+  await post(order.json.finalize, { csr: b64(certRequest(key, name)) });
+  const cert = (await post((await until(order.at, ['valid'])).certificate)).text, x5 = new crypto.X509Certificate(cert);
+  return { account: pem(account), key: pem(key), cert, from: Date.parse(x5.validFrom), until: Date.parse(x5.validTo) };
+}
+
+// Gets a certificate when there is none, or a third of its time is left.
+async function renew(now) {
+  const h = readHttps();
+  if (!h.domain || httpsNow.step || h.cert && h.until - Date.now() > (h.until - h.from) / 3 || !now && Date.now() - httpsNow.tried < 12 * 3600e3) return;
+  Object.assign(httpsNow, { step: 'cert', error: null, tried: Date.now() });
+  try {
+    const got = await getCert(h), is = readHttps();
+    if (is.domain !== h.domain) return; // changed or turned off meanwhile
+    writeJson(HTTPS, { ...is, ...got }, 0o600);
+    await openFront();
+  } catch (e) { httpsNow.error = e.message; console.error('certificate:', e.message); if (!now) notify('The HTTPS certificate was not renewed', e.message); }
+  finally { httpsNow.step = null; }
+}
+async function setHttps(b) {
+  const { provider } = b || {}, was = readHttps(), token = b && b.token || (was.provider === provider && was.token);
+  let domain = String(b && b.domain || '').trim().toLowerCase().replace(/^\*\./, '');
+  if (provider === 'duckdns' && !domain.includes('.')) domain += '.duckdns.org';
+  if (!Object.hasOwn(PROVIDERS, provider) || !DOMAIN.test(domain) || (provider === 'duckdns') !== /^[^.]+\.duckdns\.org$/.test(domain)) throw httpError(400, provider === 'duckdns' ? 'Enter the name you chose on duckdns.org, like myhome.duckdns.org' : 'Enter a name on a domain you have at Cloudflare, like home.example.com');
+  if (typeof token !== 'string' || !TOKEN.test(token)) throw httpError(400, 'Invalid token');
+  if (typeof b.ip !== 'string' || !IPV4.test(b.ip)) throw httpError(400, 'Invalid IP address');
+  if (httpsNow.step) throw httpError(409, 'A certificate is being made. Wait for it to finish.');
+  const h = { ...(was.domain === domain && was), account: was.account, domain, provider, token, ip: b.ip };
+  httpsNow.step = 'dns';
+  try { await PROVIDERS[provider].point(h); await reachApps(); } finally { httpsNow.step = null; }
+  writeJson(HTTPS, h, 0o600);
+  if (!h.cert) closeFront(); else await openFront();
+  renew(true);
+}
+// With an address of its own on the home network, Homeport can't reach the server's published ports, except through a
+// bridge (see hostWay). The name puts it last, so Docker keeps the home network as the way out.
+async function reachApps() {
+  const w = await hostWay(), Name = 'zz-homeport';
+  if (!w.self || w.gw) return;
+  if (!JSON.parse(await docker('GET', '/networks')).some(n => n.Name === Name)) await docker('POST', '/networks/create', { Name, Driver: 'bridge' });
+  await docker('POST', `/networks/${Name}/connect`, { Container: SELF });
+  way.at = 0;
+  await hostWay();
+}
+
+// The names: this server's apps first; one that is taken gets its server's name, then a number.
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-$/, '');
+let elsewhere = []; // the other servers' containers: [{ s, list }]
+async function lookElsewhere() {
+  if (!readHttps().cert) return;
+  elsewhere = (await Promise.all(readServers().map(async s => {
+    const r = await askServer(s, 'GET', '/api/containers', null, 10e3).catch(() => null);
+    return r && r.status === 200 && Array.isArray(r.json) ? { s, list: r.json } : elsewhere.find(o => o.s.id === s.id); // one that is off for a while keeps its names
+  }))).filter(Boolean);
+}
+function appSites(own, others, w) {
+  const out = new Map(), seen = new Set(), kept = new Set(['homeport']);
+  for (const { s, list } of [{ list: own }, ...others]) {
+    const found = pages(list).filter(c => !seen.has(c.id)), far = s && new URL(s.url).hostname;
+    for (const c of found.sort((a, b) => a.name.localeCompare(b.name))) {
+      seen.add(c.id);
+      const base = slug(appName(c, found)) || c.id.slice(0, 8);
+      let name = base;
+      if (s && (out.has(name) || kept.has(name))) name = `${base}-${slug(s.name)}`;
+      for (let n = 2; out.has(name) || name === 'homeport'; n++) name = `${base}-${n}`;
+      const near = c.web.addr && c.web.addr !== w.host ? c.web.addr : w.gw || w.bridge || '127.0.0.1';
+      out.set(name, { id: c.id, https: c.web.https, port: c.web.port, host: c.web.ip || (s ? c.web.addr || far : near), at: c.web.ip ? [c.web.ip] : [c.web.addr, ...(s ? [far] : [w.host, ...(w.addrs || []), readHttps().ip])] });
+    }
+    // a stopped app keeps its name: whoever opens it must not land in another server's app, and sign in there
+    for (const c of list) for (const n of [c.stack || c.name, ...(c.stack ? [`${c.stack}-${c.service}`] : [])]) kept.add(slug(n));
+  }
+  return out;
+}
+const sites = () => latest ? appSites(latest, elsewhere, way) : new Map(); // not before this server's own are known
+
+// The HTTPS side: Homeport itself at homeport.<domain>, the apps at theirs.
+let front = null, frontPort = null;
+const closeFront = () => { if (front) { front.close(); front.closeAllConnections(); } front = frontPort = null; };
+function siteOf(req) {
+  const { domain } = readHttps(), host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+  if (!domain || !host.endsWith('.' + domain)) return null;
+  const name = host.slice(0, -domain.length - 1);
+  return name === 'homeport' ? null : sites().get(name) || { none: name };
+}
+function relay(t, req, up) {
+  const headers = { ...req.headers }, from = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  if (!up) for (const h of ['connection', 'keep-alive', 'upgrade']) delete headers[h];
+  delete headers.forwarded; // what the browser says of these is not to be believed
+  delete headers.trailer; // Node throws on one it can't keep
+  Object.assign(headers, { 'x-forwarded-for': from, 'x-real-ip': from, 'x-forwarded-proto': 'https', 'x-forwarded-host': req.headers.host });
+  return (t.https ? https : http).request({ host: t.host, port: t.port, method: req.method, path: req.url, headers, rejectUnauthorized: false, agent: false }); // an app's own certificate is its own word anyway
+}
+function pass(req, res) {
+  const t = siteOf(req);
+  if (!t) return answer(req, res);
+  const say = (code, text) => { if (res.headersSent) return res.destroy(); res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(text); };
+  if (t.none) return say(404, `No running app is called ${t.none} here. The names are in Homeport, under Settings.`);
+  const out = relay(t, req);
+  out.on('error', e => say(502, `The app does not answer: ${e.message}`));
+  out.on('response', r => {
+    const headers = { ...r.headers }, plain = `http://${req.headers.host}`;
+    for (const h of ['connection', 'keep-alive', 'trailer']) delete headers[h];
+    if ((headers.location || '').startsWith(plain)) headers.location = 'https' + headers.location.slice(4); // an app that doesn't know it is behind HTTPS
+    try { res.writeHead(r.statusCode, headers); } catch { r.destroy(); return say(502, 'The app gave an answer that makes no sense'); }
+    r.on('error', () => res.destroy());
+    r.pipe(res);
+  });
+  res.on('close', () => out.destroy());
+  req.pipe(out);
+}
+function passUpgrade(req, sock, head) {
+  const t = siteOf(req);
+  sock.on('error', () => sock.destroy());
+  if (!t || t.none) return sock.destroy();
+  const out = relay(t, req, true), top = r => `HTTP/1.1 ${r.statusCode} ${r.statusMessage}\r\n${r.rawHeaders.reduce((s, x, i) => s + x + (i % 2 ? '\r\n' : ': '), '')}\r\n`;
+  sock.on('close', () => out.destroy());
+  out.on('error', () => sock.destroy());
+  out.on('response', r => { sock.write(top(r)); r.pipe(sock); });
+  out.on('upgrade', (r, app, first) => {
+    if (sock.destroyed) return app.destroy();
+    sock.write(top(r)); sock.write(first); app.write(head);
+    sock.setTimeout(0); app.setTimeout(0);
+    app.on('error', () => sock.destroy()); app.on('close', () => sock.destroy()); sock.on('close', () => app.destroy());
+    app.pipe(sock).pipe(app);
+  });
+  out.end();
+}
+async function openFront() {
+  const { key, cert } = readHttps();
+  if (!cert) return;
+  if (front) return front.setSecureContext({ key, cert });
+  const server = https.createServer({ key, cert }, pass);
+  server.on('upgrade', passUpgrade);
+  server.requestTimeout = 0;
+  // 443 can be the server's own page (a NAS), on the server's network
+  for (const port of [443, 8443]) {
+    try { await new Promise((ok, no) => { server.once('error', no); server.listen(port, () => { server.off('error', no); ok(); }); }); front = server; frontPort = port; break; }
+    catch (e) { httpsNow.error = `Port ${port} is taken: ${e.message}`; }
+  }
+  if (front) { httpsNow.error = null; await reachApps(); await lookElsewhere(); }
+}
+// The port the HTTPS side is reached at; null when Homeport's container doesn't publish it yet.
+async function httpsPort() {
+  const c = await inspect(SELF).catch(() => null);
+  if (!c || c.HostConfig.NetworkMode === 'host' || (await hostWay()).self) return frontPort || 443;
+  const p = ((c.HostConfig.PortBindings || {})['443/tcp'] || [])[0];
+  return p ? +p.HostPort : null;
+}
+async function publishHttps() {
+  const w = await hostWay(), taken = await takenPorts(), form = await settings(SELF);
+  const open = port => new Promise(ok => { const k = require('node:net').connect({ host: w.bridge || '127.0.0.1', port, timeout: 2000 }, () => { k.destroy(); ok(true); }); k.on('error', () => ok(false)); k.on('timeout', () => { k.destroy(); ok(false); }); });
+  let port;
+  for (const p of [443, 8443, 9443]) if (!taken.has(p) && !await open(p)) { port = p; break; }
+  if (!port) throw httpError(409, 'The ports 443, 8443 and 9443 of the server are all taken');
+  await recreate((await inspect(SELF)).Id, { ...form, ip: form.ip || undefined, ports: [...form.ports, `${port}:443`] });
+  return port;
+}
+async function httpsView(full) {
+  const { domain, provider, ip, until, cert, token } = readHttps(), port = domain ? await httpsPort() : null;
+  const names = {}, at = {}; // by container, and by the plain address a tile can have
+  if (front && port) for (const [name, t] of sites()) {
+    names[t.id] = `https://${name}.${domain}${port === 443 ? '' : ':' + port}`;
+    for (const h of t.at) if (h) at[`${h}:${t.port}`] ||= names[t.id];
+  }
+  return { domain: domain || '', here: way.host || ip || '', on: !!cert && !!front, names, at, home: front && port ? `https://homeport.${domain}${port === 443 ? '' : ':' + port}` : '', ...(full && { provider: provider || 'duckdns', ip: ip || way.self || '', until, port, saved: !!token, ...httpsNow, tried: undefined }) };
 }
 
 async function handle(req, res) {
@@ -2146,10 +2570,27 @@ async function handle(req, res) {
   if (get && url === '/api/auto') return send(200, { names: readAuto(), last: autoLast, schedule: readSched(), checked: lastCheck, now: clock(new Date()) });
   if (req.method === 'PUT' && url === '/api/auto/schedule') {
     requireAdmin(req);
-    const b = await readJson(req), sch = b && { check: b.check, time: b.time, auto: b.auto };
+    const b = await readJson(req), sch = b && { check: b.check, time: b.time, auto: b.auto, backup: b.backup ?? true };
     if (!validSched(sch)) return send(400, { error: 'Invalid update schedule' });
     writeJson(SCHED, sch);
     return send(200, sch);
+  }
+  if (get && url === '/api/names') return send(200, await httpsView());
+  if (url === '/api/https') {
+    requireAdmin(req);
+    if (req.method === 'PUT') await setHttps(await readJson(req));
+    if (req.method === 'DELETE') { closeFront(); fs.rmSync(HTTPS, { force: true }); httpsNow.error = null; }
+    return send(200, await httpsView(true));
+  }
+  if (req.method === 'POST' && url === '/api/https/port') { requireAdmin(req); return send(200, { port: await publishHttps() }); }
+  if (url === '/api/notify') {
+    requireAdmin(req);
+    if (get) return send(200, { url: readObj(NOTIFY, {}).url || '' });
+    const to = String((await readJson(req) || {}).url || '').trim();
+    if (to && (!isUrl(to) || to.length > 1000)) return send(400, { error: 'Invalid address' });
+    if (to) await sendLetter(to, 'Homeport', 'Messages from Homeport will come here.'); // only one that works is kept
+    writeJson(NOTIFY, { url: to }, 0o600);
+    return send(200, { url: to });
   }
   if (req.method === 'POST' && url === '/api/restore') { requireAdmin(req); return send(200, jobView(await restoreUpload(req))); }
   if (get && url === '/api/backups') {
@@ -2170,7 +2611,22 @@ async function handle(req, res) {
     writeJson(PLANS, { ...readPlans(), [pl[1]]: plan });
     return send(200, plan);
   }
+  const cp = url.match(/^\/api\/copies\/([a-f0-9]{8})?\/([^/]+)$/);
+  if (get && url === '/api/copies') { requireAdmin(req); return send(200, readObj(COPIES, {})); }
+  if (cp && req.method === 'PUT') {
+    requireAdmin(req);
+    const { to } = await readJson(req) || {}, from = cp[1] || '', key = cp[2], id = `${from}/${key}`, { [id]: was, ...rest } = readObj(COPIES, {});
+    if (!APPKEY.test(key) || key.includes('@') || to !== null && typeof to !== 'string' || to === from) return send(400, { error: 'Invalid request' });
+    if (to === null) { writeJson(COPIES, rest); return send(200, rest); }
+    endpoint(to);
+    // with something of its own at the end: two servers of the same name must not share a folder, and clear out each other's copies
+    const as = `${slug(from ? endpoint(from).name : readConfig().title).slice(0, 41) || 'homeport'}-${crypto.randomBytes(4).toString('hex')}`;
+    writeJson(COPIES, { ...rest, [id]: { to, as: was ? was.as : as } });
+    copyTick();
+    return send(200, readObj(COPIES, {}));
+  }
   const bf = url.match(/^\/api\/backups\/([^/]+)\/([^/]+)$/);
+  if (bf && req.method === 'PUT') { requireAdmin(req); await takeCopy(req, bf[1], bf[2], +query().keep); return send(200, { ok: true }); }
   if (bf && (get || req.method === 'DELETE')) {
     if (get) requireReader(req); else requireAdmin(req);
     const file = backupFile(bf[1], bf[2]);
@@ -2207,6 +2663,7 @@ async function handle(req, res) {
   if (ct && (req.method === 'POST' && ct[2] || req.method === 'DELETE' && !ct[2])) {
     requireAdmin(req);
     if ([...held].some(id => id.startsWith(ct[1]))) hold([...held]);
+    if (ct[2] === 'stop') { const c = (latest || []).find(c => c.id.startsWith(ct[1])); if (c) meant.add(c.name); }
     if (ct[2] === 'stop' && query().full) await stop(ct[1]); // for a move
     else await docker(req.method, ct[2] ? `/containers/${ct[1]}/${ct[2]}` : `/containers/${ct[1]}?force=1`);
     await resample();
@@ -2219,7 +2676,14 @@ async function handle(req, res) {
     const file = path.join(path.dirname(INDEX), 'lang', lang[1] + '.json');
     return fs.existsSync(file) ? send(200, fs.readFileSync(file), 'application/json; charset=utf-8') : send(404, { error: 'Not found' });
   }
-  if (get && url === '/api/config') return send(200, readConfig());
+  const file = get && { '/manifest.webmanifest': 'application/manifest+json', '/icon.png': 'image/png' }[url];
+  if (file) return send(200, fs.readFileSync(path.join(path.dirname(INDEX), url)), file);
+  if (get && url === '/api/config') { await containers().catch(() => {}); return send(200, readConfig(pageHost(req))); }
+  if (get && url === '/api/found') { // apps that run here and have no tile yet
+    const key = u => { try { const x = new URL(u); return x.hostname + ':' + (x.port || (x.protocol === 'https:' ? 443 : 80)); } catch { return u; } };
+    const have = readConfig(pageHost(req)).apps, keys = have.map(a => key(a.url)), names = have.map(a => a.name.toLowerCase());
+    return send(200, foundTiles(await containers(), pageHost(req)).filter(a => !keys.includes(key(a.url)) && !names.includes(a.name.toLowerCase())));
+  }
   if (get && url === '/wallpaper') {
     if (!fs.existsSync(WALL)) return send(404, { error: 'Not found' });
     const b = fs.readFileSync(WALL);
@@ -2237,7 +2701,8 @@ async function handle(req, res) {
   }
   if (get && url === '/api/stats') return send(200, stats());
   if (get && url === '/api/status') {
-    const urls = [...new Set(readConfig().apps.map(a => a.url))];
+    const urls = [...new Set(readConfig(pageHost(req)).apps.map(a => a.url))];
+    if (!fs.existsSync(CONFIG)) return send(200, Object.fromEntries(urls.map(u => [u, 'container']))); // tiles of running containers, at the address the browser says: not one to go and ask
     const w = await hostWay();
     const ms = await Promise.all(urls.map(u => ping(u, w)));
     // With its own address on the home network, Homeport can't reach ports other containers publish on the server
@@ -2258,20 +2723,23 @@ async function handle(req, res) {
   send(404, { error: 'Not found' });
 }
 
+const answer = (req, res) => handle(req, res).catch(e => {
+  if (!res.headersSent) res.writeHead(e.status || 500, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ error: e.message }));
+});
 if (require.main === module && helper) {
   recreate(process.argv[3], JSON.parse(process.argv[4]) || undefined).then(() => process.exit(0), e => { console.error(e.message); process.exit(1); });
 } else if (require.main === module) {
-  const server = http.createServer((req, res) => handle(req, res).catch(e => {
-    if (!res.headersSent) res.writeHead(e.status || 500, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: e.message }));
-  }));
+  for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => process.exit(0)); // the first process of a container ignores them otherwise, and Docker waits a minute
+  const server = http.createServer(answer);
   server.requestTimeout = 0; // a moved app's data can take longer than Node's five minutes
   server.listen(PORT, () => console.log(`Homeport on http://localhost:${PORT}`));
   const tick = () => sample().catch(e => console.error('sample failed:', e.message));
   tick(); setInterval(tick, EVERY);
-  setInterval(autoTick, 60e3); setInterval(backupTick, 60e3);
+  setInterval(autoTick, 60e3); setInterval(backupTick, 60e3); setInterval(() => watchTick().catch(e => console.error('watch failed:', e.message)), 60e3); setInterval(copyTick, 600e3);
+  hostWay().then(openFront).catch(e => console.error('HTTPS:', e.message)); setInterval(lookElsewhere, 60e3); setTimeout(() => renew(), 60e3); setInterval(() => renew(), 3600e3);
   jobsRunning = true; // nothing from the queue until what was cut off is put back
   ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { appSites, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

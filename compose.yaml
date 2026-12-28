@@ -4,6 +4,7 @@ services:
     container_name: homeport
     ports:
       - "3000:3000"
+      - "443:443" # for HTTPS and names (Settings); remove it if something else has the port
     environment:
       # Needed to install, start, stop and remove containers from the UI. Empty = those actions are off.
       ADMIN_PASSWORD: ""
