@@ -1327,11 +1327,14 @@ const hostFolder = v => { const o = (v.Driver === 'local' && v.Options) || {}; r
 const OWN_WRITES = /^\/(dev|proc|sys|run|tmp|etc|usr|bin|sbin|lib\d*|boot|var\/(run|log|logs|cache|tmp|spool|lock|lib\/(apt|dpkg|apk|systemd|nginx|misc|logrotate|ucf|pam)))(\/|$)|\/(\.cache|\.npm|\.config|\.dotnet|__pycache__|cache|logs?|tmp|node_modules)(\/|$)|\.(pid|lock|log|pyc|sock)$|\/\.[a-z]+_history$/i;
 async function insideOf(c) {
   const list = JSON.parse(await docker('GET', `/containers/${c.Id}/changes`)) || [], into = (c.Mounts || []).map(m => m.Destination);
-  const mine = list.filter(x => x.Kind !== 2 && !OWN_WRITES.test(x.Path) && !into.some(d => x.Path === d || x.Path.startsWith(d + '/') || d.startsWith(x.Path + '/'))).map(x => x.Path).sort();
-  // a changed folder is named by what changed in it
-  const ends = mine.filter((p, i) => !(mine[i + 1] || '').startsWith(p + '/'));
+  // a folder with changes in it is named by them, also when they are all the system's own
+  const parents = new Set(list.map(x => path.posix.dirname(x.Path)));
+  const ends = list.filter(x => x.Kind !== 2 && !parents.has(x.Path) && !OWN_WRITES.test(x.Path) && !into.some(d => x.Path === d || x.Path.startsWith(d + '/') || d.startsWith(x.Path + '/'))).map(x => x.Path).sort();
   return [...new Set(ends.map(p => path.posix.dirname(p) === '/' ? p : path.posix.dirname(p)))];
 }
+// Those worth a warning, the outermost folder of each. LinuxServer's images set up their own program in /app and
+// templates in /defaults at the start, and keep the app's files in /config. Only the warning passes over it: keepInside() still counts it.
+const toWarn = (at, labels) => at.filter(p => !(/^linuxserver\.io/i.test((labels || {}).build_version || '') && /^\/(app|defaults)(\/|$)/.test(p)) && !at.some(q => p.startsWith(q + '/')));
 // A container about to be deleted that has such files: kept as an image, which takes only their size.
 async function keepInside(ids) {
   const kept = [];
@@ -1358,7 +1361,7 @@ async function moveSpec(q) {
     const c = await inspect(Id), img = JSON.parse(await docker('GET', `/images/${c.Image}/json`));
     const { cfg, nets: ends } = portable(c, img.Config || {}), host = hostOf(c);
     keeps(c);
-    const inside = await insideOf(c);
+    const inside = toWarn(await insideOf(c), c.Config.Labels);
     if (inside.length) spec.inside.push({ name: names[i], at: inside.slice(0, 8) });
     const other = (host.NetworkMode || '').match(/^container:(.+)$/);
     if (other) {
@@ -2271,4 +2274,4 @@ if (require.main === module && helper) {
   ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { tally, tarBody, inRoots, readBackup, hostFolder, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

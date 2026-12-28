@@ -229,7 +229,7 @@ assert.ok(validPlan({ on: true, time: '03:00', keep: 7, copy: [], skip: [] }) &&
 }
 // a copy that lacks a file, or stops early, is told from a whole one
 (async () => {
-  const { tally, tarBody, inRoots, hostFolder, same, fits } = require('./server.js');
+  const { tally, tarBody, inRoots, hostFolder, toWarn, same, fits } = require('./server.js');
   const entry = (name, body, type) => { const [h, ...rest] = tarEntry(name, Buffer.from(body || '')); if (type) { h[156] = type.charCodeAt(0); h.fill(32, 148, 156); h.write(h.reduce((a, b) => a + b, 0).toString(8).padStart(6, '0') + '\0 ', 148); } return [h, ...rest]; };
   const long = 'a'.repeat(150), pax = `${`path=2/${long}`.length + 5} path=2/${long}\n`, end = Buffer.alloc(1024);
   const read = async (tar, step) => { const t = [tally(), tally(), tally()]; const out = []; for await (const c of tarBody((function* () { for (let i = 0; i < tar.length; i += step) yield tar.subarray(i, i + step); })(), inRoots(t))) out.push(c); return { t, out: Buffer.concat(out) }; };
@@ -242,6 +242,9 @@ assert.ok(validPlan({ on: true, time: '03:00', keep: 7, copy: [], skip: [] }) &&
   const bad = Buffer.from(whole); bad[512] ^= 1; await assert.rejects(read(bad, 1000), /damaged/);
   const less = await read(Buffer.concat([...entry('0/', '', '5'), ...entry('0/x', 'hellO'), ...entry('0/subs/', '', '5'), end]), 1000);
   assert.ok(!same(less.t[0], was.t[0]) && same(was.t[0], was.t[0], true) && !same({ gone: true }, was.t[0]));
+  const lsio = { build_version: 'Linuxserver.io version:- v2.8.9-ls379' };
+  assert.deepEqual(toWarn(['/app/www', '/app/www/lang', '/data', '/defaults'], lsio), ['/data']);
+  assert.deepEqual(toWarn(['/app/www', '/app/www/lang', '/application'], {}), ['/app/www', '/application']);
   assert.equal(hostFolder({ Driver: 'local', Options: { type: 'none', o: 'rw,bind', device: '/srv/x' } }), '/srv/x');
   for (const Options of [null, { type: 'nfs', o: 'addr=10.0.0.9,rw', device: ':/x' }, { type: 'cifs', device: '//nas/x' }]) assert.equal(hostFolder({ Driver: 'local', Options }), null);
   const g = 1024 ** 3; fits([{ dev: 1, free: 3 * g, bytes: g }, { dev: 2, free: 3 * g, bytes: 2 * g }]);
