@@ -2159,12 +2159,13 @@ async function copyBackup(src, dst, key, name) {
 async function takeCopy(req, key, name, keep) {
   if (!APPKEY.test(key) || !key.includes('@') || !BFILE.test(name) || !(keep >= 1 && keep <= 365)) throw httpError(400, 'Invalid request');
   const dir = path.join(BACKUPS, key), file = path.join(BACKUPS, `.upload-${crypto.randomBytes(8).toString('hex')}`);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(BACKUPS, { recursive: true, mode: 0o700 });
   if (+req.headers['content-length'] > room() - FREE) throw httpError(507, 'There is not enough free space on the server for this file.');
   try {
     await pipeline(req, fs.createWriteStream(file, { mode: 0o600 }));
     await readBackup(file);
     const fd = fs.openSync(file, 'r+'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); // only now: a refused one leaves nothing
     fs.renameSync(file, path.join(dir, name));
   } catch (e) { fs.rmSync(file, { force: true }); throw e; }
   prune(key, name, keep);
