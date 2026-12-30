@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { toVolumes, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -190,6 +190,17 @@ assert.ok(!validSched({ check: true, time: '04:00', auto: 'some' }));
   const yml = 'services:\n  a:\n    volumes:\n      - type: bind\n        source: /DATA/AppData/$AppID/db\n        target: /DATA\n      - /DATA/Media:/DATA/Media:ro\n      - "/DATA:/files"\n      - source: "/DATA/x y"\n      - /DATABASE:/d\n      - named:/DATA\n    command:\n      - /DATA/run\nx-casaos:\n  volumes:\n    - container: /DATA\n';
   assert.equal(moveData(yml, '/s/$1'), 'services:\n  a:\n    volumes:\n      - type: bind\n        source: /s/$1/AppData/$AppID/db\n        target: /DATA\n      - /s/$1/Media:/DATA/Media:ro\n      - "/s/$1:/files"\n      - source: "/s/$1/x y"\n      - /DATABASE:/d\n      - named:/DATA\n    command:\n      - /DATA/run\nx-casaos:\n  volumes:\n    - container: /DATA\n');
 }
+// other folders that would be in that memory: a volume in place of each, the same one wherever the folder is used
+(async () => {
+  const b = (source, target, more) => ({ type: 'bind', source, target, bind: { create_host_path: true }, ...more }), asked = [];
+  const r = await toVolumes({ services: {
+    a: { volumes: [b('/var/lib/casaos', '/var/lib/casaos'), b('/var/run/docker.sock', '/var/run/docker.sock'), { type: 'volume', source: 'db', target: '/db' }, b('/d/stacks/x/conf', '/conf', { read_only: true })] },
+    b: { volumes: [b('/var/lib/casaos', '/other'), b('/conf', '/c')] }, c: {} } }, '/d/stacks/x', async (at, key) => { asked.push(key); return !at.endsWith('.sock'); });
+  assert.deepEqual(r.keys, ['folder-var-lib-casaos', 'folder-conf', 'folder-conf-2']);
+  assert.deepEqual(r.services.a, [{ type: 'volume', source: 'folder-var-lib-casaos', target: '/var/lib/casaos', read_only: false }, b('/var/run/docker.sock', '/var/run/docker.sock'), { type: 'volume', source: 'db', target: '/db' }, { type: 'volume', source: 'folder-conf', target: '/conf', read_only: true }]);
+  assert.deepEqual(r.services.b.map(v => v.source + v.target), ['folder-var-lib-casaos/other', 'folder-conf-2/c']);
+  assert.equal(asked.length, 4); assert.ok(!r.services.c);
+})().catch(e => { console.error(e); process.exit(1); });
 
 // another server's address, and which requests are passed on to it
 assert.equal(serverUrl('10.10.0.2:3000'), 'http://10.10.0.2:3000');

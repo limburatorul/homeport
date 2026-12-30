@@ -856,6 +856,34 @@ async function dataDir() {
 // The server's side of the folders in a store's compose file; what the app sees inside (target:, after the colon) stays.
 const moveData = (text, root) => text.replace(/^([ \t]*(?:-[ \t]+)?source:[ \t]*["']?|[ \t]*-[ \t]+["']?(?=[^\n]*:\/))\/DATA(?=[\/:"'\s]|$)/gm, (_, before) => before + root);
 
+// Whether a folder would be made, or stands empty, in the memory this server's system runs from. One with files in it is
+// left alone: it is the server's, or an app's data.
+async function inMemory(at) {
+  const root = await dataDir().catch(() => null);
+  if (root === '/DATA' || SYSTEM.test(at) || /^\/(media|mnt|share)$/.test(at) || root && at.startsWith(root + '/')) return false;
+  for (let up = at; up !== '/'; up = path.posix.dirname(up)) {
+    const [l] = await look([['bind', up]], 'peek');
+    if (!l.gone) return !!l.ram && (up !== at || l.dir && !l.files && !l.more && !l.bad);
+  }
+  return true; // nothing of it is there, and / is in memory: dataDir says so
+}
+// Such folders of a compose file each get a volume in their place: it is on Docker's disk, and starts with what the image
+// has there. c is what `compose config` reads from the file in dir; lost says which. Gives the whole new list of each service.
+async function toVolumes(c, dir, lost) {
+  const keys = new Map(), services = {};
+  for (const [service, s] of Object.entries(c.services || {})) for (const [n, v] of (s.volumes || []).entries()) if (v.type === 'bind') {
+    if (!keys.has(v.source)) {
+      const base = 'folder-' + (v.source.startsWith(dir + '/') ? v.source.slice(dir.length) : v.source).replace(/[^\w.-]+/g, '-').replace(/^-/, '');
+      let key = base;
+      for (let i = 2; [...keys.values()].includes(key); i++) key = `${base}-${i}`;
+      keys.set(v.source, await lost(v.source, key) ? key : '');
+    }
+    const key = keys.get(v.source);
+    if (key) (services[service] ||= [...s.volumes])[n] = { type: 'volume', source: key, target: v.target, read_only: !!v.read_only };
+  }
+  return { services, keys: [...keys.values()].filter(Boolean) };
+}
+
 async function networks() {
   const list = JSON.parse(await docker('GET', '/networks'));
   return list.filter(n => ['bridge', 'host', 'macvlan', 'ipvlan'].includes(n.Driver))
@@ -899,6 +927,7 @@ async function settings(id) {
 
 async function install(b) {
   const spec = installSpec(b);
+  for (const at of b.volumes.map(v => v.split(':')[0])) if (at.startsWith('/') && await inMemory(at)) throw httpError(409, `This server's system runs from memory, so ${at} would be lost at its next restart. Use a folder on one of its disks instead.`);
   try {
     await pull(spec.ref);
     const created = JSON.parse(await docker('POST', '/containers/create' + (spec.name ? `?name=${spec.name}` : ''), { Image: spec.ref, ...spec.body }));
@@ -910,20 +939,21 @@ async function install(b) {
 
 // Docker makes a missing folder as root, and an app that runs as someone else can't write in it. So before its first
 // start a new container's folders are made here and given to its user: only those that aren't there, or its own while empty.
+// So are the volumes made in place of folders (ours).
 function userIds(user, passwd, group) {
   const [u, g] = user.split(':'), row = (text, k) => text.split('\n').map(l => l.split(':')).find(r => r[0] === k || r[2] === k) || [];
   const me = row(passwd, u), uid = me[2] || u, gid = g ? row(group, g)[2] || g : me[3] || '0';
   return /^\d+$/.test(uid) && /^\d+$/.test(gid) ? `${uid}:${gid}` : null;
 }
-async function giveFolders(ids) {
+async function giveFolders(ids, ours = []) {
   try {
     const root = await dataOrDefault();
     for (const id of ids) {
       const c = await inspect(id), user = c.Config.User || '0', labels = c.Config.Labels || {};
       if (c.State.Running && !c.State.Restarting || /^(0|root)(:|$)/.test(user)) continue;
-      const at = c.Mounts.filter(m => m.Type === 'bind' && m.RW).map(m => m.Source), found = await look(at.map(s => ['bind', s]), 'peek');
+      const at = c.Mounts.filter(m => m.RW && (m.Type === 'bind' || ours.includes(m.Name))).map(m => m.Type === 'bind' ? m.Source : m.Name), found = await look(at.map(s => [ours.includes(s) ? 'volume' : 'bind', s]), 'peek');
       const names = [c.Name.slice(1), labels['com.docker.compose.project']].filter(Boolean);
-      const fresh = at.filter((s, i) => found[i].gone || found[i].dir && !found[i].files && !found[i].more && !found[i].bad && ownFolder(s, names, root));
+      const fresh = at.filter((s, i) => found[i].gone || found[i].dir && !found[i].files && !found[i].more && !found[i].bad && (ours.includes(s) || ownFolder(s, names, root)));
       if (!fresh.length) continue;
       const file = async f => String(untar(await dockerBytes('GET', `/containers/${id}/archive?path=/etc/${f}`, null, 2 ** 20).catch(e => { if (e.status === 404) return Buffer.alloc(0); throw e; }))[f] || '');
       const owner = userIds(user, await file('passwd'), await file('group'));
@@ -1078,6 +1108,7 @@ function fixCompose(text, msg, taken) {
 
 // Compose files are handed to the real `docker compose`; the file is kept in data/stacks so the stack can be re-applied.
 // ponytail: relative host paths (./config) resolve inside this container, not on the host; use absolute paths or named volumes.
+// On a server that runs from memory they become volumes (toVolumes).
 const STACK = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 function compose(args) {
@@ -1231,11 +1262,20 @@ async function installStack(b) {
   let text = b.compose;
   if (moveData(text, '') !== text) text = moveData(text, await dataDir());
   // where a restore or a move left its data, while that is still there; compose passes over a volume no service uses
-  const again = readObj(RENAMED, {})[b.name] || { volumes: {}, folders: {} }, own = path.join(dir, 'renamed.yaml'), volumes = [];
+  const again = readObj(RENAMED, {})[b.name] || { volumes: {}, folders: {} }, own = path.join(dir, 'renamed.yaml'), volumes = {};
+  const isVolume = v => docker('GET', `/volumes/${encodeURIComponent(v)}`).then(() => true, e => { if (e.status === 404) return false; throw e; });
   for (const [first, now] of Object.entries(again.folders)) if (!(await look([['bind', now]], 'peek'))[0].gone) text = text.replace(new RegExp(`(^|[\\s"'])${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[:"'\\s]|$)`, 'gm'), (_, before) => before + now);
-  for (const [key, now] of Object.entries(again.volumes)) if (await docker('GET', `/volumes/${encodeURIComponent(now)}`).then(() => true, e => { if (e.status === 404) return false; throw e; })) volumes.push(`  ${JSON.stringify(key)}:\n    name: ${JSON.stringify(now)}\n`);
-  if (volumes.length) fs.writeFileSync(own, 'volumes:\n' + volumes.join('')); else fs.rmSync(own, { force: true });
-  const withFiles = ['-f', file, ...(volumes.length ? ['-f', own] : [])], pairs = storeKeys(b.store || '').filter(([, was]) => wholeKey(was).test(services(text)));
+  for (const [key, now] of Object.entries(again.volumes)) if (await isVolume(now)) volumes[key] = { name: now };
+  let over = '', made = [];
+  if (await dataDir().catch(() => null) !== '/DATA') {
+    fs.writeFileSync(file, text);
+    const c = JSON.parse(await compose(['-p', b.name, '-f', file, 'config', '--format', 'json']).catch(e => { throw plain(e); }));
+    const v = await toVolumes(c, dir, async (at, key) => !!volumes[key] || await isVolume(`${b.name}_${key}`) || await inMemory(at));
+    over = Object.entries(v.services).map(([k, list]) => `  ${JSON.stringify(k)}:\n    volumes: !override ${JSON.stringify(list)}\n`).join(''); made = v.keys.map(k => (volumes[k] ||= { name: `${b.name}_${k}` }).name);
+  }
+  const more = Object.keys(volumes).length > 0;
+  if (more) fs.writeFileSync(own, `${over && 'services:\n' + over}volumes: ${JSON.stringify(volumes)}\n`); else fs.rmSync(own, { force: true });
+  const withFiles = ['-f', file, ...(more ? ['-f', own] : [])], pairs = storeKeys(b.store || '').filter(([, was]) => wholeKey(was).test(services(text)));
   if (pairs.length) {
     const all = readObj(OWNKEYS, {}), keys = { ...all[b.name] };
     fs.writeFileSync(file, text);
@@ -1256,7 +1296,7 @@ async function installStack(b) {
     fs.writeFileSync(file, text);
     try {
       await compose(['-p', b.name, ...withFiles, 'up', '--no-start', '--quiet-pull']);
-      await giveFolders(JSON.parse(await docker('GET', `/containers/json?all=1&filters=${mine}`)).map(c => c.Id));
+      await giveFolders(JSON.parse(await docker('GET', `/containers/json?all=1&filters=${mine}`)).map(c => c.Id), made);
       await compose(['-p', b.name, ...withFiles, 'up', '-d', '--quiet-pull']); break;
     }
     catch (e) {
@@ -3021,4 +3061,4 @@ if (require.main === module && helper) {
   ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { toVolumes, userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

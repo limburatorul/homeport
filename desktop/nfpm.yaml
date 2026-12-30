@@ -3,7 +3,7 @@
 name: homeport-desktop
 arch: amd64
 platform: linux
-version: 1.0.20
+version: 1.0.21
 release: 1
 section: admin
 maintainer: Protagonist Labs
