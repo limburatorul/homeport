@@ -1713,12 +1713,12 @@ async function pollHistory() {
 // Each server's history is kept here and only what is new is asked for. Its times are by its own clock; ahead is how far that is from this one.
 async function pollRows(id) {
   const my = of(id), h = my.hist ||= { ct: {}, last: 0, ahead: 0 };
-  if (h.busy || h.none) return;
+  if (h.busy || Date.now() - h.none < 6e4) return;
   h.busy = true;
   try {
     const { now, ct } = await (await api('api/history?since=' + h.last, undefined, id)).json();
     if (!now) return;
-    h.none = !ct; // an older Homeport
+    h.none = ct ? 0 : Date.now(); // an older Homeport: asked again in a minute, it may have been updated
     if (ct) {
       if (now < h.last) h.ct = {}; // its clock was set back
       h.last = 0; h.ahead = now - Date.now();
