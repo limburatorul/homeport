@@ -371,7 +371,7 @@ dialog.wide { width: min(920px, calc(100vw - 32px)); }
 dialog.mid { width: min(640px, calc(100vw - 32px)); }
 /* the Compose editor takes most of the screen's height, lines unwrapped as YAML needs them */
 #instDlg textarea[name=compose] { height: max(260px, calc(100vh - 430px)); white-space: pre; overflow: auto; }
-#logPre { height: min(60vh, 520px); margin: 12px 0 0; padding: 12px; overflow: auto; border-radius: 12px; background: rgba(0,0,0,.35); font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+#logPre, #sshLog { height: min(60vh, 520px); margin: 12px 0 0; padding: 12px; overflow: auto; border-radius: 12px; background: rgba(0,0,0,.35); font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .toast.ok { background: rgba(20,83,45,.94); }
 dialog textarea { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); font: 13px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
 dialog select { height: 42px; width: 100%; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); font: inherit; }
@@ -400,6 +400,17 @@ dialog footer .spacer { flex: 1; }
 
 .toast { position: fixed; left: 50%; bottom: 24px; translate: -50% 0; padding: 12px 18px; border-radius: 14px; background: rgba(127,29,29,.92); border: 1px solid rgba(255,255,255,.15); opacity: 0; pointer-events: none; transition: opacity .2s; }
 .toast.show { opacity: 1; }
+
+.fresh .tabs { visibility: hidden; }
+.apponly, .inapp .webonly, #welcome, .fresh #setDlg .updset, .fresh .search, .fresh .widgets, .fresh #appsView, .fresh #editBtn { display: none; }
+.inapp .apponly { display: revert; }
+.fresh #welcome { display: block; max-width: 720px; margin: 34px auto 0; padding: 28px; border-radius: var(--r); }
+#welcome h2 { margin: 0 0 8px; font-size: 22px; }
+#welcome .hint { margin: 0 0 18px; font-size: 14px; }
+#welcome div, .keyrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.keyrow { align-items: end; margin-bottom: 12px; }
+.keyrow label { flex: 1; margin: 0; }
+#sshLog { height: 180px; margin: 0 0 12px; }
 
 @media (max-width: 520px) {
   .hero { padding-top: 32px; }
@@ -447,6 +458,15 @@ dialog footer .spacer { flex: 1; }
     <div class="card glass"><div class="ring" id="disk" style="--c:#34d399"><span>–</span></div><div><small>Disk</small><b id="diskT">–</b><small class="sub" id="diskS"></small></div></div>
     <div class="card glass" id="upCard"><div class="ring plain" style="--c:#fbbf24"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><small>Uptime</small><b id="upT">–</b></div></div>
     <div class="card glass"><div class="ring plain" style="--c:#34d399"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div><div><small>Online</small><b id="onT">–</b><small class="sub">services</small></div></div>
+  </section>
+
+  <section id="welcome" class="glass">
+    <h2>Add your first server</h2>
+    <p class="hint">Homeport runs on each of your servers, and this app shows them all together. If a server has Homeport already, add it with its admin password. If it doesn't, the app can install it for you.</p>
+    <div>
+      <button type="button" class="btn primary" id="welSsh">Install on a Linux server…</button>
+      <button type="button" class="btn" id="welAdd">Add a server that has Homeport…</button>
+    </div>
   </section>
 
   <div id="appsView">
@@ -715,20 +735,25 @@ dialog footer .spacer { flex: 1; }
     </div>
     <div class="updset">
       <b>Servers</b>
-      <small class="hint">Other servers with Homeport, managed from this page.</small>
+      <small class="hint" data-inapp="The servers this app manages.">Other servers with Homeport, managed from this page.</small>
       <div><button type="button" class="btn" id="srvBtn">Servers…</button></div>
     </div>
-    <div class="updset">
+    <div class="updset apponly">
+      <b>On each server's own page</b>
+      <small class="hint">HTTPS and names, messages and AI access belong to one server. Open its page in the browser to set them:</small>
+      <p class="links" id="srvPages"></p>
+    </div>
+    <div class="updset webonly">
       <b>Messages</b>
       <small class="hint">On your phone when an app goes down, a backup or an update fails, or the disk is almost full.</small>
       <div><button type="button" class="btn" id="msgBtn">Messages…</button></div>
     </div>
-    <div class="updset">
+    <div class="updset webonly">
       <b>HTTPS and names</b>
       <small class="hint">Every app at a name of its own, like https://vaultwarden.myhome.duckdns.org, with a certificate browsers accept.</small>
       <div><button type="button" class="btn" id="webBtn">HTTPS and names…</button></div>
     </div>
-    <div class="updset">
+    <div class="updset webonly">
       <b>AI access</b>
       <small class="hint">Let Claude, or another app that speaks MCP, look at your containers and help with them.</small>
       <div><button type="button" class="btn" id="aiBtn">AI access…</button></div>
@@ -772,7 +797,7 @@ dialog footer .spacer { flex: 1; }
         <label>Backups to keep<input type="number" name="keep" min="1" max="365" required></label>
       </div>
       <small class="hint" id="bkClock"></small>
-      <label id="bkCopyL" hidden>Keep a copy of the newest backups on<select name="to"></select><small class="hint">If this server breaks, the app can be restored there: Containers, Backups.</small></label>
+      <label id="bkCopyL" hidden>Keep a copy of the newest backups on<select name="to"></select><small class="hint" data-inapp="If this server breaks, the app can be restored there: Containers, Backups. Copies are made while this app is open.">If this server breaks, the app can be restored there: Containers, Backups.</small></label>
       <p class="hint">Its settings are always in the backup, passwords included. The app is stopped while its files are copied, then starts again.</p>
     </div>
     <ul id="bkList"></ul>
@@ -795,7 +820,7 @@ dialog footer .spacer { flex: 1; }
 <dialog id="srvDlg" class="mid" aria-labelledby="srvDlgT">
   <form id="srvForm">
     <h2 id="srvDlgT">Servers</h2>
-    <p class="hint" style="margin:0 0 14px">Install Homeport on each of your servers, then add them here. You can then see, manage and install their containers from this page, and move apps from one server to another.</p>
+    <p class="hint" style="margin:0 0 14px" data-inapp="Add the servers that have Homeport, or install it on a new one. You can then see, manage and install their containers here, and move apps from one server to another.">Install Homeport on each of your servers, then add them here. You can then see, manage and install their containers from this page, and move apps from one server to another.</p>
     <ul id="srvList"></ul>
     <p class="err" id="srvErr" role="alert" hidden></p>
     <div class="row">
@@ -803,11 +828,49 @@ dialog footer .spacer { flex: 1; }
       <label>Its Homeport's address<input name="url" required maxlength="300" placeholder="http://192.168.1.11:3000" autocomplete="off" spellcheck="false"></label>
     </div>
     <label>Its admin password<input name="password" type="password" required maxlength="500" autocomplete="off"></label>
-    <small class="hint">The password is kept on this server, in Homeport's data folder. Whoever knows this Homeport's password can manage the servers added here.</small>
+    <small class="hint" data-inapp="The password is kept on this computer, encrypted.">The password is kept on this server, in Homeport's data folder. Whoever knows this Homeport's password can manage the servers added here.</small>
     <footer>
+      <button type="button" class="btn apponly" id="sshBtn">Install on a Linux server…</button>
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Close</button>
       <button class="btn primary" id="srvAdd">Add server</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="sshDlg" class="mid" aria-labelledby="sshT">
+  <form id="sshForm">
+    <h2 id="sshT">Install Homeport on a Linux server</h2>
+    <p class="hint" style="margin:0 0 14px">The app signs in over SSH, installs Docker if it is missing, and starts Homeport in a container. The sign-in details are used once and not kept.</p>
+    <fieldset id="sshSet">
+    <div class="row">
+      <label>Server address<input name="host" required maxlength="253" pattern="[\w.:\-]+" placeholder="192.168.1.11" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>SSH port<input name="port" type="number" min="1" max="65535" value="22" required></label>
+    </div>
+    <div class="row">
+      <label>User<input name="user" required maxlength="64" placeholder="root" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>Sign in with<select name="how"><option value="password">Password</option><option value="key">Key file</option></select></label>
+    </div>
+    <div id="sshKey" hidden>
+      <div class="keyrow"><label>Key file<input name="key" readonly></label><button type="button" class="btn" id="sshPick">Choose…</button></div>
+      <label>The key's passphrase, if it has one<input name="passphrase" type="password" maxlength="500" autocomplete="off"></label>
+    </div>
+    <label><span id="sshPwT">Password</span><input name="password" type="password" maxlength="500" autocomplete="off"></label>
+    <small class="hint">The user has to be root, or one that may use sudo.</small>
+    <div class="row">
+      <label>Name<input name="name" maxlength="60" placeholder="Optional" autocomplete="off"></label>
+      <label>Homeport's port<input name="web" type="number" min="1" max="65535" value="3000" required></label>
+    </div>
+    <label>Admin password for its Homeport<input name="admin" required minlength="8" maxlength="200" autocomplete="off" spellcheck="false"></label>
+    <small class="hint">Made up for you; change it if you like. Write it down: it is what you sign in with when you open that server's page in a browser.</small>
+    </fieldset>
+    <p class="hint" id="sshState" role="status" aria-live="polite"></p>
+    <pre id="sshLog" tabindex="0" aria-label="What the server says" hidden></pre>
+    <p class="err" id="sshErr" role="alert" hidden></p>
+    <footer>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+      <button class="btn primary" id="sshGo">Install</button>
     </footer>
   </form>
 </dialog>
@@ -878,6 +941,10 @@ dialog footer .spacer { flex: 1; }
 
 <script type="module">
 const $ = s => document.querySelector(s);
+
+// Inside the desktop app (desktop/preload.js gives this): its Homeport has no containers of its own, only other servers.
+const APP = window.homeportApp;
+if (APP) { document.body.classList.add('inapp'); for (const e of document.querySelectorAll('[data-inapp]')) e.textContent = e.dataset.inapp; }
 
 // Languages: the English text is the key; lang/<code>.json gives the words, and anything missing stays English.
 // Follows the browser's language, or the one picked in Settings (kept in this browser only).
@@ -1097,13 +1164,13 @@ $('#delBtn').onclick = async () => {
 
 /* settings dialog */
 const setForm = $('#setForm'), langSel = $('#langSel');
-langSel.replaceChildren(new Option(T('Automatic (like this browser)'), ''), ...Object.entries(LANGS).map(([c, n]) => Object.assign(new Option(n, c), { lang: c === 'zh' ? 'zh-CN' : c === 'zh-Hant' ? 'zh-TW' : c })));
+langSel.replaceChildren(new Option(T(APP ? 'Automatic (like this computer)' : 'Automatic (like this browser)'), ''), ...Object.entries(LANGS).map(([c, n]) => Object.assign(new Option(n, c), { lang: c === 'zh' ? 'zh-CN' : c === 'zh-Hant' ? 'zh-TW' : c })));
 langSel.value = LANGS[localStorage.getItem('lang')] ? localStorage.getItem('lang') : '';
 langSel.onchange = () => { localStorage.setItem('lang', langSel.value); location.reload(); };
 $('#setBtn').onclick = async () => {
   setForm.elements.title.value = cfg.title; setForm.elements.wallpaper.value = cfg.wallpaper;
   await loadAuto(true);
-  $('#wallNote').textContent = T('JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on the server.');
+  $('#wallNote').textContent = T(APP ? 'JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on this computer.' : 'JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on the server.');
   $('#setDlg').showModal();
 };
 setForm.addEventListener('submit', async e => {
@@ -1210,9 +1277,10 @@ function askPassword(wrong) {
 // The server the page works with: '' is this one, else the id of another Homeport added in Settings. Requests about
 // containers, the store and updates go to it, through this one; tiles, wallpaper and title are always this one's.
 let servers = [], srv = '';
-let shown = ''; // the picker at the top: '*' every server, '' this one, else a server's id. srv is the one a window works with.
-const home = () => shown === '*' ? '' : shown;
-const everyone = () => ['', ...servers.map(s => s.id)];
+let shown = APP ? '*' : ''; // the picker at the top: '*' every server, '' this one, else a server's id. srv is the one a window works with.
+const everyone = () => [...(APP ? [] : ['']), ...servers.map(s => s.id)];
+const several = () => everyone().length > 1;
+const home = () => shown === '*' ? everyone()[0] || '' : shown;
 const sids = () => shown === '*' || view === 'topo' ? everyone() : [shown];
 const srvName = id => id ? (srvOf(id) || {}).name || '' : T('This server');
 // What is known of each server: its containers, their newer images, what updates itself, its processor, memory and disk.
@@ -1282,7 +1350,7 @@ async function loadAuto(forForm, id = srv) {
     if (id !== srv) return;
     const f = setForm.elements;
     f.check.checked = schedule.check; f.time.value = schedule.time; f.auto.value = schedule.auto; f.backup.checked = schedule.backup ?? false; f.backup.parentNode.hidden = schedule.backup === undefined; // an older Homeport has none
-    $('#clockNote').textContent = (servers.length ? srvName(srv) + ': ' : '') + T('On the server\'s clock, which says {time} now.', { time: a.now });
+    $('#clockNote').textContent = (several() ? srvName(srv) + ': ' : '') + T('On the server\'s clock, which says {time} now.', { time: a.now });
   } catch {}
 }
 
@@ -1409,7 +1477,7 @@ function renderContainers(list) {
   for (const a of cfg.apps) { const c = linkedContainer(a, list); if (c && !tiles.has(c.id)) tiles.set(c.id, a); }
   cts.clear();
   let cpu = 0, mem = 0, run = 0;
-  const limits = {}, cores = {}, many = servers.length > 0 && shown === '*';
+  const limits = {}, cores = {}, many = several() && shown === '*';
   const key = c => c.stack ? c.srv + ' ' + c.stack : '';
   list.forEach((c, n) => {
     cts.set(c.id, c);
@@ -1613,7 +1681,7 @@ function showCts() {
   if (view !== 'containers') return;
   const ids = sids(), wait = ids.some(id => !of(id).at), bad = ids.filter(id => of(id).error), msg = $('#ctMsg');
   renderContainers(gather(ids));
-  msg.textContent = bad.length ? bad.map(id => of(id).error).join('\n') : wait ? T('Loading…') : T('No containers yet. Install your first one.');
+  msg.textContent = bad.length ? bad.map(id => (several() && !of(id).error.startsWith(srvName(id)) ? srvName(id) + ': ' : '') + of(id).error).join('\n') : wait ? T('Loading…') : T('No containers yet. Install your first one.');
   msg.hidden = !bad.length && ctAll.length > 0;
 }
 
@@ -1621,7 +1689,7 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   view = b.dataset.view;
   document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-pressed', t === b));
   $('#appsView').hidden = view !== 'apps'; $('#ctView').hidden = view !== 'containers'; $('#storeView').hidden = view !== 'store'; $('#topoView').hidden = view !== 'topo'; $('#editBtn').hidden = view !== 'apps';
-  $('#srvSel').hidden = !servers.length || view === 'topo'; // the topology is always of them all
+  $('#srvSel').hidden = !several() || view === 'topo'; // the topology is always of them all
   if (view === 'topo') renderTopo();
   pollContainers(); pollStats();
   if (view === 'store') loadStore();
@@ -1849,7 +1917,7 @@ function pickServer(form, id, fixed) {
   srv = id;
   const box = form.querySelector('.srvpick'), sel = box.querySelector('select');
   sel.replaceChildren(...everyone().map(x => new Option(srvName(x), x)));
-  sel.value = id; box.hidden = !servers.length || !!fixed;
+  sel.value = id; box.hidden = !several() || !!fixed;
   freeOn(form, id);
 }
 async function freeOn(form, id) {
@@ -2314,9 +2382,10 @@ appForm.addEventListener('submit', async e => {
 });
 /* installs: queued on the server, run one at a time; this panel shows them and says when each one ends */
 const jobsOf = {}; // server -> its queue, asked on its own
+const queues = () => ['', ...servers.map(s => s.id)]; // this one's too in the app: moves are run from here
 const jobEls = new Map();
 const jobSeen = {};
-function pollJobs() { everyone().forEach(pollJobsOn); }
+function pollJobs() { queues().forEach(pollJobsOn); }
 async function pollJobsOn(id) {
   const my = jobsOf[id] ||= { list: [] };
   clearTimeout(my.timer);
@@ -2324,7 +2393,7 @@ async function pollJobsOn(id) {
   let list;
   try { list = await (await api('api/jobs', undefined, id)).json(); if (!Array.isArray(list)) throw new Error(list.error); } catch { return again(id ? 15000 : 5000); }
   my.list = list.map(j => ({ ...j, srv: id, key: id + '/' + j.id }));
-  renderJobs(everyone().flatMap(x => (jobsOf[x] || { list: [] }).list));
+  renderJobs(queues().flatMap(x => (jobsOf[x] || { list: [] }).list));
   if (list.some(j => j.state === 'queued' || j.state === 'running')) again(1000);
 }
 function renderJobs(list) {
@@ -2344,7 +2413,7 @@ function renderJobs(list) {
     }
     if (box.children[i] !== li) box.insertBefore(li, box.children[i] || null);
     const pre = j.kind === 'update' && j.step === 'backup', up = j.kind === 'update', mv = j.kind === 'move', bk = j.kind === 'backup', rs = j.kind === 'restore';
-    li.querySelector('b').textContent = j.name + (servers.length && !mv ? ' · ' + srvName(j.srv) : '');
+    li.querySelector('b').textContent = j.name + (several() && !mv ? ' · ' + srvName(j.srv) : '');
     li.querySelector('small').textContent = pre && j.copied ? T('Backing it up before the update: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'running' ? T(j.step === 'pack' ? 'Compressing the backup; the app runs again' : j.step === 'read' ? 'Checking the backup file…' : bk ? 'Backing up: {size}' : 'Restoring: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'done' ? [T(bk ? 'Backed up' : 'Restored'), j.ports && j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ')
       : mv && j.state === 'running' ? T({ copy: 'Copying its files: {size}', start: 'Starting it there…', undo: 'Putting it back…' }[j.step] || 'Getting the other server ready…', { size: size(j.copied) })
       : mv && j.state === 'done' ? [T('Moved'), j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ') : j.state === 'queued' ? T('Waiting') : j.state === 'done' ? T(up ? 'Updated' : 'Installed') : j.state === 'failed' ? T('Failed')
@@ -2382,7 +2451,7 @@ function renderJobs(list) {
     if (was && was !== j.state && j.state === 'failed' && !mv) toast(T(up ? '{name} could not be updated: {error}' : '{name} could not be installed: {error}', { name: j.name, error: j.error.split('\n')[0] }));
   });
 }
-$('#jobsClear').onclick = async () => { try { await Promise.all(everyone().filter(id => ((jobsOf[id] || {}).list || []).length).map(id => dockerApi('DELETE', 'api/jobs', undefined, id))); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
+$('#jobsClear').onclick = async () => { try { await Promise.all(queues().filter(id => ((jobsOf[id] || {}).list || []).length).map(id => dockerApi('DELETE', 'api/jobs', undefined, id))); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
 
 // Shows the download of whatever is being pulled while `work` runs: "Downloading 45% (120 MB of 260 MB)".
 async function withProgress(work, el, label, id) {
@@ -2508,7 +2577,7 @@ const ctItems = c => {
     { label: T('Logs'), icon: 'logs', run: () => openLogs(c) },
     c.before && { label: T('Go back to before the update…'), icon: 'restart', run: () => goBack(c) },
     !c.self && { label: T('Backups…'), icon: 'backup', run: () => openBackups(c) },
-    servers.length && !c.self && { label: T('Move to another server…'), icon: 'move', run: () => openMove(c) },
+    several() && !c.self && { label: T('Move to another server…'), icon: 'move', run: () => openMove(c) },
   ];
 };
 
@@ -2555,7 +2624,7 @@ async function showInfo(a, c) {
   const dl = $('#infoFacts');
   dl.replaceChildren();
   if (a) addFacts(dl, [[T('Address'), outLink(byName(a.url), byName(a.url))], [T('Group'), a.group || T('Apps')], [T('Status'), online]]);
-  if (c) addFacts(dl, [[T('Server'), servers.length && srvName(c.srv)], [T('Container'), a && c.name], [T('Image'), c.image], [T('Stack'), c.stack], [T('Published ports'), portLinks(c)],
+  if (c) addFacts(dl, [[T('Server'), several() && srvName(c.srv)], [T('Container'), a && c.name], [T('Image'), c.image], [T('Stack'), c.stack], [T('Published ports'), portLinks(c)],
     [T('HTTPS address'), web.names[c.id] && outLink(web.names[c.id], web.names[c.id])], [T('Own address'), c.web && c.web.ip], [T('CPU'), c.cpu != null && c.cpu.toFixed(1) + '%'], [T('Memory'), c.mem != null && size(c.mem)],
     [T('Net in / out'), c.rx != null && `${size(c.rx)} / ${size(c.tx)}`], ['ID', c.id.slice(0, 12)]]);
   const desc = $('#infoDesc');
@@ -2677,7 +2746,7 @@ function renderTopo() {
   const ids = everyone();
   const cards = ids.map(id => { if (!topoCards.has(id)) topoCards.set(id, topoCard(id)); return topoCards.get(id); });
   if (topo.children.length !== cards.length || cards.some((el, i) => topo.children[i] !== el)) topo.replaceChildren(...cards);
-  $('#topoHint').textContent = servers.length ? T('Drag an app onto another server to move it there, or use its move button.') : T('Add your other servers to see them here and to move apps between them.');
+  $('#topoHint').textContent = several() ? T('Drag an app onto another server to move it there, or use its move button.') : T('Add your other servers to see them here and to move apps between them.');
   for (const id of ids) {
     const el = topoCards.get(id), my = of(id), st = my.stats, apps = new Map();
     for (const c of my.list) { const k = c.stack ? 's ' + c.stack : c.id; apps.has(k) ? apps.get(k).push(c) : apps.set(k, [c]); }
@@ -2700,7 +2769,7 @@ function renderTopo() {
       const ports = [...new Set(list.flatMap(c => c.ports || []))];
       li.querySelector('small').textContent = [main.stack && list.length > 1 && T('{run} of {n} running', { run, n: list.length }), !run && T('Stopped'), li.app.mem && size(li.app.mem), main.web && main.web.ip, ports.length && ':' + ports.slice(0, 3).join(' :') + (ports.length > 3 ? '…' : '')].filter(Boolean).join(' · ');
       li.title = list.map(c => c.name).join('\n');
-      const can = servers.length > 0 && !li.app.self, b = li.querySelector('button');
+      const can = several() && !li.app.self, b = li.querySelector('button');
       li.draggable = can; b.hidden = !can;
       b.title = T('Move {name} to another server', { name: li.app.name }); b.setAttribute('aria-label', b.title);
     });
@@ -2717,7 +2786,7 @@ topo.addEventListener('contextmenu', e => {
     { label: T('Logs'), icon: 'logs', run: () => openLogs(one || c) },
     c.before && { label: T('Go back to before the update…'), icon: 'restart', run: () => goBack(c) },
     !c.self && { label: T('Backups…'), icon: 'backup', run: () => openBackups(c) },
-    servers.length > 0 && !c.self && { label: T('Move to another server…'), icon: 'move', run: () => openMove(c) },
+    several() && !c.self && { label: T('Move to another server…'), icon: 'move', run: () => openMove(c) },
     '-', { label: T('Uninstall'), icon: 'remove', danger: true, run: () => uninstall(c, c.name) },
   ]);
 });
@@ -2811,7 +2880,7 @@ async function openBackups(c) {
     $('#bkWhat').textContent = p.containers.length > 1 ? T('All its containers are backed up together: {names}.', { names: p.containers.join(', ') }) : '';
     folderTicks($('#bkFolders'), p.folders, x => plan ? has(plan.copy, x.key) || x.own && !has(plan.skip, x.key) : x.own); folderWarn(p, $('#bkWarn'), bkForm, true);
     if (plan) { f.on.checked = plan.on; f.time.value = plan.time; f.keep.value = plan.keep; }
-    if (servers.length) {
+    if (several()) {
       const has = (await dockerApi('GET', 'api/copies', undefined, ''))[me.copy = `${c.srv}/${me.key}`];
       if (bkOf !== me) return;
       f.to.replaceChildren(new Option(T('Nowhere else'), '-'), ...everyone().filter(id => id !== c.srv).map(id => new Option(srvName(id), id)));
@@ -2837,7 +2906,7 @@ async function listBackups() {
     for (const k of r.keys || []) keys.push({ ...k, srv: id });
   } catch (e) { if (bkOf !== me) return; if (e.message === 'Cancelled') return $('#bkDlg').close(); bkFail(e); }
   if (bkOf !== me) return;
-  const at = id => servers.length ? ' · ' + srvName(id) : '', when = t => new Date(t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
+  const at = id => several() ? ' · ' + srvName(id) : '', when = t => new Date(t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
   const row = listRow(bkFail);
   $('#bkList').replaceChildren(...rows.sort((a, b) => b.t - a.t).map(b => row(me.c ? when(b.t) : b.name + at(b.srv), (me.c ? '' : when(b.t) + ' · ') + size(b.size) + (b.before ? ' · ' + T('before its update') : ''),
     [T('Restore'), () => restoreBackup(b)], [T('Download'), () => saveBackup(b)],
@@ -2887,7 +2956,7 @@ $('#bkBtn').onclick = () => openBackups(null);
 let restoreTo = '';
 $('#bkFile').onclick = e => {
   const pick = id => { restoreTo = id; $('#restoreFile').click(); }, b = e.currentTarget.getBoundingClientRect();
-  if (!servers.length || shown !== '*') return pick(home());
+  if (!several() || shown !== '*') return pick(home());
   $('#bkDlg').close();
   openMenu({ x: b.left, y: b.top }, everyone().map(id => ({ label: T('Restore on {server}', { server: srvName(id) }), icon: 'stack', run: () => pick(id) })));
 };
@@ -2903,7 +2972,8 @@ $('#restoreFile').onchange = async e => {
 
 /* apps found */
 $('#foundBtn').onclick = async e => {
-  const b = e.currentTarget.getBoundingClientRect(), list = await fetch('api/found').then(r => r.ok ? r.json() : []).catch(() => []);
+  const b = e.currentTarget.getBoundingClientRect(), have = new Set(cfg.apps.map(a => a.url)),
+    list = (await Promise.all((APP ? everyone() : ['']).map(id => fetch(at('api/found', id)).then(r => r.ok ? r.json() : []).catch(() => [])))).flat().filter(a => !have.has(a.url));
   if (!list.length) return toast(T('Every app that runs here has its tile.'));
   const add = some => { cfg.apps.push(...some); save(); };
   openMenu({ x: b.left, y: b.bottom + 6 }, [list.length > 1 && { label: T('All of them'), icon: 'stack', run: () => add(list) }, ...list.map(a => ({ label: a.name, icon: 'open', run: () => add([a]) }))]);
@@ -3001,13 +3071,15 @@ $('#webPort').onclick = async () => {
 
 /* servers */
 function showServers(list) {
-  const first = !servers.length;
+  const first = !several();
   servers = list;
   for (const k in known) if (k && !srvOf(k)) { delete known[k]; delete jobsOf[k]; }
   const sel = $('#srvSel');
-  sel.replaceChildren(new Option(T('All servers'), '*'), new Option(T('This server'), ''), ...servers.map(s => new Option(s.name, s.id)));
-  sel.hidden = !servers.length || view === 'topo';
-  setServer(!servers.length ? '' : first || shown !== '*' && !everyone().includes(shown) ? '*' : shown);
+  sel.replaceChildren(new Option(T('All servers'), '*'), ...everyone().map(id => new Option(srvName(id), id)));
+  sel.hidden = !several() || view === 'topo';
+  document.body.classList.toggle('fresh', !!APP && !list.length);
+  $('#srvPages').replaceChildren(...list.map(s => outLink(s.url, s.name, 'btn')));
+  setServer(!several() ? everyone()[0] ?? '*' : first || shown !== '*' && !everyone().includes(shown) ? '*' : shown);
   $('#srvList').replaceChildren(...servers.map(s => {
     const li = document.createElement('li'), d = document.createElement('div'), b = document.createElement('b'), a = outLink(s.url, s.url, 'link');
     const x = Object.assign(document.createElement('button'), { type: 'button', className: 'btn danger', textContent: T('Remove') });
@@ -3036,10 +3108,62 @@ $('#srvForm').addEventListener('submit', async e => {
   go.disabled = true; err.hidden = true;
   try {
     showServers(await dockerApi('POST', 'api/servers', { name: f.name.value.trim(), url: f.url.value.trim(), password: f.password.value }));
-    e.target.reset(); toast(T('Added. Its containers are now on the page too.'), true);
+    e.target.reset(); added();
   } catch (x) { if (x.message !== 'Cancelled') { err.textContent = x.message; err.hidden = false; } }
   go.disabled = false;
 });
+const added = () => { toast(T('Added. Its containers are now on the page too.'), true); if (APP) load().then(pollStatus); }; // its tiles came along
+
+/* Homeport on a new server, over SSH: only in the desktop app, which does the work (desktop/ssh.js) */
+if (APP) {
+  const sf = $('#sshForm'), f = sf.elements, log = $('#sshLog'), say = e => { $('#sshErr').textContent = e || ''; $('#sshErr').hidden = !e; };
+  const how = () => {
+    const key = f.how.value === 'key';
+    $('#sshKey').hidden = !key; f.password.required = !key;
+    $('#sshPwT').textContent = T(key ? 'Password for sudo, if it asks for one' : 'Password');
+  };
+  const open = () => {
+    sf.reset(); how(); say(); $('#sshState').textContent = ''; log.textContent = ''; log.hidden = true; $('#sshGo').hidden = false;
+    f.admin.value = [...crypto.getRandomValues(new Uint8Array(20))].map(n => 'abcdefghjkmnpqrstuvwxyz23456789ABC'[n & 31]).join('');
+    $('#srvDlg').close(); $('#sshDlg').showModal();
+  };
+  $('#sshBtn').onclick = $('#welSsh').onclick = open; $('#welAdd').onclick = () => $('#srvBtn').click();
+  f.how.onchange = how;
+  $('#sshPick').onclick = async () => { f.key.value = await APP.pickKey() || f.key.value; };
+  $('#sshDlg').addEventListener('cancel', e => { if ($('#sshGo').disabled) e.preventDefault(); }); // not while it works
+  APP.onInstall(({ step, line }) => {
+    if (step) $('#sshState').textContent = T(step);
+    if (line) { if (log.hidden) { log.hidden = false; log.scrollIntoView({ block: 'nearest' }); } log.textContent = (log.textContent + line + '\n').slice(-20000); log.scrollTop = log.scrollHeight; }
+  });
+  // Closing in the middle of a move leaves its app stopped until this one is opened again; of an install, half of it.
+  addEventListener('beforeunload', e => {
+    const moving = ((jobsOf[''] || {}).list || []).some(j => j.state === 'running');
+    if (!moving && !$('#sshGo').disabled) return;
+    e.preventDefault();
+    if (!$('#askDlg').open) ask(T(moving ? 'An app is being moved. If you close Homeport now, the app stays stopped until you open Homeport again.' : 'Homeport is being installed on a server. If you close now, it may stay half done.'), T('Close anyway'), true).then(yes => yes && APP.quit());
+  });
+  sf.addEventListener('submit', async e => {
+    e.preventDefault(); say();
+    if (f.how.value === 'key' && !f.key.value) return say(T('Choose the key file.'));
+    const o = Object.fromEntries(new FormData(sf)), busy = on => { $('#sshGo').disabled = $('#sshSet').disabled = on; sf.querySelector('[data-close]').disabled = on; };
+    log.textContent = ''; log.hidden = true; busy(true);
+    try {
+      let r = await APP.install(o);
+      if (r.trust && await (r.changed ? ask(T(r.changed, r), T('Trust the new key'), true) : ask(T('First time on {host}. Its key is {key}. To be sure it is your server, compare it with what ssh-keygen -lf shows there for the keys in /etc/ssh. Continue?', { host: o.host, key: r.trust }), T('Continue')))) r = await APP.install({ ...o, trust: r.trust });
+      if (r.trust) $('#sshState').textContent = '';
+      else if (r.error) {
+        $('#sshState').textContent = ''; say(T(r.error, r));
+        if (r.url) { $('#sshDlg').close(); $('#srvBtn').click(); const a = $('#srvForm').elements; a.url.value = r.url; a.name.value = o.name; a.password.focus(); $('#srvErr').textContent = T(r.error, r); $('#srvErr').hidden = false; }
+      } else {
+        $('#sshState').textContent = T('Adding the server…');
+        showServers(await dockerApi('POST', 'api/servers', { name: o.name.trim(), url: r.done, password: o.admin }));
+        // it stays open for the password to be written down
+        added(); $('#sshState').textContent = T('Added. Its containers are now on the page too.'); $('#sshGo').hidden = true;
+      }
+    } catch (x) { $('#sshState').textContent = ''; say(x.message); }
+    busy(false); if ($('#sshGo').hidden) f.admin.select();
+  });
+}
 fetch('api/servers').then(r => r.json()).then(showServers).catch(() => showServers([]));
 
 tick(); setInterval(tick, 1000);

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Homeport
+Comment=All your Homeport servers in one window
+Exec=homeport-desktop %U
+Icon=homeport-desktop
+Categories=System;
+StartupWMClass=homeport-desktop

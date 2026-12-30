@@ -304,3 +304,9 @@ assert.ok(validPlan({ on: true, time: '03:00', keep: 7, copy: [], skip: [] }) &&
   assert.throws(() => newEnv(['APP_KEY=base64:abc='], { APP_KEY: 'base64:{random}' }, []), /already has a value/);
   assert.match(newEnv(['APP_KEY='], { APP_KEY: 'base64:{random}' }, [])[0], /^APP_KEY=base64:.{44}$/);
 }
+{ // the desktop app's list of servers, encrypted on the disk
+  const { seal, unseal } = require('./server.js'), key = require('node:crypto').randomBytes(32), kept = seal('[{"password":"ă b"}]', key);
+  assert.equal(unseal(kept, key), '[{"password":"ă b"}]'); assert(!kept.includes('password'));
+  assert.throws(() => unseal(kept, Buffer.alloc(32)));
+  const b = Buffer.from(kept, 'base64'); b[30] ^= 1; assert.throws(() => unseal(b.toString('base64'), key)); // changed on the disk
+}

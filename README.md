@@ -14,6 +14,7 @@ Your home servers on one page: a tile for every app, Docker containers installed
 - **HTTPS and names.** `https://vaultwarden.myhome.duckdns.org` in place of `192.168.1.10:8222`, with a certificate browsers accept. Works with a free DuckDNS name or your own domain at Cloudflare. No port is opened on the router.
 - **Messages on your phone** when an app goes down, a backup or an update fails, or the disk is almost full: ntfy, Discord or Telegram.
 - **Help from Claude, or another AI app.** Homeport is an MCP server too, so an assistant can read the logs and find out why an app doesn't open. Only if you say so can it change anything.
+- **A desktop app** for Windows and Linux that shows all your servers in one window and can install Homeport on a new one over SSH.
 - **A store** with over 550 apps from four community stores in the CasaOS format. Your own Compose files work too.
 - **It finds what you already run.** The first page is made of the containers it finds.
 - **Addresses from your network** for containers that need one, over macvlan or ipvlan.
@@ -35,6 +36,20 @@ docker run -d --name homeport --restart unless-stopped \
 Then open `http://your-server:3000`. Leave `-p 443:443` out if you don't want HTTPS, or if something else has that port; Homeport can add it later by itself.
 
 A Compose file, an address of its own on your network, a QNAP, and packages for Debian, Ubuntu, Fedora and Arch are on [the website](https://protagonistlabs.app/homeport/#install).
+
+## Desktop app
+
+[Download it](https://protagonistlabs.app/homeport/#desktop) for Windows, Debian, Ubuntu, Fedora or Arch. The app has the same pages as the web version, but no containers of its own: you add your servers to it, each with its Homeport's address and admin password. The tiles of a server come along when you add it.
+
+If a Linux server doesn't have Homeport yet, the app can put it there. Give it the server's address and a user that is root or may use sudo, with a password or a key file. It then:
+
+1. shows the server's SSH key and asks if it is the right one, the first time;
+2. installs Docker from the system's own packages, if it is missing (apt, dnf, pacman, zypper or apk);
+3. starts Homeport in a container and adds the server to the app.
+
+The sign-in details are used once and not kept. The list of servers, with their Homeport passwords, is encrypted with a key from Windows' data protection or the Linux keyring; on a Linux without a keyring, the key is in a file only you can read. HTTPS and names, messages and AI access are set on each server's own page, in a browser.
+
+Red Hat, CentOS, Rocky and Alma don't have Docker in their own packages: [install it](https://docs.docker.com/engine/install/) first. A move from one server to another runs through the app, and so do copies of backups between servers, so keep it open meanwhile.
 
 ## HTTPS
 
@@ -75,6 +90,17 @@ One file of Node.js without dependencies (`server.js`) and one page (`public/ind
 node server.js        # http://localhost:3000, needs Node 18.15 or newer
 node test.js
 docker build -t homeport .
+```
+
+The desktop app is in `desktop`: Electron around the same `server.js` and page, and [ssh2](https://github.com/mscdex/ssh2) for the installs.
+
+```sh
+cd desktop
+npm install && npx electron --version   # the second downloads Electron
+npm start
+npm test
+npm run win           # the Windows installer, in dist
+npm run linux         # then nfpm pkg -f nfpm.yaml -p deb (or rpm, archlinux)
 ```
 
 Translations are in `public/lang`, one file a language, with the English text as the key.

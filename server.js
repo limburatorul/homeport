@@ -13,7 +13,10 @@ const PORT = +process.env.PORT || 3000; // a native install can pick another in 
 // Managing containers is root on the host, so it stays off until a password is set.
 const PASSWORD = process.env.ADMIN_PASSWORD || '';
 const SOCK = process.env.DOCKER_SOCK || (process.platform === 'win32' ? '//./pipe/docker_engine' : '/var/run/docker.sock');
-const DATA = path.join(__dirname, 'data');
+const DATA = process.env.HOMEPORT_DATA || path.join(__dirname, 'data');
+// Inside the desktop app (desktop/main.js) there is no Docker of its own, only other servers. It then answers this
+// computer alone, and only the app's window: every request needs the password, which the app makes up at each start.
+const APP = process.env.HOMEPORT_APP === '1';
 const CONFIG = path.join(DATA, 'config.json');
 const INDEX = path.join(__dirname, 'public', 'index.html');
 
@@ -254,7 +257,19 @@ function requireAdmin(req) {
 // Other servers with a Homeport of their own, managed from this one: { id, name, url, password }, the password being
 // that Homeport's. The page talks only to this server, which passes its requests on (forward) and never shows a password.
 const SERVERS = path.join(DATA, 'servers.json');
-const readServers = () => { try { const a = JSON.parse(fs.readFileSync(SERVERS, 'utf8')); return Array.isArray(a) ? a : []; } catch { return []; } };
+// The desktop app gives a key, kept by the system's own keychain, that the file is encrypted with.
+const SEAL = process.env.HOMEPORT_SEAL ? Buffer.from(process.env.HOMEPORT_SEAL, 'hex') : null;
+function seal(text, key) {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv), body = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64');
+}
+function unseal(text, key) {
+  const b = Buffer.from(text, 'base64'), d = crypto.createDecipheriv('aes-256-gcm', key, b.subarray(0, 12), { authTagLength: 16 });
+  d.setAuthTag(b.subarray(12, 28));
+  return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
+}
+const readServers = () => { try { const t = fs.readFileSync(SERVERS, 'utf8'), a = JSON.parse(SEAL ? unseal(t, SEAL) : t); return Array.isArray(a) ? a : []; } catch { return []; } };
+const writeServers = list => writeSafe(SERVERS, SEAL ? seal(JSON.stringify(list), SEAL) : JSON.stringify(list), 0o600);
 const shownServers = () => readServers().map(({ id, name, url }) => ({ id, name, url }));
 
 // "10.10.0.2:3000" or a full address, as the address requests go to; null when it isn't one.
@@ -305,7 +320,12 @@ async function addServer(b) {
   const pw = await askServer(s, 'GET', '/api/containers/000000000000/logs');
   if (pw.status === 401) throw httpError(400, 'That Homeport does not accept this password');
   if (pw.status === 403 || pw.status === 429) throw httpError(400, `${name}: ${(pw.json || {}).error}`);
-  writeJson(SERVERS, [...readServers(), s], 0o600);
+  writeServers([...readServers(), s]);
+  if (!APP) return;
+  // The desktop app starts with no tiles: it takes those of each server as it is added.
+  const { json } = await askServer(s, 'GET', '/api/config').catch(() => ({})), cfg = readConfig();
+  const have = new Set(cfg.apps.map(a => a.url)), next = { ...cfg, apps: [...cfg.apps, ...((json || {}).apps || []).filter(a => a && !have.has(a.url))] };
+  if (valid(next)) writeConfig(next);
 }
 
 // Passes one of the page's requests to another server. Its password goes along only when the request carries this
@@ -2192,6 +2212,7 @@ function backupTick() {
 // After Homeport itself was stopped in the middle of something: what it had stopped or set aside is put back, and half copies go.
 let ready = Promise.resolve(), undone = ready; // nothing new begins before that: it would write over the notes these are done from
 async function afterCut() {
+  if (APP) return; // no containers of its own to put back
   const say = e => console.error('putting an app back failed:', e.message), again = f => insist(f).catch(say);
   let all, told;
   while (!all) try { all = JSON.parse(await docker('GET', '/containers/json?all=1')); } catch (e) { if (!told) say(e); told = true; await new Promise(r => setTimeout(r, 5000)); } // Docker can start after Homeport
@@ -2669,6 +2690,7 @@ async function handle(req, res) {
   const url = req.url.split('?')[0];
   const get = req.method === 'GET';
 
+  if (APP) requireAdmin(req);
   const on = req.url.match(FORWARD);
   if (on) return forward(req, res, on[1], on[2]);
   if (url === '/mcp') return mcp(req, send);
@@ -2681,7 +2703,7 @@ async function handle(req, res) {
   const sv = url.match(/^\/api\/servers\/([a-f0-9]{8})$/);
   if (sv && req.method === 'DELETE') {
     requireAdmin(req);
-    writeJson(SERVERS, readServers().filter(s => s.id !== sv[1]), 0o600);
+    writeServers(readServers().filter(s => s.id !== sv[1]));
     return send(200, shownServers());
   }
   const query = () => Object.fromEntries(new URL(req.url, 'http://x').searchParams);
@@ -2908,13 +2930,17 @@ if (require.main === module && helper) {
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => process.exit(0)); // the first process of a container ignores them otherwise, and Docker waits a minute
   const server = http.createServer(answer);
   server.requestTimeout = 0; // a moved app's data can take longer than Node's five minutes
-  server.listen(PORT, () => console.log(`Homeport on http://localhost:${PORT}`));
+  server.listen(PORT, APP ? '127.0.0.1' : undefined, () => { console.log(`Homeport on http://localhost:${PORT}`); if (process.send) process.send('ready'); });
+  if (APP) process.on('disconnect', () => process.exit(0)); // the app is gone, however it ended
   const tick = () => sample().catch(e => console.error('sample failed:', e.message));
   tick(); setInterval(tick, EVERY);
-  setInterval(autoTick, 60e3); setInterval(backupTick, 60e3); setInterval(() => watchTick().catch(e => console.error('watch failed:', e.message)), 60e3); setInterval(copyTick, 600e3);
-  hostWay().then(openFront).catch(e => console.error('HTTPS:', e.message)); setInterval(() => lookElsewhere().then(checkDoor).catch(e => console.error('names:', e.message)), 60e3); setTimeout(() => renew(), 60e3); setInterval(() => renew(), 3600e3);
+  setInterval(copyTick, 600e3);
+  if (!APP) { // each server looks after its own containers
+    setInterval(autoTick, 60e3); setInterval(backupTick, 60e3); setInterval(() => watchTick().catch(e => console.error('watch failed:', e.message)), 60e3);
+    hostWay().then(openFront).catch(e => console.error('HTTPS:', e.message)); setInterval(() => lookElsewhere().then(checkDoor).catch(e => console.error('names:', e.message)), 60e3); setTimeout(() => renew(), 60e3); setInterval(() => renew(), 3600e3);
+  }
   jobsRunning = true; // nothing from the queue until what was cut off is put back
   ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

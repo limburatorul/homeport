@@ -1,0 +1,73 @@
+{
+  "name": "homeport-desktop",
+  "productName": "Homeport",
+  "version": "1.0.19",
+  "description": "All your Homeport servers in one window, and Homeport installed on a new one over SSH",
+  "homepage": "https://protagonistlabs.app/homeport/",
+  "author": {
+    "name": "Protagonist Labs",
+    "email": "support@protagonistlabs.app"
+  },
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test.js",
+    "win": "electron-builder --win",
+    "linux": "electron-builder --linux"
+  },
+  "dependencies": {
+    "ssh2": "2.0.0"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.protagonistlabs.homeport",
+    "productName": "Homeport",
+    "copyright": "Copyright © 2026 Protagonist Labs",
+    "files": [
+      "main.js",
+      "preload.js",
+      "ssh.js",
+      "install.sh",
+      "build/icon.png",
+      "!**/node_modules/ssh2/{test,examples}"
+    ],
+    "extraResources": [
+      {
+        "from": "../server.js",
+        "to": "engine/server.js"
+      },
+      {
+        "from": "../public",
+        "to": "engine/public"
+      },
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE.homeport.txt"
+      }
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "homeport-desktop-setup-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "executableName": "homeport-desktop"
+    }
+  }
+}
