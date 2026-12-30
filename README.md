@@ -39,7 +39,7 @@ A Compose file, an address of its own on your network, a QNAP, and packages for 
 
 ## Desktop app
 
-[Download it](https://protagonistlabs.app/homeport/#desktop) for Windows, Debian, Ubuntu, Fedora or Arch. The app has the same pages as the web version, but no containers of its own: you add your servers to it, each with its Homeport's address and admin password. The tiles of a server come along when you add it.
+[Download it](https://protagonistlabs.app/homeport/#desktop) for Windows, Debian, Ubuntu, Fedora or Arch. The app has the same pages as the web version, but no containers of its own: you add your servers to it, each with its Homeport's address and admin password. The tiles of a server come along when you add it. On Windows the app downloads its own new versions and asks before it installs one; on Linux you install the new package over the old one.
 
 If a Linux server doesn't have Homeport yet, the app can put it there. Give it the server's address and a user that is root or may use sudo, with a password or a key file. It then:
 

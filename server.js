@@ -605,8 +605,9 @@ async function imageInfo(image) {
 
 const newest = new Map(); // image -> the digest the registry has now
 // true = the registry has a newer image, false = up to date, null = cannot tell (local image, registry unreachable).
-async function updates() {
-  const images = [...new Set((await containers()).map(c => c.image).filter(i => !/^sha256:|^[a-f0-9]{12,64}$/.test(i)))];
+// Only images that run here are asked about, whatever the caller names: anyone who sees the page can ask.
+async function updates(only = []) {
+  const images = [...new Set((await containers()).map(c => c.image).filter(i => !/^sha256:|^[a-f0-9]{12,64}$/.test(i) && (!only.length || only.includes(i))))];
   const res = await Promise.all(images.map(async image => {
     try {
       const [remote, local] = await Promise.all([
@@ -734,6 +735,7 @@ async function updateApp(id, j = {}) {
   }
   if (j.id) { j.step = null; j.stop = undefined; }
   try { await recreate(id); } catch (e) { if (file) fs.rmSync(path.join(BACKUPS, key, file), { force: true }); throw e; }
+  if (lastCheck) lastCheck.images[c.Config.Image] = false; // or a page opened later would still offer this update
   const { [name]: _, ...stay } = readObj(STAY, {});
   if (_) writeJson(STAY, stay);
   if (!next || next.Id === c.Image) return;
@@ -2855,9 +2857,15 @@ async function handle(req, res) {
   if (mo && get && mo[1] === 'out') { requireAdmin(req); return moveOut(mo[2], query().path || '/', res); }
   if (mo && req.method === 'PUT' && mo[1] === 'in') { requireAdmin(req); await moveIn(mo[2], req); return send(200, { ok: true }); }
   if (get && url === '/api/containers') return send(200, await containers());
-  if (get && url === '/api/updates') { const images = await updates(); lastCheck = { t: Date.now(), images }; return send(200, images); }
+  if (get && url === '/api/updates') {
+    const images = await updates(new URL(req.url, 'http://x').searchParams.getAll('image'));
+    lastCheck = { t: Date.now(), images: { ...(lastCheck || {}).images, ...images } };
+    return send(200, images);
+  }
   if (get && url === '/api/history') {
-    const id = new URL(req.url, 'http://x').searchParams.get('id');
+    const { id, since } = query();
+    // the graphs in the containers' rows: what is new since the page's last answer, half an hour at most
+    if (since !== undefined) { const now = Date.now(), from = Math.max(+since || 0, now - 18e5); return send(200, { now, ct: Object.fromEntries([...hist.ct].map(([id, rows]) => [id, rows.filter(r => r[0] > from)])) }); }
     return send(200, { now: Date.now(), ...(id ? { rows: hist.ct.get(id) || [] } : { host: hist.host, total: hist.total, memTotal: os.totalmem() }) });
   }
   if (get && url === '/api/jobs') return send(200, jobs.map(jobView));

@@ -1,7 +1,7 @@
 {
   "name": "homeport-desktop",
   "productName": "Homeport",
-  "version": "1.0.21",
+  "version": "1.0.22",
   "description": "All your Homeport servers in one window, and Homeport installed on a new one over SSH",
   "homepage": "https://protagonistlabs.app/homeport/",
   "author": {
@@ -32,6 +32,7 @@
       "main.js",
       "preload.js",
       "ssh.js",
+      "update.js",
       "install.sh",
       "build/icon.png",
       "!**/node_modules/ssh2/{test,examples}"
