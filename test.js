@@ -310,3 +310,17 @@ assert.ok(validPlan({ on: true, time: '03:00', keep: 7, copy: [], skip: [] }) &&
   assert.throws(() => unseal(kept, Buffer.alloc(32)));
   const b = Buffer.from(kept, 'base64'); b[30] ^= 1; assert.throws(() => unseal(b.toString('base64'), key)); // changed on the disk
 }
+{ // a store app's own folders and secrets
+  const { userIds, storeKeys, likeKey, putKeys } = require('./server.js');
+  const passwd = 'root:x:0:0::/:/bin/sh\nnode:x:1000:1001::/home/node:/bin/sh\n', group = 'root:x:0:\nstaff:x:50:\n';
+  assert.deepEqual(['1000:1000', '1000', '5000', 'node', 'node:staff', 'nobody', ''].map(u => userIds(u, passwd, group)), ['1000:1000', '1000:1001', '5000:0', '1000:1001', '1000:50', null, null]);
+  const text = "services:\n  a:\n    environment:\n      APP_KEY: SomeRandomStringOf32CharsExactly\n      OTHER: 'wget http://b/cron/SomeRandomStringOf32CharsExactly'\n      RESEND_API_KEY: your-resend-api-key\n      DB_PASSWORD: averyverylongpassword\n      SHORT_SECRET: abc123\n      BLANK_SECRET: ${SOMETHING_LONG_HERE}\n  b:\n    environment:\n      - N8N_ENCRYPTION_KEY=super-secret-key\n      - NAME=my-super-secret-key\nx-casaos:\n  tip: SomeRandomStringOf32CharsExactly\n";
+  const pairs = storeKeys(text);
+  assert.deepEqual(pairs, [['APP_KEY', 'SomeRandomStringOf32CharsExactly'], ['N8N_ENCRYPTION_KEY', 'super-secret-key']]);
+  const put = putKeys(text, pairs, { APP_KEY: 'NEW$&1', N8N_ENCRYPTION_KEY: 'NEW2' });
+  assert.equal(put, text.replace('APP_KEY: SomeRandomStringOf32CharsExactly', () => 'APP_KEY: NEW$&1').replace("cron/SomeRandomStringOf32CharsExactly'", () => "cron/NEW$&1'").replace('KEY=super-secret-key', 'KEY=NEW2'));
+  assert.equal(putKeys(text, pairs, {}), text);
+  assert.match(likeKey('SomeRandomStringOf32CharsExactly'), /^[a-z][A-Za-z0-9]{31}$/); assert.notEqual(likeKey('super-secret-key'), likeKey('super-secret-key'));
+  assert.match(likeKey('0123456789abcdef0123456789abcdef'), /^[abcdf][0-9a-f]{31}$/);
+  const b64 = likeKey('GeRUoEkw3zbzaWSp/sWpq+joeNPGa6Sg2oi2le+OKCc='); assert.equal(Buffer.from(b64, 'base64').toString('base64'), b64);
+}

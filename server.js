@@ -902,9 +902,42 @@ async function install(b) {
   try {
     await pull(spec.ref);
     const created = JSON.parse(await docker('POST', '/containers/create' + (spec.name ? `?name=${spec.name}` : ''), { Image: spec.ref, ...spec.body }));
+    await giveFolders([created.Id]);
     await docker('POST', `/containers/${created.Id}/start`);
     return { id: created.Id };
   } catch (e) { throw plain(e); }
+}
+
+// Docker makes a missing folder as root, and an app that runs as someone else can't write in it. So before its first
+// start a new container's folders are made here and given to its user: only those that aren't there, or its own while empty.
+function userIds(user, passwd, group) {
+  const [u, g] = user.split(':'), row = (text, k) => text.split('\n').map(l => l.split(':')).find(r => r[0] === k || r[2] === k) || [];
+  const me = row(passwd, u), uid = me[2] || u, gid = g ? row(group, g)[2] || g : me[3] || '0';
+  return /^\d+$/.test(uid) && /^\d+$/.test(gid) ? `${uid}:${gid}` : null;
+}
+async function giveFolders(ids) {
+  try {
+    const root = await dataOrDefault();
+    for (const id of ids) {
+      const c = await inspect(id), user = c.Config.User || '0', labels = c.Config.Labels || {};
+      if (c.State.Running && !c.State.Restarting || /^(0|root)(:|$)/.test(user)) continue;
+      const at = c.Mounts.filter(m => m.Type === 'bind' && m.RW).map(m => m.Source), found = await look(at.map(s => ['bind', s]), 'peek');
+      const names = [c.Name.slice(1), labels['com.docker.compose.project']].filter(Boolean);
+      const fresh = at.filter((s, i) => found[i].gone || found[i].dir && !found[i].files && !found[i].more && !found[i].bad && ownFolder(s, names, root));
+      if (!fresh.length) continue;
+      const file = async f => String(untar(await dockerBytes('GET', `/containers/${id}/archive?path=/etc/${f}`, null, 2 ** 20).catch(e => { if (e.status === 404) return Buffer.alloc(0); throw e; }))[f] || '');
+      const owner = userIds(user, await file('passwd'), await file('group'));
+      if (!owner) continue;
+      const self = await inspect(SELF).catch(e => { if (e.status === 404) return null; throw e; });
+      if (!self) { for (const s of fresh) { fs.mkdirSync(s, { recursive: true }); fs.chownSync(s, ...owner.split(':').map(Number)); } continue; }
+      const { Id } = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: ['chown', owner, ...fresh.map((_, i) => `/own/${i}`)], Cmd: [], User: '0', Labels: { 'homeport.backup': '1' },
+        HostConfig: { NetworkMode: 'none', SecurityOpt: ['label=disable'], Binds: fresh.map((s, i) => `${s}:/own/${i}`) } }));
+      try {
+        await docker('POST', `/containers/${Id}/start`);
+        if (JSON.parse(await docker('POST', `/containers/${Id}/wait`)).StatusCode) console.error(`the folders of ${names[0]} could not be given to ${owner}:`, demux(await docker('GET', `/containers/${Id}/logs?stderr=1`, null, true)).trim());
+      } finally { await docker('DELETE', `/containers/${Id}?force=1&v=1`).catch(() => {}); }
+    }
+  } catch (e) { console.error('the app\'s folders could not be prepared:', e.message); } // some disks keep no owners: the app may still start
 }
 
 // Backups of Homeport 1.0.12 and before: one .tar holding homeport-backup.json (one container's settings) and
@@ -1051,8 +1084,8 @@ function compose(args) {
   // PUID/PGID/TZ/AppID are what CasaOS store files expect to be set.
   const env = { PUID: '1000', PGID: '1000', TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, AppID: args[1], ...process.env, ...(process.platform === 'win32' ? {} : { DOCKER_HOST: 'unix://' + SOCK }) };
   return new Promise((resolve, reject) => {
-    execFile('docker', ['compose', ...args], { env, maxBuffer: 1e7 }, (err, _out, errOut) => {
-      if (!err) return resolve();
+    execFile('docker', ['compose', ...args], { env, maxBuffer: 1e7 }, (err, out, errOut) => {
+      if (!err) return resolve(out);
       if (err.code === 'ENOENT') return reject(httpError(503, 'The docker compose command is not installed on the server'));
       reject(httpError(502, errOut.trim().split('\n').slice(-6).join('\n') || err.message));
     });
@@ -1158,12 +1191,37 @@ function jobView(j) {
   return v;
 }
 
+// A store's file comes with its secrets written in it, the same for everyone who reads it. An app that starts anew gets its
+// own, of the same shape; one that finds data here keeps what that data was locked with. They are remembered by name, for
+// when the app is installed again. ponytail: short ones and passwords stay as the store has them.
+const OWNKEYS = path.join(DATA, 'app-keys.json'), KEYNAME = /(KEY|KEY_BASE|SECRET|SALT|TOKEN)$/, NOTOURS = /API_?KEY|LICEN|ACCESS|CLIENT|PUBLIC|PRIVATE/;
+const services = text => text.split(/^x-casaos:/m)[0];
+const storeKeys = text => [...services(text).matchAll(/^[ \t]*(?:-[ \t]+)?["']?([A-Z][A-Z0-9_]*)["']?[ \t]*[:=][ \t]*["']?([^\s"'#$]{16,})["']?[ \t]*\r?$/gm)].map(m => [m[1], m[2]]).filter(([k]) => KEYNAME.test(k) && !NOTOURS.test(k));
+function likeKey(was) {
+  const hex = /^[0-9a-f-]+$/i.test(was), set = hex ? '0123456789abcdef' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', end = was.replace(/[^=]=+$/, '').length;
+  // a letter first, that no YAML takes for a number; the last one before a base64 ending has bits that must stay
+  return [...was].map((c, i) => !/[A-Za-z0-9]/.test(c) || i >= end ? c : i ? set[crypto.randomInt(set.length)] : 'abcdf'[crypto.randomInt(5)]).join('');
+}
+const wholeKey = was => new RegExp(`(?<![\\w-])${was.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w=-])`, 'g');
+function putKeys(text, pairs, keys) {
+  const head = services(text);
+  return pairs.reduce((t, [k, was]) => keys[k] ? t.replace(wholeKey(was), () => keys[k]) : t, head) + text.slice(head.length);
+}
+// Whether an app has nothing here yet: no volume of its own, and nothing in its folders but media.
+async function startsAnew(files, name) {
+  const c = JSON.parse(await compose(['-p', name, ...files, 'config', '--format', 'json'])), root = await dataOrDefault();
+  for (const v of Object.values(c.volumes || {})) if (v.external || await docker('GET', `/volumes/${encodeURIComponent(v.name)}`).then(() => true, e => { if (e.status === 404) return false; throw e; })) return false;
+  const at = [...new Set(Object.values(c.services).flatMap(s => s.volumes || []).filter(v => v.type === 'bind').map(v => v.source))].filter(s => ownFolder(s, [name], root) || !LIBRARY.test(s));
+  return (await look(at.map(s => ['bind', s]), 'peek')).every(l => l.gone || !l.dir || !l.bad && !l.files && !l.more);
+}
+
 async function installStack(b) {
   if (!b || typeof b.name !== 'string' || !STACK.test(b.name)) throw httpError(400, 'Invalid stack name. Use lowercase letters, digits, dash, underscore');
   if (typeof b.compose !== 'string' || !b.compose.trim() || b.compose.length > 200000) throw httpError(400, 'Invalid compose file');
   const dir = path.join(DATA, 'stacks', b.name);
   const file = path.join(dir, 'compose.yaml');
   fs.mkdirSync(dir, { recursive: true });
+  if (b.store !== undefined && (typeof b.store !== 'string' || b.store.length > 200000)) throw httpError(400, 'Invalid compose file');
   const net = b.network && b.network !== 'bridge' ? b.network : null;
   if (net && (typeof net !== 'string' || !NET.test(net))) throw httpError(400, 'Invalid network name');
   if (net && b.ip && (typeof b.ip !== 'string' || !IPV4.test(b.ip))) throw httpError(400, 'Invalid IP address');
@@ -1177,14 +1235,30 @@ async function installStack(b) {
   for (const [first, now] of Object.entries(again.folders)) if (!(await look([['bind', now]], 'peek'))[0].gone) text = text.replace(new RegExp(`(^|[\\s"'])${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[:"'\\s]|$)`, 'gm'), (_, before) => before + now);
   for (const [key, now] of Object.entries(again.volumes)) if (await docker('GET', `/volumes/${encodeURIComponent(now)}`).then(() => true, e => { if (e.status === 404) return false; throw e; })) volumes.push(`  ${JSON.stringify(key)}:\n    name: ${JSON.stringify(now)}\n`);
   if (volumes.length) fs.writeFileSync(own, 'volumes:\n' + volumes.join('')); else fs.rmSync(own, { force: true });
+  const withFiles = ['-f', file, ...(volumes.length ? ['-f', own] : [])], pairs = storeKeys(b.store || '').filter(([, was]) => wholeKey(was).test(services(text)));
+  if (pairs.length) {
+    const all = readObj(OWNKEYS, {}), keys = { ...all[b.name] };
+    fs.writeFileSync(file, text);
+    if (pairs.some(([k]) => !keys[k]) && await startsAnew(withFiles, b.name).catch(e => { throw plain(e); })) {
+      const made = new Map(pairs.filter(([k]) => keys[k]).map(([k, was]) => [was, keys[k]])); // one value under two names stays one
+      for (const [k, was] of pairs) if (!keys[k]) { if (!made.has(was)) made.set(was, likeKey(was)); keys[k] = made.get(was); }
+      writeJson(OWNKEYS, { ...all, [b.name]: keys }, 0o600);
+    }
+    text = putKeys(text, pairs, keys);
+  }
   const moved = {};
   // ponytail: images written with ${VARIABLES} are left to compose to pull, without progress.
   for (const m of new Set([...text.matchAll(/^[ \t]*image:[ \t]*["']?([^\s"'#]+)/gm)].map(m => m[1]).filter(i => !i.includes('$') && IMAGE.test(i)))) {
     try { await pull(withTag(m)); } catch (e) { throw plain(e); }
   }
+  const mine = encodeURIComponent(JSON.stringify({ label: [`com.docker.compose.project=${b.name}`] }));
   for (let tries = 0; ; tries++) {
     fs.writeFileSync(file, text);
-    try { await compose(['-p', b.name, '-f', file, ...(volumes.length ? ['-f', own] : []), 'up', '-d', '--quiet-pull']); break; }
+    try {
+      await compose(['-p', b.name, ...withFiles, 'up', '--no-start', '--quiet-pull']);
+      await giveFolders(JSON.parse(await docker('GET', `/containers/json?all=1&filters=${mine}`)).map(c => c.Id));
+      await compose(['-p', b.name, ...withFiles, 'up', '-d', '--quiet-pull']); break;
+    }
     catch (e) {
       const fix = tries < 10 && fixCompose(text, e.message, taken);
       if (!fix) throw plain(e);
@@ -1195,8 +1269,7 @@ async function installStack(b) {
   if (!net) return { ok: true, moved };
   // The app's own address is added beside the stack's network, not in place of it: its database and other services
   // are still reached by name. ponytail: compose up again (a reinstall, an update) keeps it, compose down drops it.
-  const filters = encodeURIComponent(JSON.stringify({ label: [`com.docker.compose.project=${b.name}`] }));
-  const list = JSON.parse(await docker('GET', `/containers/json?all=1&filters=${filters}`));
+  const list = JSON.parse(await docker('GET', `/containers/json?all=1&filters=${mine}`));
   const c = list.find(x => x.Labels['com.docker.compose.service'] === b.main) || (list.length === 1 ? list[0] : null);
   if (!c) throw httpError(400, `Installed, but it has ${list.length} services and none is marked as the main one, so none got an address on ${net}. Give one an address from its Settings.`);
   await docker('POST', `/networks/${encodeURIComponent(net)}/disconnect`, { Container: c.Id, Force: true }).catch(() => {});
@@ -1676,7 +1749,12 @@ function noteRenamed({ spec, at, copy }) {
     if (m.type === 'volume' && key) { if (to === first) delete mine.volumes[key]; else mine.volumes[key] = to; }
     if (m.type === 'bind') { if (to === first) delete mine.folders[first]; else mine.folders[first] = to; }
   }
-  if (spec.stack) writeJson(RENAMED, { ...all, [spec.name]: mine });
+  if (spec.stack) {
+    writeJson(RENAMED, { ...all, [spec.name]: mine });
+    // the data came with what locks it, which the store's file doesn't have
+    const keys = Object.fromEntries(spec.containers.flatMap(c => (c.cfg.Env || []).map(e => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)])).filter(([k, v]) => v && KEYNAME.test(k) && !NOTOURS.test(k)));
+    if (copy.length && Object.keys(keys).length) { const kept = readObj(OWNKEYS, {}); writeJson(OWNKEYS, { ...kept, [spec.name]: { ...kept[spec.name], ...keys } }, 0o600); }
+  }
   return moved;
 }
 async function undoMade(made) {
@@ -2943,4 +3021,4 @@ if (require.main === module && helper) {
   ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

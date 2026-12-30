@@ -1424,17 +1424,19 @@ function linkedContainer(a, list) {
 function ctIcon(el, c, tile) {
   const names = [c.image.split('@')[0].split('/').pop().split(':')[0], c.name.replace(/[-_]\d+$/, '').replace(/[-_]app$/, ''), c.stack];
   const tries = [...new Set([tile && iconSrc(tile), ...names.filter(Boolean).map(n => `${ICONS}/${slug(n)}.png`)].filter(Boolean))];
-  if (el.dataset.icons === tries.join(' ')) return;
-  el.dataset.icons = tries.join(' ');
+  const now = tries.join(' ');
+  if (el.dataset.icons === now) return;
+  el.dataset.icons = now;
   const ico = el.querySelector('.ico'), dot = ico.querySelector('.dot');
   ico.style.setProperty('--app', tile ? colorFor(tile) : colorFor({ name: c.name }));
   const next = i => {
+    if (el.dataset.icons !== now) return; // the tile came after: its own icon is on the way or here already
     if (i === tries.length) {
       const l = document.createElement('span'); l.className = 'letter'; l.textContent = (c.name[0] || '?').toUpperCase();
       delete el.dataset.src; return ico.replaceChildren(l, dot);
     }
     const img = new Image(); img.alt = '';
-    img.onload = () => { el.dataset.src = tries[i]; ico.replaceChildren(img, dot); };
+    img.onload = () => { if (el.dataset.icons !== now) return; el.dataset.src = tries[i]; ico.replaceChildren(img, dot); };
     img.onerror = () => next(i + 1);
     img.src = tries[i];
   };
@@ -2366,7 +2368,7 @@ appForm.addEventListener('submit', async e => {
   const busy = on => { for (const b of appForm.querySelectorAll('button')) b.disabled = on; f.own.disabled = f.ip.disabled = f.pw.disabled = on; };
   busy(true); err.hidden = true;
   try {
-    const body = { name: a.slug, compose: ownBlanks(a.text, f.pw.value), ...(a.main ? { main: a.main } : {}) };
+    const body = { name: a.slug, compose: ownBlanks(a.text, f.pw.value), store: a.text, ...(a.main ? { main: a.main } : {}) };
     if (f.own.checked) {
       status.textContent = T('Setting up your network…');
       try { body.network = await ensureLan(); }
@@ -2488,7 +2490,7 @@ instForm.addEventListener('submit', async e => {
   e.preventDefault();
   const f = instForm.elements, rows = v => v.split('\n').map(s => s.trim()).filter(Boolean);
   const stack = !$('#instStack').disabled;
-  const body = stack ? { name: f.stack.value.trim(), compose: f.compose.value, network: f.network.value, ...(storeApp && storeApp.main ? { main: storeApp.main } : {}) }
+  const body = stack ? { name: f.stack.value.trim(), compose: f.compose.value, network: f.network.value, ...(storeApp && { store: storeApp.text }), ...(storeApp && storeApp.main ? { main: storeApp.main } : {}) }
     : { image: f.image.value.trim(), ports: rows(f.ports.value), volumes: rows(f.volumes.value), env: rows(f.env.value), network: f.network.value, restart: f.restart.value };
   if (!f.ip.disabled && f.ip.value.trim()) body.ip = f.ip.value.trim();
   if (!stack && !editId && f.cname.value.trim()) body.name = f.cname.value.trim();
