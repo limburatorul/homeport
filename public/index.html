@@ -153,7 +153,13 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .ctgroup { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; margin: 22px 4px 0; font-size: 15px; font-weight: 650; }
 .ctgroup:first-child { margin-top: 4px; }
 .ctgroup small { color: var(--muted); font-size: 12.5px; font-weight: 500; }
-.ctgroup .btn { margin-left: auto; height: 30px; padding: 0 12px; font-size: 13px; }
+.ctgroup .gacts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
+.ctgroup .btn { height: 30px; padding: 0 12px; font-size: 13px; }
+.pick, .pickall input { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.pickall { display: inline-flex; align-items: center; gap: 8px; height: 38px; font-size: 13.5px; cursor: pointer; }
+#ctQ { width: 190px; }
+#ctBulk { position: sticky; top: 86px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 0; padding: 10px 12px 10px 18px; border-radius: 18px; }
+#ctBulk b { margin-right: auto; font-size: 14px; font-weight: 650; }
 #ctList.cards .ctgroup { margin-bottom: -4px; }
 /* Compact: one slim line a container, the labels beside the numbers */
 #ctList.compact > .ct { margin-top: 6px; padding: 6px 10px 6px 12px; border-radius: 14px; }
@@ -187,6 +193,8 @@ kbd { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 7px; 
 .acts .btn { width: 34px; height: 34px; padding: 0; justify-content: center; }
 .acts .btn.open { width: auto; padding: 0 14px; background: var(--accent); color: #0b0d17; border-color: transparent; text-decoration: none; font-weight: 650; }
 .ct .warn { grid-column: 1 / -1; margin: -6px 0 0; padding: 8px 12px; border-radius: 12px; background: rgba(127,29,29,.45); border: 1px solid rgba(248,113,113,.4); font-size: 13px; }
+.ct .ver { grid-column: 1 / -1; margin: -6px 0 0; padding: 8px 12px; border-radius: 12px; background: rgba(99,102,241,.18); border: 1px solid rgba(139,156,255,.4); font-size: 13px; }
+.ct .ver .link { margin-left: 10px; }
 .ct.bad, .ct.bad:hover { border-color: rgba(248,113,113,.55); }
 #jobs { position: fixed; right: 18px; bottom: 18px; z-index: 40; width: min(340px, calc(100vw - 36px)); padding: 12px 14px; border-radius: 16px; }
 #jobs header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
@@ -392,17 +400,25 @@ dialog { max-height: calc(100vh - 32px); overflow: auto; }
 .chart .axis { display: flex; justify-content: space-between; margin-top: 5px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 4px; }
 
 /* dialogs */
+#askMore { margin: 0 0 20px; }
+#askNotes { margin: 0 0 10px; padding: 12px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,.25); }
+#askNotes:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#askLink { color: var(--accent); overflow-wrap: anywhere; }
 #askText { margin: 0 0 20px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
 .yamlrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
 .yamlrow .btn { height: 32px; font-size: 13px; }
+.yamlrow label { margin: 0; }
 textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .updset { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
 .updrow { grid-template-columns: 160px 1fr; }
-#srvList, #bkList, #bkKeys, #webList, #aiList, #spList, #flList, #rgList, #inList, #evList { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
-#srvList li, #bkList li, #bkKeys li, #aiList li, #spList li, #flList li, #rgList li, #inList li, #evList li { display: flex; align-items: center; gap: 12px; }
-#srvList li div, #bkList li div, #bkKeys li div, #aiList li div, #spList li div, #flList li div, #rgList li div, #inList li div, #evList li div { flex: 1; min-width: 0; display: grid; }
+#srvList, #bkList, #bkApps, #bkKeys, #sbList, #webList, #aiList, #spList, #flList, #rgList, #inList, #evList, #adList, #vrUses { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+#srvList li, #bkList li, #bkApps li, #bkKeys li, #sbList li, #aiList li, #spList li, #flList li, #rgList li, #inList li, #evList li, #adList li, #vrUses li { display: flex; align-items: center; gap: 12px; }
+#srvList li div, #bkList li div, #bkApps li div, #bkKeys li div, #sbList li div, #aiList li div, #spList li div, #flList li div, #rgList li div, #inList li div, #evList li div, #adList li div, #vrUses li div { flex: 1; min-width: 0; display: grid; }
 #bkList { max-height: 38vh; overflow: auto; }
-#bkList small, #bkKeys small, #aiList small, #spList small, #flList small, #rgList small, #inList small, #evList small { color: var(--muted); }
+#sbList { max-height: 26vh; overflow: auto; }
+#bkApps { max-height: 30vh; overflow: auto; }
+#bkApps li.bad small { color: var(--bad); }
+#bkList small, #bkApps small, #bkKeys small, #sbList small, #aiList small, #spList small, #flList small, #rgList small, #inList small, #evList small, #adList small, #vrUses small { color: var(--muted); }
 #spList, #flList { height: min(52vh, 460px); overflow: auto; align-content: start; }
 #spList li, #flList li { min-height: 44px; padding-right: 8px; overflow-wrap: anywhere; }
 #flList svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linejoin: round; }
@@ -412,7 +428,7 @@ textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
 #flWay [aria-current] { color: var(--muted); text-decoration: none; cursor: default; }
 #flText { height: min(58vh, 560px); white-space: pre; overflow: auto; }
 #shBox { height: min(64vh, 640px); padding: 10px; border-radius: 12px; background: #0b0e1a; overflow: hidden; }
-@media (max-width: 520px) { #bkList li { flex-wrap: wrap; } #bkList li div { flex-basis: 100%; } }
+#bkList li { flex-wrap: wrap; } #bkList li div { flex-basis: 100%; } /* up to five buttons a backup: its date gets a line of its own at every width */
 #webList { max-height: 30vh; overflow: auto; }
 #srvList a, #webList a { overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 #srvSel { max-width: 170px; min-width: 0; }
@@ -420,20 +436,33 @@ textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
   .top { grid-template-columns: 1fr auto; }
   .top .tabs { order: 1; grid-column: 1 / -1; justify-self: stretch; }
   .top .tab { flex: 1 1 auto; min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
+  #ctBulk { top: 132px; } /* under the two rows */
 }
 @media (max-width: 520px) { .updrow { grid-template-columns: 1fr; } }
 .updset > b { display: block; margin-bottom: 12px; font-size: 14px; }
 .wallrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 14px; }
 .wallrow .hint { flex: 1 1 200px; }
-#ymText { height: max(240px, calc(100vh - 330px)); white-space: pre; overflow: auto; }
+#ymText { height: max(200px, calc(100vh - 520px)); white-space: pre; overflow: auto; }
+#ymEnv, #vrText, #instDlg textarea[name=dotenv] { white-space: pre; overflow: auto; }
+#ymDiff b { color: var(--text); padding-top: 8px; }
+#vrUses { max-height: 30vh; overflow: auto; margin-top: 14px; }
+#vrUses small { overflow-wrap: anywhere; }
 #ymDiff { max-height: calc(100vh - 330px); min-height: 120px; margin: 0; padding: 10px 0; overflow: auto; border-radius: 12px; background: rgba(0,0,0,.35); font: 13px/1.5 ui-monospace, Consolas, monospace; white-space: pre; }
+#adList { max-height: 60vh; overflow: auto; }
+#adList small { overflow-wrap: anywhere; }
+#adText { height: max(200px, calc(100vh - 460px)); white-space: pre; overflow: auto; }
+#adDiff { max-height: 22vh; overflow: auto; margin: 12px 0 0; padding-left: 20px; font-size: 13px; overflow-wrap: anywhere; }
+#adDiff:empty { display: none; }
+#adDiff:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 #ymDiff > * { display: block; width: max-content; min-width: 100%; padding: 0 12px; text-decoration: none; }
 #ymDiff ins { background: rgba(34,197,94,.22); }
 #ymDiff del { background: rgba(248,113,113,.22); }
 #ymDiff span { color: var(--muted); }
 #instLim { margin: 4px 0 14px; padding: 12px 0; border-block: 1px solid var(--line); }
-#instLim summary { cursor: pointer; }
-#instLim[open] summary { margin-bottom: 12px; }
+#instLim summary, #msgRules summary { cursor: pointer; }
+#instLim[open] summary, #msgRules[open] summary { margin-bottom: 12px; }
+#msgRules { margin-bottom: 12px; }
+#msgRules .hint { margin-top: 0; }
 #limFound { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 #limFound .btn { max-width: 100%; overflow-wrap: anywhere; white-space: normal; text-align: left; height: auto; min-height: 36px; }
 #twoQr { width: 190px; height: 190px; padding: 14px; border-radius: 12px; background: #fff; fill: #000; stroke: none; }
@@ -443,7 +472,9 @@ textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
 dialog.wide { width: min(920px, calc(100vw - 32px)); }
 dialog.mid { width: min(640px, calc(100vw - 32px)); }
 /* the Compose editor takes most of the screen's height, lines unwrapped as YAML needs them */
-#instDlg textarea[name=compose] { height: max(260px, calc(100vh - 430px)); white-space: pre; overflow: auto; }
+#instDlg textarea[name=compose] { height: max(220px, calc(100vh - 560px)); white-space: pre; overflow: auto; }
+#logAllRow { margin-top: 12px; }
+#logPre b { margin-right: 8px; font-weight: 600; }
 #logPre, #sshLog { height: min(60vh, 520px); margin: 12px 0 0; padding: 12px; overflow: auto; border-radius: 12px; background: rgba(0,0,0,.35); font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .toast.ok { background: rgba(20,83,45,.94); }
 dialog textarea { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); font: 13px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
@@ -563,6 +594,8 @@ dialog footer .spacer { flex: 1; }
     <div class="cthead">
       <h2>Containers</h2>
       <div>
+        <input class="field" id="ctQ" type="search" placeholder="Filter containers" aria-label="Filter containers" autocomplete="off">
+        <label class="pickall"><input type="checkbox" id="ctPickAll">Select all</label>
         <select class="field" id="ctSort" aria-label="Sort containers"><option value="">Running first</option><option value="name">A to Z</option><option value="cpu">CPU</option><option value="mem">Memory</option></select>
         <div class="seg" id="ctLayout" role="group" aria-label="Arrange containers">
           <button type="button" data-v="" aria-pressed="true">List</button><button type="button" data-v="compact" aria-pressed="false">Compact</button><button type="button" data-v="cards" aria-pressed="false">Cards</button>
@@ -580,6 +613,10 @@ dialog footer .spacer { flex: 1; }
       <div class="card glass"><div class="ring" id="ctCpu" style="--c:#8b9cff"><span>–</span></div><div><small>Total CPU</small><b id="ctCpuT">–</b><small class="sub">all containers</small></div></div>
       <div class="card glass"><div class="ring" id="ctMem" style="--c:#f472b6"><span>–</span></div><div><small>Total memory</small><b id="ctMemT">–</b><small class="sub" id="ctMemS"></small></div></div>
       <div class="card glass"><div class="ring plain" style="--c:#34d399"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></svg></div><div><small>Running</small><b id="ctRunT">–</b><small class="sub">containers</small></div></div>
+    </div>
+    <div class="glass" id="ctBulk" role="group" aria-label="Selected containers" hidden>
+      <b id="ctBulkN" role="status"></b>
+      <button type="button" class="btn" data-do="start">Start</button><button type="button" class="btn" data-do="stop">Stop</button><button type="button" class="btn" data-do="restart">Restart</button><button type="button" class="btn" data-do="update">Update</button><button type="button" class="btn" data-do="backup">Back up now</button><button type="button" class="btn" data-do="">Clear the selection</button>
     </div>
     <p class="empty glass" id="ctMsg" hidden></p>
     <div id="ctList"></div>
@@ -708,6 +745,9 @@ dialog footer .spacer { flex: 1; }
       <label>Stack name<input name="stack" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, dash, underscore" placeholder="media" autocomplete="off" spellcheck="false"></label>
       <div class="yamlrow"><span>Compose file</span><button type="button" class="btn" id="yamlOpen">Open a file…</button><input type="file" id="yamlFile" accept=".yml,.yaml,text/yaml,application/yaml" hidden></div>
       <label><span class="sr">Compose file</span><textarea name="compose" required rows="12" wrap="off" placeholder="services:&#10;  sonarr:&#10;    image: lscr.io/linuxserver/sonarr:latest&#10;    ports:&#10;      - 8989:8989&#10;    volumes:&#10;      - /srv/sonarr:/config&#10;    restart: unless-stopped" spellcheck="false"></textarea></label>
+      <label>Variables (.env), optional<textarea name="dotenv" aria-describedby="instKept" rows="3" maxlength="100000" wrap="off" placeholder="NAME=value" spellcheck="false" autocomplete="off"></textarea></label>
+      <small class="hint" id="instKept" role="status" hidden></small>
+      <small class="hint">One NAME=value on a line, for a file that asks for them as ${NAME}. They are kept on the server, beside the Compose file.</small>
       <small class="hint">Paste it, open a .yml file or drop one on the box. Images are pulled first, which can take a few minutes. Use absolute host paths or named volumes: relative paths like ./config will not point where you expect. Installing again under the same name updates the stack.</small>
     </fieldset>
     <fieldset id="instOne">
@@ -737,6 +777,22 @@ dialog footer .spacer { flex: 1; }
       </fieldset>
     </details>
     <label class="check" id="autoLabel" hidden><input type="checkbox" name="auto">Keep it up to date by itself (at the update time set in Settings)</label>
+    <div id="verBox" hidden>
+      <div class="row">
+        <label>When a newer version comes out<select name="policy">
+          <option value="tell">Only show it</option>
+          <option value="patch">Move to it by itself: fixes only (1.2.x)</option>
+          <option value="minor">Move to it by itself: fixes and new features (1.x)</option>
+          <option value="all">Move to it by itself: every version</option>
+          <option value="never">Update nothing by itself, the newer image of its own tag included</option>
+        </select></label>
+        <label>Days to wait before it updates by itself<input name="delay" type="number" min="0" max="90" step="1" value="0" autocomplete="off"></label>
+      </div>
+      <label class="check" id="skipLabel" hidden><input type="checkbox" name="skip"><span></span></label>
+      <small class="hint" id="verNote"></small>
+      <small class="hint" id="verFixed" hidden>It cannot move to another version by itself: it is part of a stack whose Compose file Homeport cannot write the new version in.</small>
+    </div>
+    <label class="check" id="healLabel" hidden><input type="checkbox" name="heal">Restart it by itself when its own health check fails (three times an hour at most, then a message)</label>
     <label class="check" id="tileLabel"><input type="checkbox" name="tile" checked>Add a tile for the first port to the dashboard</label>
     </fieldset>
     <div class="row">
@@ -779,10 +835,12 @@ dialog footer .spacer { flex: 1; }
 <dialog id="logDlg" class="wide" aria-labelledby="logDlgT">
   <h2 id="logDlgT">Logs</h2>
   <input id="logQ" type="search" placeholder="Filter lines" aria-label="Filter log lines" autocomplete="off">
+  <label class="check" id="logAllRow" hidden><input id="logAll" type="checkbox"><span id="logAllT"></span></label>
   <pre id="logPre" tabindex="0" aria-label="Container log"></pre>
   <footer>
-    <small class="hint" style="margin:0">Last 500 lines, refreshed every 3 seconds.</small>
+    <small id="logSay" class="hint" style="margin:0" role="status"></small>
     <span class="spacer"></span>
+    <button type="button" class="btn" id="logSave">Download as .log</button>
     <button type="button" class="btn" data-close>Close</button>
   </footer>
 </dialog>
@@ -796,6 +854,11 @@ dialog footer .spacer { flex: 1; }
   <p class="err" id="spErr" role="alert" hidden></p>
   <p class="hint" id="spNote" role="status" style="margin-top:0"></p>
   <ul id="spList"></ul>
+  <form id="spClean" hidden>
+    <label class="check"><input type="checkbox" name="on" aria-describedby="spCleanNote">Delete old unused images by itself, once a week</label>
+    <label>Only those made more than this many days ago<input type="number" name="days" min="1" max="3650" step="1" required autocomplete="off"></label>
+    <small class="hint" id="spCleanNote" role="status"></small>
+  </form>
   <footer>
     <span class="spacer"></span>
     <button type="button" class="btn" data-close>Close</button>
@@ -848,7 +911,12 @@ dialog footer .spacer { flex: 1; }
 <dialog id="askDlg" aria-labelledby="askText">
   <form method="dialog">
     <p id="askText"></p>
+    <div id="askMore" hidden>
+      <p id="askNotes" tabindex="0" role="region" aria-live="polite"></p>
+      <a id="askLink" target="_blank" rel="noopener noreferrer" hidden></a>
+    </div>
     <footer>
+      <button type="button" class="btn" id="askMoreBtn" hidden></button>
       <span class="spacer"></span>
       <button class="btn" value="">Cancel</button>
       <button class="btn primary" id="askOk" value="ok"></button>
@@ -912,7 +980,7 @@ dialog footer .spacer { flex: 1; }
     </div>
     <div class="updset webonly">
       <b>Messages</b>
-      <small class="hint">On your phone when an app goes down, a backup or an update fails, or the disk is almost full.</small>
+      <small class="hint">On your phone when an app goes down, a backup or an update fails, the disk is almost full, or updates wait. More if you ask for it: memory, processor, temperature.</small>
       <div><button type="button" class="btn" id="msgBtn">Messages…</button></div>
     </div>
     <div class="updset webonly">
@@ -924,6 +992,16 @@ dialog footer .spacer { flex: 1; }
       <b>Private registries</b>
       <small class="hint">Sign in to a registry for images that aren't public, or to Docker Hub for more downloads.</small>
       <div><button type="button" class="btn" id="rgBtn">Registries…</button></div>
+    </div>
+    <div class="updset">
+      <b>Variables</b>
+      <small class="hint">Values every stack on this server can use in its Compose file: a time zone, a user, a domain, a password they share.</small>
+      <div><button type="button" class="btn" id="vrBtn">Variables…</button></div>
+    </div>
+    <div class="updset">
+      <b>Stacks from elsewhere</b>
+      <small class="hint">Stacks started with the compose command, Portainer, CasaOS or Dockge: find their Compose files and change them from here.</small>
+      <div><button type="button" class="btn" id="adBtn">Find them…</button></div>
     </div>
     <div class="updset webonly">
       <b>Sign-in</b>
@@ -979,8 +1057,16 @@ dialog footer .spacer { flex: 1; }
         <label>Backups to keep<input type="number" name="keep" min="1" max="365" required></label>
       </div>
       <small class="hint" id="bkClock"></small>
+      <label class="check" id="bkDrillL"><input type="checkbox" name="drill" aria-describedby="bkDrillH">Test a restore every month</label>
+      <small class="hint" id="bkDrillH">The newest backup is restored as a copy, to see that the app starts from it; then the copy is deleted. The copy has no ports and no way out to the network, and the app itself is not touched. It needs the backup's size again in free space, and the app's memory again.</small>
+      <p class="hint" id="bkTested" role="status" hidden></p>
       <label id="bkCopyL" hidden>Keep a copy of the newest backups on<select name="to"></select><small class="hint" data-inapp="If this server breaks, the app can be restored there: Containers, Backups. Copies are made while this app is open.">If this server breaks, the app can be restored there: Containers, Backups.</small></label>
       <p class="hint">Its settings are always in the backup, passwords included. The app is stopped while its files are copied, then starts again.</p>
+    </div>
+    <div id="bkBoard">
+      <p class="hint" id="bkAppsT">Every app and its newest backup:</p>
+      <ul id="bkApps" aria-labelledby="bkAppsT"></ul>
+      <p class="hint" id="bkListT">The backups kept on the servers:</p>
     </div>
     <ul id="bkList"></ul>
     <p class="hint" id="bkNone">No backups yet.</p>
@@ -995,6 +1081,46 @@ dialog footer .spacer { flex: 1; }
       <button type="button" class="btn" data-close>Close</button>
       <button type="button" class="btn" id="bkNow">Back up now</button>
       <button class="btn primary" id="bkSave">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="sbDlg" class="mid" aria-labelledby="sbT">
+  <form id="sbForm">
+    <h2 id="sbT"></h2>
+    <p class="hint">One file with the tiles, the backup plans, the stacks' Compose files and variables, the other servers, the keys and the HTTPS settings. It is kept with the apps' backups. The apps' own data is not in it: that is in their backups.</p>
+    <label>Passphrase (8 characters or more)<input name="passphrase" type="password" minlength="8" maxlength="200" autocomplete="new-password"><small class="hint" id="sbPassH"></small></label>
+    <label class="check"><input type="checkbox" name="on">Back up every day</label>
+    <div class="row">
+      <label>Time<input type="time" name="time" required></label>
+      <label>Backups to keep<input type="number" name="keep" min="1" max="365" required></label>
+    </div>
+    <small class="hint" id="sbClock"></small>
+    <label id="sbCopyL" hidden>Keep a copy of the newest backups on<select name="to"></select><small class="hint">The copy is locked with the same passphrase. It is downloaded from that server: Backups, Homeport's settings.</small></label>
+    <ul id="sbList" aria-label="Backups of Homeport's settings"></ul>
+    <p class="err" id="sbErr" role="alert" hidden></p>
+    <footer>
+      <button type="button" class="btn" id="sbFile">Restore Homeport from a file…</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+      <button type="button" class="btn" id="sbNow">Back up now</button>
+      <button class="btn primary" id="sbSave">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="srDlg" class="mid" aria-labelledby="srT">
+  <form id="srForm">
+    <h2 id="srT">Restore Homeport from a file</h2>
+    <p class="hint">Brings back the tiles, the backup plans, the stacks' Compose files and variables, the other servers, the keys and the HTTPS settings from a backup of Homeport's settings, on a new install too. What the file holds takes the place of what is here; the settings here now are first kept as a backup with the same passphrase.</p>
+    <p class="hint">Apps are not installed by this: restore each one from its own backup. The admin password stays the one of this install, and so do its two-step sign-in and its look password. Where this install has none, those of the file are turned on: have the authenticator app from then at hand.</p>
+    <label>The backup file (.homeport)<input name="file" type="file" accept=".homeport" required></label>
+    <label>Its passphrase<input name="passphrase" type="password" required minlength="8" maxlength="200" autocomplete="off"></label>
+    <p class="err" id="srErr" role="alert" hidden></p>
+    <footer>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button class="btn primary" id="srGo">Restore</button>
     </footer>
   </form>
 </dialog>
@@ -1062,6 +1188,11 @@ dialog footer .spacer { flex: 1; }
   <h2 id="ymT"></h2>
   <p class="err" id="ymErr" role="alert" hidden></p>
   <textarea id="ymText" aria-label="Compose file" wrap="off" spellcheck="false" autocomplete="off"></textarea>
+  <div id="ymVars">
+    <div class="yamlrow" style="margin-top:12px"><label for="ymEnv">Variables (.env)</label><button type="button" class="btn" id="ymClear">Show the hidden values</button></div>
+    <textarea id="ymEnv" rows="4" maxlength="100000" wrap="off" placeholder="NAME=value" spellcheck="false" autocomplete="off" aria-describedby="ymEnvHint"></textarea>
+    <small class="hint" id="ymEnvHint"></small>
+  </div>
   <pre id="ymDiff" tabindex="0" aria-label="Changes" hidden></pre>
   <p class="hint" id="ymNote" role="status" style="margin:10px 0 0"></p>
   <footer>
@@ -1071,6 +1202,41 @@ dialog footer .spacer { flex: 1; }
     <button type="button" class="btn" id="ymBack" hidden>Back</button>
     <button type="button" class="btn primary" id="ymGo">Show the changes</button>
   </footer>
+</dialog>
+
+<dialog id="adDlg" class="wide" aria-labelledby="adT">
+  <h2 id="adT"></h2>
+  <p class="hint" id="adHint" style="margin:0 0 12px"></p>
+  <p class="err" id="adErr" role="alert" hidden></p>
+  <ul id="adList"></ul>
+  <textarea id="adText" aria-label="Compose file" wrap="off" readonly spellcheck="false"></textarea>
+  <ul id="adDiff" tabindex="0" aria-label="What would change"></ul>
+  <footer>
+    <button type="button" class="btn" id="adAll">Take over all that match what runs</button>
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-close>Close</button>
+    <button type="button" class="btn" id="adBack" hidden>Back</button>
+    <button type="button" class="btn" id="adSave" hidden>Save a copy</button>
+    <button type="button" class="btn primary" id="adGo" hidden>Manage this stack</button>
+  </footer>
+</dialog>
+
+<dialog id="vrDlg" class="mid" aria-labelledby="vrT">
+  <form id="vrForm">
+    <h2 id="vrT">Variables</h2>
+    <p class="hint" id="vrHint" role="status" style="margin:0 0 12px"></p>
+    <div id="vrEdit">
+      <div class="yamlrow"><label for="vrText">One NAME=value on a line</label><button type="button" class="btn" id="vrClear">Show the hidden values</button></div>
+      <textarea id="vrText" rows="8" maxlength="100000" wrap="off" placeholder="NAME=value" spellcheck="false" autocomplete="off"></textarea>
+    </div>
+    <ul id="vrUses" tabindex="0" aria-label="Stacks that use them"></ul>
+    <p class="err" id="vrErr" role="alert" hidden></p>
+    <footer>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+      <button class="btn primary" id="vrGo">Save</button>
+    </footer>
+  </form>
 </dialog>
 
 <dialog id="rgDlg" class="mid" aria-labelledby="rgT">
@@ -1142,6 +1308,51 @@ dialog footer .spacer { flex: 1; }
       <p>The easiest is ntfy: install its app on your phone, subscribe to a topic with a long name nobody can guess, and put its address here. <button type="button" class="link" id="msgMake">Make one up</button></p>
       <p><span>A Discord webhook works too, and so does a Telegram bot:</span><br>https://api.telegram.org/bot<i>KEY</i>/sendMessage?chat_id=<i>ID</i></p>
     </div>
+    <label class="check"><input type="checkbox" name="updates">Say when updates wait for apps that do not update by themselves (once for each new version)</label>
+    <label class="check"><input type="checkbox" name="weekly" aria-describedby="msgWeekT">Send a summary of the week</label>
+    <small class="hint" id="msgWeekT">On Mondays at 08:00 on the server's clock: what was updated, what was put back, the backups made and the room left on the disk.</small>
+    <details id="msgRules">
+      <summary>More to send a message about</summary>
+      <p class="hint" id="alNote">An app that is down, one that Docker keeps starting again or that ran out of memory, and a backup or an update that failed are always told. What you change here is kept at once.</p>
+      <fieldset><!-- form="": these are kept as they are changed, and are no part of the form around them: Enter in one sends no test message, and an empty one doesn't hold back the address -->
+      <div role="group" aria-labelledby="al-appMem">
+        <label class="check" id="al-appMem"><input form="" type="checkbox" name="appMemOn">An app uses almost all its memory</label>
+        <div class="row">
+          <label>Above this much of its limit (%)<input form="" name="appMemAt" type="number" min="1" max="100" step="1" required autocomplete="off"></label>
+          <label>For this many minutes<input form="" name="appMemMins" type="number" min="1" max="1440" step="1" required autocomplete="off"></label>
+        </div>
+        <small class="hint">An app with no limit of its own is measured against the server's memory.</small>
+      </div>
+      <div role="group" aria-labelledby="al-cpu">
+        <label class="check" id="al-cpu"><input form="" type="checkbox" name="cpuOn">The processor is busy</label>
+        <div class="row">
+          <label>Above (%)<input form="" name="cpuAt" type="number" min="1" max="100" step="1" required autocomplete="off"></label>
+          <label>For this many minutes<input form="" name="cpuMins" type="number" min="1" max="1440" step="1" required autocomplete="off"></label>
+        </div>
+      </div>
+      <div role="group" aria-labelledby="al-mem">
+        <label class="check" id="al-mem"><input form="" type="checkbox" name="memOn">The server's memory is almost full</label>
+        <div class="row">
+          <label>Above (%)<input form="" name="memAt" type="number" min="1" max="100" step="1" required autocomplete="off"></label>
+          <label>For this many minutes<input form="" name="memMins" type="number" min="1" max="1440" step="1" required autocomplete="off"></label>
+        </div>
+      </div>
+      <div role="group" aria-labelledby="al-temp">
+        <label class="check" id="al-temp"><input form="" type="checkbox" name="tempOn">The server is hot</label>
+        <div class="row">
+          <label>Above (°C)<input form="" name="tempAt" type="number" min="30" max="120" step="1" required autocomplete="off"></label>
+          <label>For this many minutes<input form="" name="tempMins" type="number" min="1" max="1440" step="1" required autocomplete="off"></label>
+        </div>
+        <small class="hint" id="alNoTemp" hidden>This server has no temperature sensor Homeport can read.</small>
+      </div>
+      <div role="group" aria-labelledby="al-disk">
+        <label class="check" id="al-disk"><input form="" type="checkbox" name="diskOn">The disk is almost full</label>
+        <div class="row">
+          <label>When this much or less is free (%)<input form="" name="diskAt" type="number" min="1" max="90" step="1" required autocomplete="off"></label>
+        </div>
+      </div>
+      </fieldset>
+    </details>
     <p class="err" id="msgErr" role="alert" hidden></p>
     <footer>
       <button type="button" class="btn danger" id="msgOff" hidden>Turn off</button>
@@ -1468,9 +1679,26 @@ $('#wallFile').onchange = async e => {
 
 // The page's own yes/no question, in place of the browser's confirm(). Resolves true only for the yes button;
 // Esc and Cancel say no. For a destructive yes, Cancel has the focus, so Enter doesn't delete anything.
-function ask(text, yes, danger = false) {
-  const d = $('#askDlg'), ok = $('#askOk');
+// more: { label, wait, load }, a button for something to read before answering; load gives { text, link, linkText }.
+// What it gives was written by others (release notes): it is shown as text, never as HTML.
+let asked = 0;
+function ask(text, yes, danger = false, more) {
+  const d = $('#askDlg'), ok = $('#askOk'), btn = $('#askMoreBtn'), box = $('#askMore'), notes = $('#askNotes'), link = $('#askLink'), mine = ++asked;
   $('#askText').textContent = text;
+  box.hidden = true; btn.hidden = !more;
+  if (more) {
+    btn.textContent = more.label; notes.setAttribute('aria-label', more.label);
+    btn.onclick = async () => {
+      btn.hidden = true; link.hidden = true; notes.textContent = more.wait; box.hidden = false; notes.focus();
+      let got;
+      try { got = await more.load(); } catch (err) { got = err.message === 'Cancelled' ? null : { text: sayWhy(err) }; }
+      if (mine !== asked || !d.open) return; // answered meanwhile
+      if (!got) { box.hidden = true; btn.hidden = false; return btn.focus(); }
+      notes.textContent = got.text;
+      link.hidden = !/^https?:\/\//.test(got.link || '');
+      if (!link.hidden) { link.href = got.link; link.textContent = got.linkText; }
+    };
+  }
   ok.textContent = yes; ok.className = danger ? 'btn danger' : 'btn primary';
   d.returnValue = '';
   d.showModal();
@@ -1571,7 +1799,7 @@ const sids = () => shown === '*' || view === 'topo' ? everyone() : [shown];
 const srvName = id => id ? (srvOf(id) || {}).name || '' : T('This server');
 // What is known of each server: its containers, their newer images, what updates itself, its processor, memory and disk.
 const known = {};
-const of = id => known[id] ||= { list: [], at: 0, upd: {}, names: [], schedule: null };
+const of = id => known[id] ||= { list: [], at: 0, upd: {}, names: [], heal: null, pol: null, ver: {}, schedule: null }; // heal: null on an older Homeport, which has none
 const stale = () => { for (const k in known) known[k].at = 0; };
 const srvOf = id => servers.find(s => s.id === id);
 // The apps' HTTPS names. The page opened at its own name opens the apps at theirs; opened at an address, at their addresses:
@@ -1614,16 +1842,17 @@ async function adminFetch(method, path, body, id, signal) {
 function ctRow(id) {
   const el = document.createElement('div');
   el.className = 'ct glass'; el.dataset.id = id;
-  el.innerHTML = `<div class="who"><span class="ico"><i class="dot" aria-hidden="true"></i></span><div class="meta"><a class="name" target="_blank" rel="noopener noreferrer"></a><small class="state"></small></div><span class="tag at" hidden></span></div>
+  el.innerHTML = `<div class="who"><input type="checkbox" class="pick"><span class="ico"><i class="dot" aria-hidden="true"></i></span><div class="meta"><a class="name" target="_blank" rel="noopener noreferrer"></a><small class="state"></small></div><span class="tag at" hidden></span></div>
     <div class="m" style="--c:#8b9cff"><small>CPU</small><div class="meter"><i></i></div><svg class="spark" viewBox="0 0 100 24" preserveAspectRatio="none" role="img"><path class="a"/><path class="l"/></svg><span class="cpu"></span></div>
     <div class="m" style="--c:#f472b6"><small>Memory</small><div class="meter"><i></i></div><svg class="spark" viewBox="0 0 100 24" preserveAspectRatio="none" role="img"><path class="a"/><path class="l"/></svg><span class="mem"></span></div>
     <div class="m" style="--c:#34d399"><small>Net in / out</small><svg class="spark" viewBox="0 0 100 24" preserveAspectRatio="none" role="img"><path class="a"/><path class="l"/><path class="l"/></svg><span class="net"></span></div>
     <div class="acts"><a class="btn open" target="_blank" rel="noopener noreferrer" hidden>Open</a><button class="btn" data-act="toggle"></button><button class="btn" data-act="restart" aria-label="Restart" title="Restart">${svg('restart')}</button><button class="btn" data-act="settings" aria-label="Settings" title="Settings">${svg('settings')}</button><button class="btn" data-act="logs" aria-label="Logs" title="Logs">${svg('logs')}</button><button class="btn" data-act="charts" aria-label="Details and graphs" title="Details and graphs" aria-expanded="false">${svg('charts')}</button><button class="btn" data-act="update">${svg('update')}</button><button class="btn danger" data-act="unstack">${svg('stack')}</button><button class="btn danger" data-act="remove" aria-label="Remove" title="Remove">${svg('remove')}</button></div>
-    <p class="warn" hidden><span></span> <button type="button" class="link" data-act="logs">See why</button></p>`;
+    <p class="warn" hidden><span></span> <button type="button" class="link" data-act="logs">See why</button></p>
+    <p class="ver" hidden><span></span><button type="button" class="link" data-act="version"></button><button type="button" class="link" data-act="skip">Skip this version</button></p>`;
   return translate(el);
 }
 
-const updatesItself = c => { const { schedule: s, names } = of(c.srv); return !!s && s.check && (s.auto === 'all' || s.auto === 'chosen' && names.includes(c.name)); };
+const updatesItself = c => { const { schedule: s, names, pol } = of(c.srv), p = ((pol || {})[c.name] || {}).policy; return !!s && s.check && s.auto !== 'none' && p !== 'never' && (s.auto === 'all' || names.includes(c.name) || ['patch', 'minor', 'all'].includes(p)); };
 // What updates itself and when; the server's last check lights the Update buttons without pressing Check for updates.
 // forForm: only to fill in Settings, without the toasts.
 async function loadAuto(forForm, id = srv) {
@@ -1632,7 +1861,7 @@ async function loadAuto(forForm, id = srv) {
     if (!r.ok) return;
     const a = await r.json();
     const schedule = my.schedule = a.schedule;
-    my.names = a.names;
+    my.names = a.names; my.heal = a.heal || null; my.pol = a.policies || null; my.ver = a.versions || {}; // pol: null on an older Homeport
     if (a.checked && !Object.keys(my.upd).length) my.upd = a.checked.images;
     for (const r of forForm ? [] : a.last.filter(r => !r.ok && Date.now() - r.t < 864e5)) toast(T('{name} could not update itself last night: {error}', { name: r.name, error: r.message.split('\n')[0] }));
     if (id !== srv) return;
@@ -1654,7 +1883,7 @@ function plainState(c) {
   if (c.state === 'exited') {
     const code = +((s.match(/Exited \((\d+)\)/) || [])[1] || 0);
     // 0 is a normal end; 137 and 143 are a stop asked for (killed or terminated)
-    return code && code !== 137 && code !== 143 ? [T('Stopped after an error (code {code})', { code }), T('It stopped by itself with an error.')] : [T('Stopped')];
+    return code && code !== 137 && code !== 143 ? [T('Stopped after an error (code {code})', { code }), T('It stopped by itself with an error.')] : [T(c.done ? 'Finished' : 'Stopped')];
   }
   if (c.state === 'paused') return [T('Paused')];
   if (c.state === 'created') return [T('Not started yet')];
@@ -1757,11 +1986,19 @@ const groupHeads = new Map(); // server and stack ('' for containers on their ow
 $('#ctLayout').onclick = e => { const b = e.target.closest('button'); if (b) setLayout(b.dataset.v); };
 setLayout(ctLayout);
 
+// The filter box and the tick boxes. Every word typed has to be in the name, the image, the stack or the server's name;
+// what is done to the ticked ones is done to those the filter still shows.
+const picked = new Set(), ctQ = $('#ctQ'), ctBulk = $('#ctBulk');
+const ctShown = c => { const hay = [c.name, c.image, c.stack, several() ? srvName(c.srv) : ''].join(' ').toLowerCase(); return ctQ.value.toLowerCase().split(/\s+/).every(w => hay.includes(w)); };
+const pickedCts = () => ctAll.filter(c => picked.has(c.id) && ctShown(c));
+const STACK_DO = { start: ['Start', 'Start the whole stack {stack}'], stop: ['Stop', 'Stop the whole stack {stack}'], restart: ['Restart', 'Restart the whole stack {stack}'] };
+const isUp = c => ['running', 'restarting', 'paused'].includes(c.state), isDown = c => ['exited', 'created'].includes(c.state);
 const srvTag = (el, id, on) => { el.hidden = !on; el.textContent = srvName(id); el.title = T('Runs on {server}', { server: el.textContent }); el.style.setProperty('--app', id ? colorFor({ name: srvName(id) }) : '#8b9cff'); };
 function renderContainers(list) {
   ctAll = list;
   // grouped: stacks A to Z, then the containers on their own; the chosen order inside each
   list.sort((a, b) => ctGroup && (!a.stack - !b.stack || (a.stack || '').localeCompare(b.stack || '') || !!a.stack && a.srv.localeCompare(b.srv)) || CT_SORT[ctSort](a, b));
+  for (const id of picked) if (!list.some(c => c.id === id)) picked.delete(id); // gone, or made again by an update
   const used = new Set();
   let pos = 0;
   const place = el => { if (ctList.children[pos] !== el) ctList.insertBefore(el, ctList.children[pos] || null); pos++; };
@@ -1778,20 +2015,38 @@ function renderContainers(list) {
       let h = groupHeads.get(g);
       if (!h) {
         h = document.createElement('h3'); h.className = 'ctgroup'; h.innerHTML = '<span></span><small></small>';
-        if (g) { // every container of the stack at once, and its tiles, as Uninstall in the menu does
+        if (g) { // every container of the stack at once; Uninstall takes its tiles too, as in the menu
+          const acts = Object.assign(document.createElement('span'), { className: 'gacts' }), one = () => ctAll.find(x => key(x) === g);
+          for (const act in STACK_DO) {
+            const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: T(STACK_DO[act][0]) });
+            b.dataset.do = act;
+            b.onclick = () => { const c = one(); if (c) stackAct(c, act, h); };
+            acts.append(b);
+          }
           const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn danger', textContent: T('Uninstall stack') });
-          b.onclick = () => { const c = ctAll.find(x => key(x) === g); if (c) uninstall(c, c.stack); };
-          h.append(b);
+          b.onclick = () => { const c = one(); if (c) uninstall(c, c.stack); };
+          acts.append(b); h.append(acts);
         }
         groupHeads.set(g, h);
       }
-      const mine = list.filter(x => key(x) === g);
+      const mine = list.filter(x => key(x) === g), self = mine.some(x => x.self);
+      const at = document.activeElement;
+      for (const b of h.querySelectorAll('[data-do]')) { // Homeport does not stop itself in the middle of it
+        const act = b.dataset.do;
+        b.disabled = h.busy || (act === 'start' ? !mine.some(isDown) : self || act === 'stop' && !mine.some(isUp));
+        b.title = T(STACK_DO[act][1], { stack: c.stack }); b.setAttribute('aria-label', b.title);
+      }
+      // Stop has the focus and all are stopped by now: it goes to a button that can be pressed (Uninstall always can)
+      if (!h.busy && at && at.disabled && h.contains(at)) h.querySelector('button:enabled').focus();
       h.firstChild.textContent = g ? c.stack + (many ? ' · ' + srvName(c.srv) : '') : T('On their own');
-      h.querySelector('small').textContent = T('{run} of {n} running', { run: mine.filter(x => x.state === 'running').length, n: mine.length });
-      used.add(h); place(h);
+      h.querySelector('small').textContent = T('{run} of {n} running', { run: mine.filter(x => x.state === 'running').length, n: mine.filter(x => !x.done).length }); // one that ran once and ended well is not missing
+      if (mine.some(ctShown)) { used.add(h); place(h); }
     }
     const el = ctList.querySelector(`[data-id="${c.id}"]`) || ctRow(c.id);
     place(el);
+    el.hidden = !ctShown(c);
+    const pick = el.querySelector('.pick');
+    pick.checked = picked.has(c.id); pick.setAttribute('aria-label', T('Select {name}', { name: c.name }));
     const on = c.state === 'running', has = c.cpu !== undefined;
     if (on) run++;
     if (has) { cores[c.srv] = (of(c.srv).stats || {}).cores || 1; cpu += c.cpu * cores[c.srv]; mem += c.mem; limits[c.srv] = Math.max(limits[c.srv] || 0, c.memLimit); }
@@ -1808,6 +2063,9 @@ function renderContainers(list) {
     el.classList.toggle('bad', !!problem);
     const warn = el.querySelector('.warn');
     warn.hidden = !problem; if (problem) warn.querySelector('span').textContent = problem;
+    const v = newVersion(c), ver = el.querySelector('.ver');
+    ver.hidden = !v;
+    if (v) { ver.querySelector('span').textContent = T('It runs version {tag}. Version {to} is out.', v); ver.querySelector('[data-act=version]').textContent = T('Move to {to}', v); }
     const open = el.querySelector('.open');
     open.hidden = !a.href; if (a.href) open.href = a.href;
     el.title = `${c.image}` + (c.stack ? ' · ' + T('part of {stack}', { stack: c.stack }) : '');
@@ -1839,6 +2097,9 @@ function renderContainers(list) {
   $('#ctRunT').textContent = `${run} / ${list.length}`;
   const n = list.filter(needsUpdate).length, all = $('#updAll');
   all.hidden = !n; all.textContent = T('Update all ({n})', { n });
+  const sel = pickedCts().length, seen = list.filter(ctShown).length, every = $('#ctPickAll');
+  ctBulk.hidden = !sel; $('#ctBulkN').textContent = sel ? T('Selected: {n}', { n: sel }) : '';
+  every.checked = !!sel && sel === seen; every.indeterminate = !!sel && sel < seen; every.disabled = !seen;
 }
 
 /* history charts */
@@ -1951,11 +2212,26 @@ function drawRows() {
 const checking = new Set(); // containers whose Update button is asking the registry
 const updating = c => (jobsOf[c.srv] || { list: [] }).list.some(j => j.kind === 'update' && j.name === c.name && (j.state === 'queued' || j.state === 'running'));
 const needsUpdate = c => of(c.srv).upd[c.image] === true && !updating(c);
+// Homeport restarts when it is updated and forgets the jobs still waiting: its own goes last.
+const selfLast = (a, b) => !!a.self - !!b.self;
+// Whether the focus fell off the page, or is on something in el that is off or hidden by now.
+const lostFocus = el => document.activeElement === document.body || el.contains(document.activeElement);
+// A newer version of its image, under another tag: { tag, to, big }, when the server could tell and nothing is under way.
+const newVersion = c => { const v = of(c.srv).ver[c.name]; return v && v.to && !updating(c) ? v : null; };
+const policyOf = c => ({ policy: 'tell', delay: 0, ...(of(c.srv).pol || {})[c.name] });
+async function loadVersions(id) {
+  try { const r = await api('api/auto', undefined, id); if (r.ok) { const a = await r.json(); of(id).pol = a.policies || null; of(id).ver = a.versions || {}; } } catch {}
+}
+async function setPolicy(c, p) {
+  const r = await dockerApi('PUT', `api/containers/${c.id}/policy`, { policy: p.policy, delay: p.delay, skip: p.skip || '' }, c.srv);
+  of(c.srv).pol = r.policies; of(c.srv).ver = r.versions;
+}
 // Asks a server which images have a newer one: all it runs, or only these.
 async function lookUp(id, images = []) {
   const r = await api('api/updates' + (images.length ? '?' + new URLSearchParams(images.map(i => ['image', i])) : ''), undefined, id), j = await r.json();
   if (!r.ok) throw new Error(j.error);
   Object.assign(of(id).upd, j);
+  await loadVersions(id); // those it found on the way
   return j;
 }
 // Images nobody has asked about yet (Homeport just started, a new container) are looked up by themselves, once, if the daily check is on.
@@ -1981,14 +2257,30 @@ $('#updBtn').onclick = async e => {
 };
 
 // Queued on the server like an install: the Installs and updates panel shows the download and says when it ends.
-async function updateOne(c) {
-  await dockerApi('POST', 'api/jobs', { kind: 'update', body: { id: c.id, name: c.name } }, c.srv);
+// What changed in the app, for the question before an update: the releases its image's source published on GitHub,
+// or at least the link to that source. Asked for only when someone wants to read it.
+async function whatsNew(c) {
+  const r = await dockerApi('GET', 'api/release-notes?image=' + encodeURIComponent(c.image), undefined, c.srv), notes = Array.isArray(r.notes) ? r.notes : [];
+  const head = !r.link ? T('This image does not say where it comes from, so there are no release notes to show.')
+    : !r.repo ? T('This image only says where its source is. What changed may be written there.')
+    : r.failed ? T('The release notes could not be read from GitHub just now. You can read them there.')
+    : r.since && !notes.length ? T('No release is newer than the version you have, {version}. The newer image may be the same version, built again.', r)
+    : !notes.length ? T('{repo} has no releases with notes on GitHub.', r)
+    : r.since ? T('The releases of {repo} after the version you have, {version}:', r)
+    : T('The newest releases of {repo}. The newer image may hold another one, and some images name the place where they are packaged, not the app itself.', r);
+  let host = '';
+  try { host = new URL(r.link).hostname; } catch {}
+  return { text: [head, ...notes.map(n => `${n.name || n.tag}${n.date ? ' · ' + new Date(n.date).toLocaleDateString(LOCALE, { dateStyle: 'medium' }) : ''}\n${n.text}`)].join('\n\n'), link: r.link, linkText: T('Open {host}', { host }) };
+}
+
+async function updateOne(c, tag) {
+  await dockerApi('POST', 'api/jobs', { kind: 'update', body: { id: c.id, name: c.name, ...(tag && { tag }) } }, c.srv);
   if (c.self) of(c.srv).upd[c.image] = false; // Homeport restarts and forgets its queue, so nothing says when it ends
   await pollJobsOn(c.srv);
 }
 
 $('#updAll').onclick = async e => {
-  const todo = [...cts.values()].filter(needsUpdate);
+  const todo = [...cts.values()].filter(needsUpdate).sort(selfLast);
   if (!await ask(TN(todo.length, 'Update {n} container? It is recreated with the newer image and restarts.', 'Update {n} containers? Each one is recreated with the newer image and restarts.'), T('Update'))) return;
   $('#updAll').disabled = true;
   for (const c of todo) {
@@ -1999,25 +2291,94 @@ $('#updAll').onclick = async e => {
 };
 
 /* logs */
-let logOf = null, logText = '', logTimer = 0, logBusy = false;
+// One long answer of "name<Tab>line", as the lines are written; when it ends it is asked for again. A Homeport from before
+// this, on another server, answers with the last 500 lines at once, and is asked every 3 seconds as it was.
+const LOG_KEEP = 5000, LOG_STAMP = /^\d{4}-\d\d-\d\dT[\d:]{8}\.\d{9}Z/;
+let logOf = null, logLines = [], logLast = {}, logWho = [], logNote = '', logDraw = 0, logStop = null;
+const logLine = (l, many) => (many ? l.who + ' ' : '') + l.text;
+function logShown() {
+  const q = $('#logQ').value.toLowerCase(), many = $('#logAll').checked;
+  return q ? logLines.filter(l => logLine(l, many).toLowerCase().includes(q)) : logLines;
+}
 function showLog() {
-  const pre = $('#logPre'), q = $('#logQ').value.toLowerCase(), bottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
-  pre.textContent = q ? logText.split('\n').filter(l => l.toLowerCase().includes(q)).join('\n') : logText;
+  clearTimeout(logDraw); logDraw = 0;
+  const pre = $('#logPre'), many = $('#logAll').checked, list = logShown(), marked = getSelection();
+  if (list.length && document.activeElement === pre && !marked.isCollapsed && pre.contains(marked.anchorNode)) { logDraw = setTimeout(showLog, 1000); return; } // text being selected to copy stays as it is
+  const bottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
+  if (!list.length) pre.textContent = logNote;
+  else pre.replaceChildren(...list.map(l => { // ponytail: all the kept lines are drawn again, at most four times a second; only the new ones if that shows
+    const d = document.createElement('div');
+    if (many) d.append(Object.assign(document.createElement('b'), { textContent: l.who, style: `color: hsl(${logWho.indexOf(l.who) * 137 % 360} 70% 72%)` }));
+    d.append(l.text);
+    return d;
+  }));
   if (bottom) pre.scrollTop = pre.scrollHeight;
 }
-async function loadLog() {
-  if (logBusy) return;
-  logBusy = true;
-  try { logText = (await dockerApi('GET', `api/containers/${logOf.id}/logs`, undefined, logOf.srv)).text || T('No log output yet.'); showLog(); }
-  catch (err) { if (err.message === 'Cancelled') $('#logDlg').close(); else { logText = err.message; showLog(); } }
-  logBusy = false;
+// Lines of several containers are put in the order of their times. `floor` holds the newest time each one had when the
+// answer began: what an answer asked for again repeats is passed over.
+function logAdd(who, text, floor) {
+  const t = (LOG_STAMP.exec(text) || [''])[0];
+  if (t && t <= (floor[who] || '')) return;
+  if (t > (logLast[who] || '')) logLast[who] = t;
+  if (!logWho.includes(who)) logWho.push(who);
+  let i = logLines.length;
+  if (t) while (i && logLines[i - 1].t > t) i--;
+  logLines.splice(i, 0, { t: t || (i ? logLines[i - 1].t : ''), who, text: text.replace(/\x1b\[[\d;?]*[A-Za-z]/g, '') }); // colour codes would show as letters
+  if (logLines.length > LOG_KEEP) logLines.shift();
+  logDraw ||= setTimeout(showLog, 250);
+}
+async function followLog() {
+  if (logStop) logStop.abort();
+  const stop = logStop = new AbortController(), c = logOf, all = $('#logAll').checked, say = $('#logSay');
+  const hint = T('New lines appear as they are written. The newest 5000 are kept.');
+  logLines = []; logLast = {}; logWho = []; logNote = T('Loading…'); say.textContent = hint;
+  $('#logDlgT').textContent = T('Logs · {name}', { name: all ? c.stack : c.name });
+  showLog();
+  for (;;) {
+    try {
+      const { id } = of(c.srv).list.find(x => x.name === c.name) || c; // made again meanwhile (an update): the one that has its name now
+      const r = await adminFetch('GET', `api/containers/${id}/logs?follow=1${all ? '&stack=1' : ''}`, undefined, c.srv, stop.signal);
+      if (!r.ok) throw new Error((await r.json()).error);
+      say.textContent = hint; logNote = T('No log output yet.');
+      if (/json/.test(r.headers.get('Content-Type'))) {
+        const { text } = await r.json();
+        logLines = [];
+        for (const l of String(text || '').split('\n')) if (l) logAdd(c.name, l, {});
+      } else {
+        const floor = { ...logLast }, from = r.body.getReader(), dec = new TextDecoder();
+        showLog();
+        for (let rest = '';;) {
+          const { value, done } = await from.read();
+          if (done) break;
+          const lines = (rest + dec.decode(value, { stream: true })).split('\n');
+          rest = lines.pop();
+          for (const l of lines) { const i = l.indexOf('\t'); if (i > 0) logAdd(l.slice(0, i), l.slice(i + 1), floor); }
+        }
+      }
+    } catch (err) {
+      if (stop.signal.aborted) return;
+      if (err.message === 'Cancelled') return $('#logDlg').close();
+      say.textContent = logNote = err.message;
+    }
+    showLog();
+    await new Promise(r => setTimeout(r, 3000));
+    if (stop.signal.aborted) return;
+  }
 }
 function openLogs(c) {
-  logOf = c; logText = T('Loading…'); $('#logDlgT').textContent = T('Logs · {name}', { name: c.name }); $('#logQ').value = '';
-  $('#logDlg').showModal(); showLog(); loadLog(); logTimer = setInterval(loadLog, 3000);
+  const many = !!c.stack && of(c.srv).list.filter(x => x.stack === c.stack).length > 1;
+  logOf = c; $('#logQ').value = ''; $('#logAll').checked = false;
+  $('#logAllRow').hidden = !many; $('#logAllT').textContent = many ? T('All containers of {stack}', { stack: c.stack }) : '';
+  $('#logDlg').showModal(); followLog();
 }
 $('#logQ').addEventListener('input', showLog);
-$('#logDlg').addEventListener('close', () => clearInterval(logTimer));
+$('#logAll').addEventListener('change', followLog);
+$('#logSave').onclick = () => {
+  const many = $('#logAll').checked, list = logShown();
+  if (!list.length) return toast(T('No log output yet.'));
+  saveAs(new Blob(list.map(l => logLine(l, many) + '\n'), { type: 'text/plain' }), (many ? logOf.stack : logOf.name) + '.log');
+};
+$('#logDlg').addEventListener('close', () => { logStop.abort(); clearTimeout(logDraw); logDraw = 0; logLines = []; });
 
 const sayWhy = err => err.message === 'Not found' ? T('The Homeport on this server is too old for this. Update it first.') : err.message;
 
@@ -2065,6 +2426,7 @@ function showSpace() {
     : T('Delete the image {name}? An app that needs it later downloads it again.', x);
   const row = listRow(e => { if (e.message !== 'Cancelled') spFail(e.message); });
   $('#spList').replaceChildren(...list.map(x => row(x.name, about(x), ...x.used.length ? [] : [[T('Delete'), () => drop(kind === 'volumes' ? { volume: x.id } : { [kind]: [x.id] }, why(x)), 'danger']])));
+  showClean();
   const spare = kind === 'volumes' ? [] : list.filter(x => x.spare), all = $('#spAll');
   all.hidden = !spare.length; all.textContent = T('Delete all unused ({n})', { n: spare.length });
   all.onclick = async () => {
@@ -2075,6 +2437,25 @@ function showSpace() {
     all.disabled = false;
   };
 }
+// The weekly clean-up of this server: its images only, and none from a Homeport too old to know of it.
+function showClean() {
+  const f = $('#spClean'), c = sp.data && sp.data.clean, date = t => new Date(t).toLocaleDateString(LOCALE, { dateStyle: 'medium' });
+  f.hidden = sp.kind !== 'images' || !c;
+  if (f.hidden) return;
+  f.elements.on.checked = c.on; f.elements.days.value = c.days;
+  $('#spCleanNote').textContent = [T('Never one a container uses, one a backup was made with, one that holds files an app kept inside its container, or one made on this server.'),
+    c.on && T('Next time: {date}.', { date: date(c.last + 7 * 864e5) }),
+    c.freed && (c.freed.unread ? T('On {date} nothing was deleted: a backup could not be read, or is not where it should be.', { date: date(c.last) }) : c.freed.n ? TN(c.freed.n, 'Last time, on {date}: {n} image deleted, {size}.', 'Last time, on {date}: {n} images deleted, {size}.', { date: date(c.last), size: size(c.freed.size) }) : T('Last time, on {date}: nothing to delete.', { date: date(c.last) }))].filter(Boolean).join(' ');
+}
+$('#spClean').onsubmit = e => e.preventDefault();
+$('#spClean').onchange = async () => {
+  const f = $('#spClean'), me = sp;
+  if (!f.reportValidity()) return;
+  spFail('');
+  try { const c = await dockerApi('PUT', 'api/space/clean', { on: f.elements.on.checked, days: Number(f.elements.days.value) }, me.srv); if (sp === me && me.data) me.data.clean = c; }
+  catch (err) { if (sp === me && err.message !== 'Cancelled') spFail(sayWhy(err)); }
+  if (sp === me) showClean(); // what the server has, also after a change it refused
+};
 $('#spKind').onclick = e => { const b = e.target.closest('button'); if (b) { sp.kind = b.dataset.kind; spFail(''); showSpace(); } };
 $('#spSrv').onchange = e => openSpace(e.target.value);
 $('#spBtn').onclick = () => openSpace(sids()[0]);
@@ -2122,8 +2503,8 @@ async function openShell(c) {
 }
 
 /* an app's files */
-let fl = null; // { c, path, list, ro, edit: { path, text, t, crlf } }
-const flUrl = (kind, q = {}, me = fl) => `api/containers/${me.c.id}/${kind}?` + new URLSearchParams(q);
+let fl = null; // { c, path, list, ro, edit: { path, text, t, crlf } }; with bk, what a backup holds: its paths are <n>/…, n being one of its folders
+const flUrl = (kind, q = {}, me = fl) => me.bk ? `api/backups/${me.bk.key}/${me.bk.file}/${kind}?` + new URLSearchParams(q.path ? { path: '/' + q.path } : {}) : `api/containers/${me.c.id}/${kind}?` + new URLSearchParams(q);
 const flFail = err => { if (err && err.message === 'Cancelled') return; $('#flErr').textContent = err ? sayWhy(err) : ''; $('#flErr').hidden = !err; };
 const flDirty = () => !!fl.edit && $('#flText').value !== fl.edit.text;
 const flLeave = async () => !flDirty() || await ask(T('Close the file without saving your changes?'), T('Don\'t save'), true);
@@ -2132,35 +2513,43 @@ function openFiles(c) {
   $('#flT').textContent = T('Files · {name}', { name: c.name });
   $('#flDlg').showModal(); goFolder('');
 }
+// What a backup holds, in the same window: a file of it is saved, or put back in the app without restoring the rest.
+function openBackupFiles(b) {
+  fl = { c: { srv: b.srv, name: b.name }, bk: b, path: '', list: [], edit: null };
+  $('#flT').textContent = T('Backup of {name} from {date}', { name: b.name, date: new Date(b.t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }) });
+  $('#flDlg').showModal(); goFolder('');
+}
 async function goFolder(path) {
   const me = fl;
-  me.want = path; me.edit = null; flFail(); $('#flNote').textContent = T('Loading…');
+  me.want = path; me.edit = null; flFail(); $('#flNote').textContent = me.bk && !path ? T('Reading the backup. A big one takes a while the first time.') : T('Loading…');
   try {
     const r = await dockerApi('GET', flUrl('files', path && { path }), undefined, me.c.srv);
-    if (fl === me && me.want === path && !me.edit) { Object.assign(me, r, { path, ro: !path || r.ro, more: r.more }); showFiles(); }
+    if (fl === me && me.want === path && !me.edit) { Object.assign(me, r, { path, ro: !path || r.ro || !!me.bk, more: r.more }); showFiles(); }
   } catch (err) { if (fl !== me) return; if (err.message === 'Cancelled' && !me.path) return $('#flDlg').close(); showFiles(); flFail(err); }
 }
 function showFiles() {
-  const { c, path, list, ro, more, edit } = fl, open = edit ? edit.path : path;
+  const { c, bk, path, list, ro, more, edit } = fl, open = edit ? edit.path : path, shown = x => x.show ? x.show + (x.of ? ' · ' + x.of : '') : x.name;
+  if (!path && list.length) fl.show = Object.fromEntries(list.map(x => [x.name, shown(x)]));
   const step = (text, to) => { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: text }); b.onclick = async () => { if (await flLeave()) goFolder(to); }; return b; };
   // the folder the app was given is one step, however deep it is
   const root = (fl.roots ||= path ? [] : list.map(x => x.name)).filter(r => open === r || open.startsWith(r + '/')).sort((a, b) => b.length - a.length)[0] || '';
-  const way = [step(T('Folders of the app'), '')];
-  if (open) { way.push(step(root, root)); open.slice(root.length + 1).split('/').filter(Boolean).reduce((up, name) => { way.push(step(name, up + '/' + name)); return up + '/' + name; }, root); }
+  const way = [step(bk ? T('Folders in the backup') : T('Folders of the app'), '')];
+  if (open) { way.push(step((fl.show || {})[root] || root, root)); open.slice(root.length + 1).split('/').filter(Boolean).reduce((up, name) => { way.push(step(name, up + '/' + name)); return up + '/' + name; }, root); }
   way.at(-1).disabled = true; way.at(-1).setAttribute('aria-current', 'page');
   $('#flWay').replaceChildren(...way.flatMap((b, i) => i ? ['›', b] : [b]));
   $('#flList').hidden = !!edit; $('#flText').hidden = !edit; $('#flBack').hidden = !edit; $('#flSave').hidden = !edit || edit.ro;
   $('#flUp').hidden = !!edit || ro;
   $('#flNote').textContent = edit ? (edit.ro ? T('The app can only read this folder, so it can\'t be changed here.') : T('Most apps read their settings when they start: restart {name} after a change.', { name: c.name }))
+    : bk ? (!list.length ? T('This folder is empty.') : more ? T('Only the first {n} are shown.', { n: list.length }) : T('A file is put back where the app has it now, over the one that is there. A folder can only be saved.'))
     : !path ? (list.length ? T('What is elsewhere in the container comes with the app and is replaced at its next update.') : T('This app was given no folders, so everything in it is replaced at its next update.'))
     : !list.length ? T('This folder is empty.') : more ? T('Only the first {n} are shown.', { n: list.length }) : '';
   if (edit) return;
   const row = listRow(flFail), full = x => path ? path + '/' + x.name : x.name;
   $('#flList').replaceChildren(...list.slice().sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name, undefined, { numeric: true })).map(x => {
-    const small = [!x.dir && size(x.size), x.t > 0 && new Date(x.t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · ');
-    const li = row(x.name, x.dir || x.file ? small : T('Not a file that can be opened'), ...x.dir || x.file ? [[T('Save a copy'), () => takeFile(full(x), x.dir)]] : []);
+    const name = shown(x), small = [!x.dir && x.size != null && size(x.size), x.t > 0 && new Date(x.t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · ');
+    const li = row(name, x.dir || x.file ? small : T('Not a file that can be opened'), ...x.dir || x.file ? [[T('Save a copy'), () => takeFile(full(x), x.dir, (x.show || x.name).split('/').pop())], ...bk && x.file ? [[T('Put back'), () => putBack(full(x), name)]] : []] : []);
     li.insertAdjacentHTML('afterbegin', svg(x.dir ? 'folder' : 'file'));
-    if (x.dir || x.file) { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: x.name }); b.onclick = () => x.dir ? goFolder(full(x)) : editFile(full(x)); li.querySelector('b').replaceChildren(b); }
+    if (x.dir || x.file && !bk) { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: name }); b.onclick = () => x.dir ? goFolder(full(x)) : editFile(full(x)); li.querySelector('b').replaceChildren(b); }
     return li;
   }));
   $('#flList').scrollTop = 0;
@@ -2177,11 +2566,22 @@ async function editFile(path) {
   } catch (err) { if (fl === me && me.want === path) { showFiles(); flFail(err); } }
 }
 // ponytail: the browser holds the whole file until it is saved, as with the backups
-async function takeFile(path, dir) {
+async function takeFile(path, dir, name = path.split('/').pop()) {
   flFail();
   const r = await adminFetch('GET', flUrl('file', { path }), undefined, fl.c.srv);
   if (!r.ok) throw new Error((await r.json()).error);
-  saveAs(await r.blob(), path.split('/').pop() + (dir ? '.tar' : ''));
+  saveAs(await r.blob(), name + (dir ? '.tar' : ''));
+}
+// One file of a backup, written where the app has it now. The server refuses while the app runs, unless it is a small text.
+async function putBack(path, name) {
+  const me = fl, b = me.bk;
+  if (!await ask(T('Put {name} back in {app} as it was on {date}? If the file is in the app now, this one takes its place.', { name, app: b.name, date: new Date(b.t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }) }), T('Put back'), true)) return;
+  const say = text => { if (fl === me) $('#flNote').textContent = text; };
+  flFail(); say(T('Putting {name} back…', { name }));
+  try {
+    const r = await dockerApi('POST', flUrl('file', { path }, me), undefined, me.c.srv);
+    say(T('{name} is back in the app, at {path}.', { name, path: r.path }) + ' ' + T('Most apps read their settings when they start: restart {name} after a change.', { name: b.name }));
+  } catch (err) { say(''); throw err; }
 }
 $('#flSave').onclick = async e => {
   const me = fl, { path, t, crlf } = me.edit, text = $('#flText').value;
@@ -2222,8 +2622,8 @@ function showCts() {
   if (view !== 'containers') return;
   const ids = sids(), wait = ids.some(id => !of(id).at), bad = ids.filter(id => of(id).error), msg = $('#ctMsg');
   renderContainers(gather(ids));
-  msg.textContent = bad.length ? bad.map(id => (several() && !of(id).error.startsWith(srvName(id)) ? srvName(id) + ': ' : '') + of(id).error).join('\n') : wait ? T('Loading…') : T('No containers yet. Install your first one.');
-  msg.hidden = !bad.length && ctAll.length > 0;
+  msg.textContent = bad.length ? bad.map(id => (several() && !of(id).error.startsWith(srvName(id)) ? srvName(id) + ': ' : '') + of(id).error).join('\n') : wait ? T('Loading…') : ctAll.length ? T('No container matches the filter.') : T('No containers yet. Install your first one.');
+  msg.hidden = !bad.length && ctAll.some(ctShown);
 }
 
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
@@ -2268,6 +2668,26 @@ ctList.addEventListener('click', async e => {
     btn.setAttribute('aria-expanded', !!row.panel);
     return;
   }
+  if (act === 'skip') {
+    const v = newVersion(c);
+    try { if (v) { await setPolicy(c, { ...policyOf(c), skip: v.to }); toast(T('Version {to} of {name} is skipped. Its settings bring it back.', { to: v.to, name: c.name }), true); } } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+    if (!newVersion(c)) row.querySelector('[data-act=settings]').focus(); // the notice goes, and the focus with it: it stays in the row
+    return showCts();
+  }
+  if (act === 'version') {
+    const v = newVersion(c);
+    if (!v) return;
+    if (c.stack && !c.file) return toast(T('{name} is part of the stack {stack}, which was not installed with Homeport, so Homeport cannot write the new version in its Compose file. Change the version where the stack was installed.', c));
+    const text = T('Move {name} from version {tag} to {to}? It is made anew with the other image and restarts. Its settings and volumes are kept.', { name: c.name, ...v })
+      + (c.stack ? ' ' + T('The new version is written in the Compose file of {stack}, and every service there that uses this image moves with it.', { stack: c.stack }) : '')
+      + ' ' + T(v.big ? 'This is a new major version: such a step often changes the app\'s files so that the version from before cannot read them. Going back then needs the backup made before the update.' : 'A newer version may change the app\'s files so that the version from before cannot read them. Going back then needs the backup made before the update.');
+    if (!await ask(text, T('Move to {to}', v), false, { label: T('What is new?'), wait: T('Looking for the release notes…'), load: () => whatsNew(c) })) return;
+    row.querySelector('[data-act=settings]').focus(); // the notice is hidden while it updates: the focus stays in the row
+    btn.disabled = true;
+    try { await updateOne(c, v.to); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
+    btn.disabled = false;
+    return pollContainers();
+  }
   if (act === 'update' && !needsUpdate(c)) {
     checking.add(c.id); showCts();
     try {
@@ -2278,7 +2698,7 @@ ctList.addEventListener('click', async e => {
     return;
   }
   if (act === 'update') {
-    if (!await ask(T('Update {name}? It is recreated with the newer image and restarts. Its settings and volumes are kept.', { name: c.name }), T('Update'))) return;
+    if (!await ask(T('Update {name}? It is recreated with the newer image and restarts. Its settings and volumes are kept.', { name: c.name }), T('Update'), false, { label: T('What is new?'), wait: T('Looking for the release notes…'), load: () => whatsNew(c) })) return;
     btn.disabled = true;
     try { await updateOne(c); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
     btn.disabled = false;
@@ -2317,6 +2737,23 @@ async function readYaml(file) {
     const base = file.name.replace(/\.ya?ml$/i, '');
     f.stack.value = slug(/^(docker-)?compose$/i.test(base) ? (text.match(/^services:\s*\n[ \t]+([\w.-]+):/m) || [, base])[1] : base).slice(0, 63);
   }
+}
+// A name that had a stack before still has that stack's variables on the server, and an install under it takes them. They
+// are shown, passwords hidden, so that what the new stack should not get can be taken out; emptied, it gets none.
+// Asked when the form is sent with the box empty; true when the install waits for another press of the button.
+async function keptEnv() {
+  const f = instForm.elements, name = f.stack.value.trim(), on = srv, key = on + ' ' + name;
+  if (f.dotenv.dataset.kept && f.dotenv.dataset.kept !== key) { f.dotenv.value = ''; delete f.dotenv.dataset.kept; } // shown for another name or server
+  $('#instKept').hidden = true;
+  if (f.dotenv.dataset.kept || f.dotenv.value.trim() || !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(name)) return false;
+  let r;
+  try { r = await dockerApi('GET', `api/stacks/${name}`, undefined, on); } catch (e) { return e.message === 'Cancelled'; } // no stack had this name: the usual answer
+  if (!r.env) return false;
+  f.dotenv.value = r.env; f.dotenv.dataset.kept = key;
+  $('#instKept').hidden = false;
+  $('#instKept').textContent = T('The stack that had this name left its variables on the server. They are filled in above, passwords hidden. Take out what this stack should not get, then install.');
+  f.dotenv.focus();
+  return true;
 }
 $('#yamlOpen').onclick = () => $('#yamlFile').click();
 $('#yamlFile').onchange = e => { readYaml(e.target.files[0]); e.target.value = ''; };
@@ -2465,7 +2902,7 @@ lim.addEventListener('toggle', async () => {
 async function openInstall(s, id = null, on = home()) {
   const f = instForm.elements;
   editId = id; storeApp = null;
-  instForm.reset(); filled = ''; lim.open = false; limSet.disabled = true; pickServer(instForm, on, !!id); setMode('one');
+  instForm.reset(); delete f.dotenv.dataset.kept; $('#instKept').hidden = true; filled = ''; lim.open = false; limSet.disabled = true; pickServer(instForm, on, !!id); setMode('one');
   instForm.querySelector('.modes').hidden = !!id; $('#tileLabel').hidden = !!id; f.cname.disabled = !!id;
   $('#instDlgT').textContent = id ? T('Settings · {name}', { name: s.name }) : T('Install container');
   $('#instGo').textContent = T(id ? 'Save and restart' : 'Install');
@@ -2482,6 +2919,23 @@ async function openInstall(s, id = null, on = home()) {
   $('#imgHint').hidden = !!id;
   $('#autoLabel').hidden = !id;
   if (id) f.auto.checked = of(on).names.includes(s.name);
+  const pol = id && of(on).pol, me = id && [...cts.values()].find(c => c.name === s.name && c.srv === on); // a new install has no container yet
+  $('#verBox').hidden = !pol || !me || me.self;
+  if (pol && me) {
+    const p = policyOf(me), v = of(on).ver[s.name];
+    f.policy.value = p.policy; f.delay.value = p.delay;
+    for (const o of f.policy.options) o.disabled = !!me.fixed && ['patch', 'minor', 'all'].includes(o.value);
+    $('#verFixed').hidden = !me.fixed;
+    if (me.fixed) f.policy.setAttribute('aria-describedby', 'verFixed'); else f.policy.removeAttribute('aria-describedby'); // why three of its choices cannot be taken
+    $('#skipLabel').hidden = !p.skip; f.skip.checked = !!p.skip;
+    $('#skipLabel span').textContent = T('Skip version {version}', { version: p.skip });
+    $('#verNote').textContent = !v ? T('Homeport has not looked for newer versions of it yet. Check for updates does.')
+      : v.why === 'tag' ? T('Its tag, {tag}, is not a version number, so Homeport cannot tell when a newer version is out. It still sees a newer image under the same tag.', v)
+      : v.why ? T('The registry did not give its list of versions, so Homeport cannot tell if a newer version is out.')
+      : v.to ? T('It runs version {tag}. Version {to} is out.', v) : T('It runs version {tag}. The registry has no newer one.', v);
+  }
+  $('#healLabel').hidden = !id || !of(on).heal;
+  if (id) f.heal.checked = (of(on).heal || []).includes(s.name);
   $('#imgHint').textContent = T('Type it and leave the box: Homeport downloads the app and fills in its ports and folders.');
   $('#instDlg').showModal();
   if (s && (s.cpus || s.memory || s.gpu || (s.devices || []).length)) lim.open = true;
@@ -2990,15 +3444,17 @@ function renderJobs(list) {
       jobEls.set(j.key, li);
     }
     if (box.children[i] !== li) box.insertBefore(li, box.children[i] || null);
-    const pre = j.kind === 'update' && j.step === 'backup', up = j.kind === 'update', ed = j.kind === 'edit', mv = j.kind === 'move', bk = j.kind === 'backup', rs = j.kind === 'restore';
+    const pre = j.kind === 'update' && j.step === 'backup', up = j.kind === 'update', ed = j.kind === 'edit', mv = j.kind === 'move', bk = j.kind === 'backup', rs = j.kind === 'restore', dr = j.kind === 'drill';
     li.querySelector('b').textContent = j.name + (several() && !mv ? ' · ' + srvName(j.srv) : '');
-    li.querySelector('small').textContent = up && j.state === 'running' && j.step === 'check' ? T('Checking that it works…') : up && j.state === 'running' && j.step === 'back' ? T('It does not work. Going back to the version from before…') : ed && j.state === 'done' ? T('Changed') : ed && j.state === 'running' && !j.total ? T('Saving…') : pre && j.copied ? T('Backing it up before the update: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'running' ? T(j.step === 'pack' ? 'Compressing the backup; the app runs again' : j.step === 'read' ? 'Checking the backup file…' : bk ? 'Backing up: {size}' : 'Restoring: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'done' ? [T(bk ? 'Backed up' : 'Restored'), j.ports && j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ')
+    li.querySelector('small').textContent = up && j.state === 'running' && j.step === 'check' ? T('Checking that it works…') : up && j.state === 'running' && j.step === 'back' ? T('It does not work. Going back to the version from before…') : ed && j.state === 'done' ? T('Changed') : ed && j.state === 'running' && !j.total ? T('Saving…') : pre && j.copied ? T('Backing it up before the update: {size}', { size: size(j.copied) }) : dr && j.state === 'running' ? T(j.step === 'read' ? 'Checking the backup file…' : j.step === 'check' ? 'Started as a copy. Checking that it stays up…' : 'Restoring a copy to test it: {size}', { size: size(j.copied) })
+      : dr && j.state === 'done' ? [T({ ok: 'Restore tested: it starts from this backup', skipped: 'Restore test skipped' }[j.drill] || 'Restore test could not tell'), j.note].filter(Boolean).join(' · ')
+      : (bk || rs) && j.state === 'running' ? T(j.step === 'pack' ? 'Compressing the backup; the app runs again' : j.step === 'read' ? 'Checking the backup file…' : bk ? 'Backing up: {size}' : 'Restoring: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'done' ? [T(bk ? 'Backed up' : 'Restored'), j.ports && j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ')
       : mv && j.state === 'running' ? T({ copy: 'Copying its files: {size}', start: 'Starting it there…', undo: 'Putting it back…' }[j.step] || 'Getting the other server ready…', { size: size(j.copied) })
-      : mv && j.state === 'done' ? [T('Moved'), j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ') : j.state === 'queued' ? T('Waiting') : j.state === 'done' ? T(up ? 'Updated' : 'Installed') : j.state === 'failed' ? T('Failed')
+      : mv && j.state === 'done' ? [T('Moved'), j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ') : j.state === 'queued' ? T('Waiting') : j.state === 'done' ? [T(up ? 'Updated' : 'Installed'), j.note].filter(Boolean).join(' · ') : j.state === 'failed' ? T('Failed')
       : j.total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(j.done / j.total * 100), done: size(j.done), total: size(j.total) }) : T(up ? 'Updating…' : 'Installing…');
     const bar = li.querySelector('.jbar'), x = li.querySelector('button');
     if (bar) {
-      const busy = j.state === 'running' && (mv || bk || pre && j.copied || !j.total); // still starting: a moving bar
+      const busy = j.state === 'running' && (mv || bk || dr || pre && j.copied || !j.total); // still starting: a moving bar
       const pct = j.state === 'running' && j.total ? j.done / j.total * 100 : j.state === 'done' ? 100 : 0;
       bar.classList.toggle('busy', busy);
       bar.firstChild.style.width = busy ? '' : pct + '%';
@@ -3015,11 +3471,15 @@ function renderJobs(list) {
       if ($('#bkDlg').open) listBackups();
       stale(); pollContainers();
     }
+    else if (was && was !== j.state && dr && j.state !== 'running') {
+      toast(j.state === 'failed' ? T('The backup of {name} did not pass its restore test: {error}', { name: j.name, error: j.error.split('\n')[0] }) : j.drill === 'ok' ? T('{name} starts from its backup.', { name: j.name }) : T(j.drill === 'skipped' ? 'The restore test of {name} was skipped: {error}' : 'The restore test of {name} could not tell: {error}', { name: j.name, error: (j.note || '').split('\n')[0] }), j.drill === 'ok');
+      if ($('#bkDlg').open) listBackups();
+    }
     else if (was && was !== j.state && mv && j.state !== 'running') {
       toast(j.state === 'done' ? T('{name} is moved.', { name: j.name }) : T('{name} was not moved: {error}', { name: j.name, error: j.error.split('\n')[0] }), j.state === 'done');
       load(); stale(); pollContainers();
     }
-    else if (was && was !== j.state && j.state === 'done' && up) { const c = of(j.srv).list.find(c => c.name === j.name); if (c) of(j.srv).upd[c.image] = false; toast(T('{name} updated.', { name: j.name }), true); stale(); pollContainers(); }
+    else if (was && was !== j.state && j.state === 'done' && up) { const c = of(j.srv).list.find(c => c.name === j.name); if (c) of(j.srv).upd[c.image] = false; toast(T('{name} updated.', { name: j.name }), true); stale(); pollContainers(); loadVersions(j.srv).then(showCts); }
     else if (was && was !== j.state && ed && j.state !== 'running') { toast(j.state === 'done' ? T('{name} runs with the new file.', { name: j.name }) : T('{name} was not changed: {error}', { name: j.name, error: j.error.split('\n')[0] }), j.state === 'done'); stale(); pollContainers(); }
     else if (was && was !== j.state && j.state === 'done') {
       toast(T('{name} is installed.', { name: j.name }) + (j.url ? ' ' + T('Its tile is on the Apps page; it opens at {url}', { url: j.url }) : '') + (j.moved ? ' ' + T('(a port it wanted was busy, so it got a free one).') : ''), true);
@@ -3067,7 +3527,8 @@ instForm.addEventListener('submit', async e => {
   e.preventDefault();
   const f = instForm.elements, rows = v => v.split('\n').map(s => s.trim()).filter(Boolean);
   const stack = !$('#instStack').disabled;
-  const body = stack ? { name: f.stack.value.trim(), compose: f.compose.value, network: f.network.value, ...(storeApp && { store: storeApp.text }), ...(storeApp && storeApp.main ? { main: storeApp.main } : {}) }
+  if (stack && await keptEnv()) return;
+  const body = stack ? { name: f.stack.value.trim(), compose: f.compose.value, ...((f.dotenv.value.trim() || f.dotenv.dataset.kept === srv + ' ' + f.stack.value.trim()) && { env: f.dotenv.value }), network: f.network.value, ...(storeApp && { store: storeApp.text }), ...(storeApp && storeApp.main ? { main: storeApp.main } : {}) }
     : { image: f.image.value.trim(), ports: rows(f.ports.value), volumes: rows(f.volumes.value), env: rows(f.env.value), network: f.network.value, restart: f.restart.value };
   if (!stack && !limSet.disabled) Object.assign(body, { cpus: +f.cpus.value, memory: +f.memory.value, devices: rows(f.devices.value), gpu: f.gpu.checked });
   if (!f.ip.disabled && f.ip.value.trim()) body.ip = f.ip.value.trim();
@@ -3078,7 +3539,13 @@ instForm.addEventListener('submit', async e => {
     if (editId) {
       const before = of(srv).names.includes(f.cname.value);
       if (f.auto.checked !== before) { of(srv).names = (await dockerApi('PUT', `api/containers/${editId}/auto`, { on: f.auto.checked })).names; }
-      await dockerApi('PUT', `api/containers/${editId}/settings`, body);
+      const me = [...cts.values()].find(c => c.name === f.cname.value && c.srv === srv), was = me && of(srv).pol && policyOf(me);
+      const now = was && { policy: f.policy.value, delay: Math.min(90, Math.max(0, Math.round(+f.delay.value) || 0)), skip: f.skip.checked ? was.skip : '' };
+      if (now && (now.policy !== was.policy || now.delay !== was.delay || (now.skip || '') !== (was.skip || ''))) await setPolicy(me, now);
+      const heal = of(srv).heal;
+      if (heal && f.heal.checked !== heal.includes(f.cname.value)) of(srv).heal = (await dockerApi('PUT', `api/containers/${editId}/heal`, { on: f.heal.checked })).names;
+      const { note } = await dockerApi('PUT', `api/containers/${editId}/settings`, body);
+      if (note) toast(note);
     }
     if (!editId) {
       let tile;
@@ -3149,6 +3616,57 @@ async function ctDo(c, act) {
   try { await dockerApi('POST', `api/containers/${c.id}/${act}`, undefined, c.srv); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); }
   stale(); pollContainers();
 }
+// Start, Stop or Restart for a whole stack: the server takes its containers in order, the database first.
+async function stackAct(c, act, h) {
+  if (act !== 'start' && !await ask(T(act === 'stop' ? 'Stop every container of {stack}?' : 'Restart every container of {stack}?', { stack: c.stack }), T(STACK_DO[act][0]))) return;
+  h.busy = true; renderContainers(ctAll);
+  try { await dockerApi('POST', `api/stacks/${encodeURIComponent(c.stack)}/${act}`, undefined, c.srv); } catch (err) { if (err.message !== 'Cancelled') toast(tooOld(err)); }
+  h.busy = false; renderContainers(ctAll);
+  if (lostFocus(h)) (h.querySelector(`[data-do="${act}"]:enabled`) || h.querySelector('button:enabled')).focus(); // its buttons were off meanwhile
+  stale(); pollContainers();
+}
+ctQ.oninput = showCts;
+ctList.addEventListener('change', e => {
+  if (!e.target.matches('.pick')) return;
+  const { id } = e.target.closest('.ct').dataset;
+  if (e.target.checked) picked.add(id); else picked.delete(id);
+  renderContainers(ctAll);
+});
+$('#ctPickAll').onchange = e => {
+  for (const c of ctAll.filter(ctShown)) if (e.target.checked) picked.add(c.id); else picked.delete(c.id);
+  renderContainers(ctAll);
+};
+// The same for every ticked container, one after another: what fails is said by name and the rest goes on.
+// Homeport itself is left out of stopping, restarting and backing up. An app is backed up once, whole.
+ctBulk.onclick = async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const act = b.dataset.do, sel = pickedCts();
+  if (!act) { picked.clear(); renderContainers(ctAll); return $('#ctPickAll').focus(); } // the bar is gone: the focus goes to what stays
+  let todo = act === 'start' ? sel.filter(isDown) : act === 'update' ? sel.filter(needsUpdate).sort(selfLast) : sel.filter(c => !c.self && (act === 'backup' || isUp(c)));
+  if (act === 'backup') todo = [...new Map(todo.map(c => [c.srv + ' ' + bkKey(c), c])).values()];
+  if (!todo.length) return toast(T('There is nothing to do for the selected containers.'));
+  const sure = act === 'stop' ? TN(todo.length, 'Stop {n} container?', 'Stop {n} containers?')
+    : act === 'restart' ? TN(todo.length, 'Restart {n} container?', 'Restart {n} containers?')
+    : act === 'update' ? TN(todo.length, 'Update {n} container? It is recreated with the newer image and restarts.', 'Update {n} containers? Each one is recreated with the newer image and restarts.')
+    : act === 'backup' ? TN(todo.length, 'Back up {n} app now? It stops while it is copied.', 'Back up {n} apps now? Each one stops while it is copied.') : '';
+  if (sure && !await ask(sure, b.textContent)) return;
+  const all = [...ctBulk.querySelectorAll('button')];
+  all.forEach(x => { x.disabled = true; });
+  for (const c of todo) {
+    try {
+      if (act === 'update') await updateOne(c);
+      else if (act === 'backup') await dockerApi('POST', 'api/jobs', { kind: 'backup', body: { key: bkKey(c) } }, c.srv);
+      else await dockerApi('POST', `api/containers/${c.id}/${act}`, undefined, c.srv);
+    } catch (err) { if (err.message === 'Cancelled') break; toast(`${c.name}: ${err.message}`); }
+  }
+  all.forEach(x => { x.disabled = false; });
+  const lost = lostFocus(ctBulk); // its buttons were off, and it is hidden now
+  picked.clear(); renderContainers(ctAll);
+  if (lost) $('#ctPickAll').focus();
+  if (act === 'backup') pollJobs();
+  stale(); pollContainers();
+};
 const ctItems = c => {
   const on = c.state === 'running';
   return [
@@ -3158,6 +3676,8 @@ const ctItems = c => {
     on && !c.self && { label: T('Terminal…'), icon: 'terminal', run: () => openShell(c) },
     !c.self && { label: T('Files…'), icon: 'folder', run: () => openFiles(c) },
     c.file && { label: T('Edit the Compose file…'), icon: 'edit', run: () => openCompose(c) },
+    c.stack && !c.file && !c.self && { label: T('Manage this stack…'), icon: 'edit', run: () => { ad = null; adLook(c.srv, c.stack).catch(e => { if (e.message !== 'Cancelled') toast(tooOld(e)); }); } },
+    !c.stack && !c.self && { label: T('Show as a Compose file…'), icon: 'edit', run: () => adRun(c) },
     c.before && { label: T('Go back to before the update…'), icon: 'restart', run: () => goBack(c) },
     !c.self && { label: T('Backups…'), icon: 'backup', run: () => openBackups(c) },
     several() && !c.self && { label: T('Move to another server…'), icon: 'move', run: () => openMove(c) },
@@ -3270,6 +3790,7 @@ ctList.addEventListener('contextmenu', e => {
     '-', ctItems(c),
     { label: T('Settings'), icon: 'settings', run: () => row.querySelector('[data-act=settings]').click() },
     needsUpdate(c) && { label: T('Update to the newer image'), icon: 'update', run: () => row.querySelector('[data-act=update]').click() },
+    newVersion(c) && { label: T('Move to {to}', newVersion(c)), icon: 'update', run: () => row.querySelector('[data-act=version]').click() },
     '-', { label: c.stack ? T('Uninstall the stack {stack}', { stack: c.stack }) : T('Uninstall'), icon: 'remove', danger: true, run: () => uninstall(c, a ? a.name : c.name) },
   ]);
 });
@@ -3342,15 +3863,15 @@ function renderTopo() {
     el.querySelectorAll('.m').forEach((m, i) => { m.querySelector('i').style.width = Math.min(100, res[i][0] * 100) + '%'; m.querySelector('span').textContent = res[i][1]; });
     const ul = el.querySelector('.apps'), old = new Map([...ul.children].map(li => [li.dataset.key, li]));
     [...apps].sort(([, a], [, b]) => (a[0].stack || a[0].name).localeCompare(b[0].stack || b[0].name)).forEach(([k, list], i) => {
-      const li = old.get(k) || topoApp(), main = list.find(c => webUrl(c)) || list[0], run = list.filter(c => c.state === 'running').length;
+      const li = old.get(k) || topoApp(), main = list.find(c => webUrl(c)) || list[0], run = list.filter(c => c.state === 'running').length, live = list.filter(c => !c.done).length;
       old.delete(k); li.dataset.key = k;
       if (ul.children[i] !== li) ul.insertBefore(li, ul.children[i] || null);
       li.app = { ...main, name: main.stack || main.name, self: list.some(c => c.self), mem: list.reduce((n, c) => n + (c.mem || 0), 0) };
       ctIcon(li, main, cfg.apps.find(a => linkedContainer(a, list)));
-      li.querySelector('.dot').className = 'dot' + (run === list.length ? ' up' : run ? ' part' : '');
+      li.querySelector('.dot').className = 'dot' + (run && run === live ? ' up' : run ? ' part' : '');
       li.querySelector('b').textContent = li.app.name;
       const ports = [...new Set(list.flatMap(c => c.ports || []))];
-      li.querySelector('small').textContent = [main.stack && list.length > 1 && T('{run} of {n} running', { run, n: list.length }), !run && T('Stopped'), li.app.mem && size(li.app.mem), main.web && main.web.ip, ports.length && ':' + ports.slice(0, 3).join(' :') + (ports.length > 3 ? '…' : '')].filter(Boolean).join(' · ');
+      li.querySelector('small').textContent = [main.stack && list.length > 1 && T('{run} of {n} running', { run, n: live }), !run && T('Stopped'), li.app.mem && size(li.app.mem), main.web && main.web.ip, ports.length && ':' + ports.slice(0, 3).join(' :') + (ports.length > 3 ? '…' : '')].filter(Boolean).join(' · ');
       li.title = list.map(c => c.name).join('\n');
       const can = several() && !li.app.self, b = li.querySelector('button');
       li.draggable = can; b.hidden = !can;
@@ -3447,10 +3968,10 @@ const bkFail = e => { if (e.message !== 'Cancelled') { $('#bkErr').textContent =
 async function openBackups(c) {
   const me = bkOf = { c, key: c && bkKey(c), name: c && (c.stack || c.name), folders: [], plan: null }, f = bkForm.elements;
   $('#bkT').textContent = c ? T('Backups of {name}', { name: me.name }) : T('Backups');
-  $('#bkApp').hidden = $('#bkNow').hidden = $('#bkSave').hidden = !c; $('#bkAll').hidden = $('#bkFile').hidden = !!c;
-  for (const x of [f.on, f.time, f.keep]) x.disabled = !c;
-  f.on.checked = false; f.time.value = '03:00'; f.keep.value = 7;
-  $('#bkList').replaceChildren(); $('#bkKeys').replaceChildren(); $('#bkClock').textContent = '';
+  $('#bkApp').hidden = $('#bkNow').hidden = $('#bkSave').hidden = !c; $('#bkAll').hidden = $('#bkFile').hidden = $('#bkBoard').hidden = !!c;
+  for (const x of [f.on, f.time, f.keep, f.drill]) x.disabled = !c;
+  f.on.checked = f.drill.checked = false; $('#bkTested').hidden = true; f.time.value = '03:00'; f.keep.value = 7;
+  $('#bkList').replaceChildren(); $('#bkApps').replaceChildren(); $('#bkKeys').replaceChildren(); $('#bkClock').textContent = '';
   $('#bkErr').hidden = $('#bkNone').hidden = $('#bkFolders').hidden = $('#bkWarn').hidden = $('#bkCopyL').hidden = true; $('#bkNow').disabled = $('#bkSave').disabled = true;
   $('#bkWhat').textContent = T('Reading what the app needs…');
   $('#bkDlg').showModal();
@@ -3462,7 +3983,7 @@ async function openBackups(c) {
     me.folders = p.folders;
     $('#bkWhat').textContent = p.containers.length > 1 ? T('All its containers are backed up together: {names}.', { names: p.containers.join(', ') }) : '';
     folderTicks($('#bkFolders'), p.folders, x => plan ? has(plan.copy, x.key) || x.own && !has(plan.skip, x.key) : x.own); folderWarn(p, $('#bkWarn'), bkForm, true);
-    if (plan) { f.on.checked = plan.on; f.time.value = plan.time; f.keep.value = plan.keep; }
+    if (plan) { f.on.checked = plan.on; f.time.value = plan.time; f.keep.value = plan.keep; f.drill.checked = !!plan.drill; }
     if (several()) {
       const has = (await dockerApi('GET', 'api/copies', undefined, ''))[me.copy = `${c.srv}/${me.key}`];
       if (bkOf !== me) return;
@@ -3473,6 +3994,17 @@ async function openBackups(c) {
     $('#bkNow').disabled = $('#bkSave').disabled = false;
   } catch (e) { if (bkOf !== me) return; $('#bkWhat').textContent = ''; bkFail(e); }
 }
+// What the restore tests of an app's backups said, newest word first; for one backup when its file is given.
+function tested(d, when, file) {
+  const { last, ok } = d || {}, mine = x => x && Number.isFinite(x.t) && (!file || x.file === file);
+  return [mine(last) && last.state !== 'ok' && T({ failed: 'Restore test failed on {date}', unsure: 'Restore test could not tell on {date}', skipped: 'Restore test skipped on {date}' }[last.state] || '', { date: when(last.t) }),
+    mine(ok) && T('Restore tested on {date}', { date: when(ok.t) })].filter(Boolean);
+}
+async function testBackup(b, when) {
+  if (!await ask(T('Test the backup of {name} from {date}? It is restored as a copy with no ports and no way out to the network, started to see that it stays up, then deleted. The app itself is not touched. The copy needs the backup\'s size again in free space while it runs.', { name: b.name, date: when(b.t) }), T('Test'))) return;
+  await dockerApi('POST', 'api/jobs', { kind: 'drill', body: { key: b.key, file: b.file } }, b.srv);
+  $('#bkDlg').close(); pollJobs();
+}
 const listRow = fail => (title, small, ...btns) => {
   const li = document.createElement('li'), d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('small');
   b.textContent = title; s.textContent = small; d.append(b, s);
@@ -3480,24 +4012,156 @@ const listRow = fail => (title, small, ...btns) => {
   return li;
 };
 async function listBackups() {
-  const me = bkOf, ids = me.c ? [me.c.srv] : everyone(), rows = [], keys = [];
+  const me = bkOf, ids = me.c ? [me.c.srv] : everyone(), rows = [], keys = [], got = {}, when = t => new Date(t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
   $('#bkErr').hidden = true;
   for (const id of ids) try {
     const r = await dockerApi('GET', 'api/backups', undefined, id);
+    got[id] = r.apps;
+    if (me.c) {
+      const d = (r.apps.find(a => a.key === me.key) || {}).drill, said = tested(d, when), bad = !!d && !!d.last && d.last.state !== 'ok';
+      $('#bkDrillL').hidden = $('#bkDrillH').hidden = !r.tests; // an older Homeport has none
+      $('#bkTested').textContent = said.join(' · ') + (bad && d.last.why ? '\n' + d.last.why : ''); $('#bkTested').className = bad ? 'warn' : 'hint'; $('#bkTested').hidden = !said.length;
+    }
     if (me.c) { me.plan = (r.apps.find(a => a.key === me.key) || {}).plan; $('#bkClock').textContent = T('On the server\'s clock, which says {time} now.', { time: r.now }); }
-    for (const a of r.apps) if (!me.c || a.key === me.key) for (const b of a.files) rows.push({ ...b, key: a.key, name: a.name, srv: id });
+    for (const a of r.apps) if (!me.c || a.key === me.key) for (const b of a.files) rows.push({ ...b, key: a.key, name: a.name, srv: id, said: tested(a.drill, when, b.file), tests: r.tests });
     for (const k of r.keys || []) keys.push({ ...k, srv: id });
   } catch (e) { if (bkOf !== me) return; if (e.message === 'Cancelled') return $('#bkDlg').close(); bkFail(e); }
   if (bkOf !== me) return;
-  const at = id => several() ? ' · ' + srvName(id) : '', when = t => new Date(t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
+  const at = id => several() ? ' · ' + srvName(id) : '';
   const row = listRow(bkFail);
-  $('#bkList').replaceChildren(...rows.sort((a, b) => b.t - a.t).map(b => row(me.c ? when(b.t) : b.name + at(b.srv), (me.c ? '' : when(b.t) + ' · ') + size(b.size) + (b.before ? ' · ' + T('before its update') : ''),
-    [T('Restore'), () => restoreBackup(b)], [T('Download'), () => saveBackup(b)],
+  $('#bkList').replaceChildren(...rows.sort((a, b) => b.t - a.t).map(b => row(me.c ? when(b.t) : b.name + at(b.srv), (me.c ? '' : when(b.t) + ' · ') + [size(b.size), b.before && T('before its update'), ...b.said].filter(Boolean).join(' · '),
+    [T('Restore'), () => restoreBackup(b)], ...(b.tests ? [[T('Test'), () => testBackup(b, when)]] : []), [T('Files…'), () => openBackupFiles(b)], [T('Download'), () => saveBackup(b)],
     [T('Delete'), async () => { if (await ask(T('Delete the backup of {name} from {date}?', { name: b.name, date: when(b.t) }), T('Delete'), true)) { await dockerApi('DELETE', `api/backups/${b.key}/${b.file}`, undefined, b.srv); await listBackups(); } }, 'danger'])));
   $('#bkNone').hidden = rows.length > 0;
   $('#bkKeys').replaceChildren(...keys.map(k => row(k.name + at(k.srv), T('Can read the backups since {date}', { date: when(k.t) }),
     [T('Disconnect'), async () => { await dockerApi('DELETE', 'api/backups/key?' + new URLSearchParams({ name: k.name }), undefined, k.srv); await listBackups(); }, 'danger'])));
+  if (!me.c) listApps(me, got, row, when);
 }
+// Every app of every server with its newest backup: first the late ones, then those nobody backs up, which are asked one
+// after another whether they have folders of their own (the server starts a helper for that, and remembers the answer).
+let bkRun = 0;
+async function listApps(me, got, row, when) {
+  const run = ++bkRun, gone = () => bkOf !== me || run !== bkRun, apps = new Map();
+  const cts = await freshCts(everyone()), copies = several() ? await dockerApi('GET', 'api/copies', undefined, '').catch(() => ({})) : {};
+  const selfs = (await Promise.all(everyone().map(id => dockerApi('GET', 'api/self-backup', undefined, id).then(v => ({ id, v }), () => null)))).filter(Boolean); // an older Homeport has none
+  if (gone()) return;
+  const mine = selfs.map(({ id, v }) => {
+    const last = v.apps[0].files[0], cp = copies[id + '/homeport'], there = cp && selfs.find(x => x.id === cp.to), copy = there && ((there.v.apps.find(a => a.key === 'homeport@' + cp.as) || {}).files || [])[0];
+    const li = row(T('Homeport\'s settings') + (several() ? ' · ' + srvName(id) : ''), [
+      v.late && T('Late: it should have a backup every day'),
+      !v.set ? T('Not protected: choose a passphrase to back them up') : last ? T('Newest backup: {date}, {size}', { date: when(last.t), size: size(last.size) }) : T('No backup yet'),
+      v.set && (v.on ? T('Every day at {time}', { time: v.time }) : T('No backup is planned')),
+      there && (copy ? T('Copy on {server}: {date}', { server: srvName(cp.to), date: when(copy.t) }) : T('No copy on {server} yet', { server: srvName(cp.to) })),
+    ].filter(Boolean).join(' · '), [T('Backups…'), () => { $('#bkDlg').close(); openSelfBackup(id); }]);
+    li.classList.toggle('bad', v.late || !v.set || !v.on);
+    return li;
+  });
+  for (const c of cts) { const k = `${c.srv}/${bkKey(c)}`, a = apps.get(k) || { c, k, key: bkKey(c), name: c.stack || c.name, srv: c.srv }; a.self ||= c.self; apps.set(k, a); }
+  const newest = (id, key) => (((got[id] || []).find(x => x.key === key) || {}).files || [])[0];
+  const list = [...apps.values()].filter(a => !a.self && got[a.srv]); // Homeport backs up its own settings elsewhere; a server that didn't answer is named above
+  for (const a of list) {
+    const b = got[a.srv].find(x => x.key === a.key) || {}, cp = copies[a.k];
+    Object.assign(a, { plan: b.plan && b.plan.on ? b.plan : null, last: newest(a.srv, a.key), late: !!b.overdue, drill: b.drill, copy: cp && typeof cp.to === 'string' && got[cp.to] ? { to: cp.to, last: newest(cp.to, `${a.key}@${cp.as}`) } : null });
+  }
+  const text = a => [
+    a.late && T('Late: it should have a backup every day'),
+    a.last ? T('Newest backup: {date}, {size}', { date: when(a.last.t), size: size(a.last.size) }) : T('No backup yet'),
+    a.plan ? T('Every day at {time}', { time: a.plan.time }) : a.own > 0 ? T('Not protected: it has folders of its own and no backup is planned') : a.own === 0 ? T('It has no folders of its own') : a.own === null ? T('No backup is planned') : T('Looking at its folders…'),
+    a.copy && (a.copy.last ? T('Copy on {server}: {date}', { server: srvName(a.copy.to), date: when(a.copy.last.t) }) : T('No copy on {server} yet', { server: srvName(a.copy.to) })),
+    ...tested(a.drill, when),
+  ].filter(Boolean).join(' · ');
+  const show = a => { a.li.querySelector('small').textContent = text(a); a.li.classList.toggle('bad', a.late || !a.plan && a.own > 0 || !!a.drill && !!a.drill.last && a.drill.last.state === 'failed'); };
+  const order = a => a.late ? 0 : a.plan ? 2 : 1;
+  list.sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
+  for (const a of list) { a.li = row(a.name + (several() ? ' · ' + srvName(a.srv) : ''), '', [T('Backups…'), () => { $('#bkDlg').close(); openBackups(a.c); }]); show(a); }
+  $('#bkApps').replaceChildren(...mine, ...list.map(a => a.li));
+  $('#bkBoard').hidden = !list.length && !mine.length;
+  for (const a of list) if (!a.plan) {
+    // an older Homeport, or one that can't look now: nothing is said about its folders
+    try { const n = (await dockerApi('GET', 'api/backups/data?' + new URLSearchParams(appRef(a.c)), undefined, a.srv)).folders; a.own = Number.isInteger(n) ? n : null; } catch { a.own = null; }
+    if (gone()) return;
+    show(a);
+  }
+}
+/* Homeport's own settings: one file locked with a passphrase, made every day, given back on a new install */
+const sbForm = $('#sbForm'), srForm = $('#srForm');
+let sbOf = null;
+const sbFail = e => { if (e.message !== 'Cancelled') { $('#sbErr').textContent = e.message; $('#sbErr').hidden = false; } };
+async function openSelfBackup(id) {
+  const me = sbOf = { id }, f = sbForm.elements;
+  $('#sbT').textContent = T('Backup of Homeport\'s settings') + (several() ? ' · ' + srvName(id) : '');
+  $('#sbList').replaceChildren(); $('#sbPassH').textContent = $('#sbClock').textContent = '';
+  $('#sbErr').hidden = $('#sbCopyL').hidden = true; $('#sbNow').disabled = $('#sbSave').disabled = true;
+  f.on.checked = false; f.time.value = '03:30'; f.keep.value = 7;
+  $('#sbDlg').showModal();
+  try {
+    const v = await dockerApi('GET', 'api/self-backup', undefined, id);
+    if (sbOf !== me) return;
+    sbShow(v);
+    if (several()) {
+      const has = (await dockerApi('GET', 'api/copies', undefined, ''))[me.copy = id + '/homeport'];
+      if (sbOf !== me) return;
+      f.to.replaceChildren(new Option(T('Nowhere else'), '-'), ...everyone().filter(x => x !== id).map(x => new Option(srvName(x), x)));
+      me.to = f.to.value = has ? has.to : '-';
+      $('#sbCopyL').hidden = false;
+    }
+    $('#sbSave').disabled = false;
+  } catch (e) { if (sbOf !== me) return; if (e.message === 'Cancelled') $('#sbDlg').close(); else sbFail(e); }
+}
+function sbShow(v) {
+  const f = sbForm.elements, { id } = sbOf, row = listRow(sbFail), when = t => new Date(t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
+  f.passphrase.value = ''; f.on.checked = v.on; f.time.value = v.time; f.keep.value = v.keep;
+  $('#sbClock').textContent = T('On the server\'s clock, which says {time} now.', { time: v.now });
+  $('#sbPassH').textContent = v.set ? T('Leave it empty to keep the passphrase you chose. A new one locks the backups made from now on; the earlier ones open with the one they were made with.')
+    : T('The file is locked with it, and only you have it: Homeport cannot show it or bring it back, and without it the file cannot be opened. Keep it somewhere else than on this server.');
+  $('#sbNow').disabled = !v.set;
+  $('#sbList').replaceChildren(...v.apps.flatMap(a => a.files.map(b => row(when(b.t), size(b.size) + (a.key.includes('@') ? ' · ' + T('A copy kept for {server}', { server: a.key.split('@')[1] }) : ''),
+    [T('Download'), async () => {
+      const r = await api(`api/self-backup/${a.key}/${b.file}`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } }, id);
+      if (!r.ok) throw new Error((await r.json()).error);
+      saveAs(await r.blob(), 'homeport-settings-' + b.file);
+    }],
+    [T('Delete'), async () => {
+      if (!await ask(T('Delete the backup of Homeport\'s settings from {date}?', { date: when(b.t) }), T('Delete'), true)) return;
+      await dockerApi('DELETE', `api/self-backup/${a.key}/${b.file}`, undefined, id);
+      const now = await dockerApi('GET', 'api/self-backup', undefined, id);
+      if (sbOf && sbOf.id === id) sbShow(now);
+    }, 'danger']))));
+}
+sbForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = sbForm.elements, me = sbOf, want = f.to.value;
+  $('#sbErr').hidden = true;
+  try {
+    const v = await dockerApi('PUT', 'api/self-backup', { on: f.on.checked, time: f.time.value, keep: +f.keep.value, ...(f.passphrase.value && { passphrase: f.passphrase.value }) }, me.id);
+    if (me.copy && want !== me.to) { await dockerApi('PUT', 'api/copies/' + me.copy, { to: want === '-' ? null : want }, ''); me.to = want; }
+    if (sbOf === me) sbShow(v);
+    toast(T('Saved.'), true);
+  } catch (x) { sbFail(x); }
+});
+$('#sbNow').onclick = async e => {
+  const b = e.currentTarget, me = sbOf;
+  $('#sbErr').hidden = true; b.disabled = true;
+  try { const v = await dockerApi('POST', 'api/self-backup', undefined, me.id); if (sbOf === me) sbShow(v); toast(T('Homeport\'s settings are backed up.'), true); } catch (x) { sbFail(x); b.disabled = false; }
+};
+$('#sbDlg').addEventListener('close', () => { if (!$('#sbDlg').open && !$('#srDlg').open) sbOf = null; });
+$('#sbFile').onclick = () => { srForm.reset(); $('#srErr').hidden = true; $('#srDlg').showModal(); };
+srForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = srForm.elements, file = f.file.files[0], go = $('#srGo'), say = t => { $('#srErr').textContent = t; $('#srErr').hidden = false; };
+  $('#srErr').hidden = true;
+  if (file.size > 96 * 1024 ** 2) return say(T('This is not a backup of Homeport\'s settings, or it is damaged.'));
+  go.disabled = true;
+  try {
+    const r = await dockerApi('POST', 'api/self-backup/restore', { file: await file.text(), passphrase: f.passphrase.value }, sbOf.id);
+    srForm.reset(); $('#srDlg').close(); $('#sbDlg').close();
+    const text = [T('Homeport\'s settings are restored. Restart Homeport so that all of them take effect.'),
+      r.kept && T('The settings from before are kept as a backup with the same passphrase.'),
+      r.skipped.length && T('Not taken from the file: {names}.', { names: r.skipped.join(', ') })].filter(Boolean).join(' ');
+    if (await ask(text, T('Reload the page'))) location.reload();
+  } catch (x) { if (x.message !== 'Cancelled') say(x.message); }
+  go.disabled = false;
+});
 async function goBack(c) {
   try {
     const b = ((await dockerApi('GET', 'api/backups', undefined, c.srv)).apps.find(a => a.key === bkKey(c)) || { files: [] }).files.find(b => b.before);
@@ -3523,7 +4187,7 @@ function saveAs(blob, name) {
 }
 const bkPlan = () => {
   const f = bkForm.elements, ticks = [...bkForm.querySelectorAll('#bkFolders input')];
-  return { on: f.on.checked, time: f.time.value, keep: +f.keep.value, copy: ticks.filter(i => i.checked).map(i => i.value), skip: ticks.filter(i => !i.checked).map(i => i.value) };
+  return { on: f.on.checked, time: f.time.value, keep: +f.keep.value, drill: f.drill.checked, copy: ticks.filter(i => i.checked).map(i => i.value), skip: ticks.filter(i => !i.checked).map(i => i.value) };
 };
 bkForm.addEventListener('submit', async e => {
   e.preventDefault();
@@ -3568,20 +4232,33 @@ $('#foundBtn').onclick = async e => {
 /* messages */
 const msgForm = $('#msgForm'), msgUrl = msgForm.elements.url, msgSay = e => { $('#msgErr').textContent = e || ''; $('#msgErr').hidden = !e; };
 $('#msgBtn').onclick = async () => {
-  try { msgUrl.value = (await dockerApi('GET', 'api/notify', undefined, '')).url; } catch (e) { if (e.message !== 'Cancelled') toast(e.message); return; }
+  try { const n = await dockerApi('GET', 'api/notify', undefined, ''), k = n.kinds || { updates: true }; msgUrl.value = n.url; msgForm.elements.updates.checked = n.url ? !!k.updates : true; msgForm.elements.weekly.checked = !!k.weekly; alShow(await dockerApi('GET', 'api/alerts', undefined, '')); } catch (e) { if (e.message !== 'Cancelled') toast(e.message); return; }
   msgSay(); $('#msgOff').hidden = !msgUrl.value; $('#msgDlg').showModal();
+};
+// The rules for more messages: kept as soon as one is changed, apart from the address above them.
+const alSet = $('#msgRules fieldset'), AL = { appMem: 1, cpu: 1, mem: 1, temp: 1, disk: 0 }; // 1: has minutes
+function alShow(a) {
+  for (const k in AL) { alSet.elements[k + 'On'].checked = a[k].on; alSet.elements[k + 'At'].value = a[k].at; if (AL[k]) alSet.elements[k + 'Mins'].value = a[k].mins; }
+  $('#alNoTemp').hidden = a.sensor;
+}
+alSet.onchange = async () => {
+  if (![...alSet.elements].every(i => i.reportValidity())) return;
+  const a = {};
+  for (const k in AL) a[k] = { on: alSet.elements[k + 'On'].checked, at: Number(alSet.elements[k + 'At'].value), ...(AL[k] && { mins: Number(alSet.elements[k + 'Mins'].value) }) };
+  msgSay();
+  try { alShow(await dockerApi('PUT', 'api/alerts', a, '')); } catch (e) { if (e.message !== 'Cancelled') msgSay(e.message); }
 };
 $('#msgMake').onclick = () => { msgUrl.value = 'https://ntfy.sh/homeport-' + [...crypto.getRandomValues(new Uint8Array(10))].map(n => (n % 36).toString(36)).join(''); msgUrl.focus(); };
 const msgSave = async url => {
   msgSay(); $('#msgGo').disabled = true;
-  try { await dockerApi('PUT', 'api/notify', { url }, ''); $('#msgDlg').close(); toast(T(url ? 'Saved. A test message is on its way.' : 'No more messages.'), true); } catch (e) { if (e.message !== 'Cancelled') msgSay(e.message); }
+  try { await dockerApi('PUT', 'api/notify', { url, ...(url && { kinds: { updates: msgForm.elements.updates.checked, weekly: msgForm.elements.weekly.checked } }) }, ''); $('#msgDlg').close(); toast(T(url ? 'Saved. A test message is on its way.' : 'No more messages.'), true); } catch (e) { if (e.message !== 'Cancelled') msgSay(e.message); }
   $('#msgGo').disabled = false;
 };
 msgForm.addEventListener('submit', e => { e.preventDefault(); msgSave(msgUrl.value.trim()); });
 $('#msgOff').onclick = () => msgSave('');
 
 /* a stack's Compose file, its changes shown before they are made */
-let ym = null; // { c, was, before }
+let ym = null; // { c, was, before, wasEnv: the .env as the server sent it, envBase: what its box started from, envBefore }
 // The lines of two texts, in order: [' ', line], ['-', line], ['+', line].
 function diff(a, b) {
   const x = a.split('\n'), y = b.split('\n'), head = [], tail = [];
@@ -3598,7 +4275,7 @@ function diff(a, b) {
 }
 const ymSay = e => { $('#ymErr').textContent = e || ''; $('#ymErr').hidden = !e; };
 function ymShow(changes) {
-  $('#ymText').hidden = $('#ymWas').hidden = changes; $('#ymDiff').hidden = $('#ymBack').hidden = !changes;
+  $('#ymText').hidden = $('#ymWas').hidden = changes; $('#ymVars').hidden = changes || ym.wasEnv === undefined; $('#ymDiff').hidden = $('#ymBack').hidden = !changes;
   if (!ym.before) $('#ymWas').hidden = true;
   $('#ymGo').textContent = T(changes ? 'Apply' : 'Show the changes');
   $('#ymNote').textContent = changes ? T('Containers whose part of the file changed are made again; a service taken out is removed. Volumes and folders stay. If the new file fails, the one from before is used again.')
@@ -3607,23 +4284,40 @@ function ymShow(changes) {
 async function openCompose(c) {
   let r;
   try { r = await dockerApi('GET', 'api/stacks/' + encodeURIComponent(c.stack), undefined, c.srv); } catch (e) { if (e.message !== 'Cancelled') toast(e.message); return; }
-  ym = { c, was: r.compose, before: r.before };
+  ym = { c, was: r.compose, before: r.before, wasEnv: r.env, envBase: r.env || '', envBefore: r.envBefore };
   $('#ymT').textContent = T('Compose file · {name}', { name: c.stack }); $('#ymText').value = r.compose;
+  $('#ymEnv').value = ym.envBase; $('#ymClear').hidden = !ym.envBase.includes('(hidden)');
+  $('#ymEnvHint').textContent = T('One NAME=value on a line, for a file that asks for them as ${NAME}. Values that look like passwords are hidden: left as they are, they stay the same.') + ((r.shared || []).length ? ' ' + T('The server\'s own variables are given too: {names}.', { names: r.shared.join(', ') }) : '');
   ymSay(); ymShow(false); $('#ymDlg').showModal(); $('#ymText').setSelectionRange(0, 0); $('#ymText').scrollTop = 0;
 }
-$('#ymWas').onclick = () => { $('#ymText').value = ym.before; $('#ymGo').click(); };
+$('#ymWas').onclick = () => {
+  $('#ymText').value = ym.before;
+  if (ym.envBefore != null) { $('#ymEnv').value = ym.envBefore; ym.envBase = ym.wasEnv; $('#ymClear').hidden = !(ym.envBefore + ym.wasEnv).includes('(hidden'); } // hidden again, both of them
+  $('#ymGo').click();
+};
+$('#ymClear').onclick = async () => {
+  ymSay();
+  try {
+    const r = await dockerApi('POST', `api/stacks/${encodeURIComponent(ym.c.stack)}/variables`, { text: $('#ymEnv').value }, ym.c.srv);
+    $('#ymEnv').value = r.text; ym.envBase = r.was; $('#ymClear').hidden = true; $('#ymEnv').focus();
+  } catch (e) { if (e.message !== 'Cancelled') ymSay(e.message); }
+};
+const diffNodes = (a, b) => {
+  const all = diff(a, b), near = all.map((_, i) => all.slice(Math.max(0, i - 3), i + 4).some(([k]) => k !== ' '));
+  return all.flatMap(([k, line], i) => near[i] ? [Object.assign(document.createElement(k === '+' ? 'ins' : k === '-' ? 'del' : 'span'), { textContent: k + ' ' + line })] : near[i - 1] ? [Object.assign(document.createElement('span'), { textContent: '…' })] : []);
+};
 $('#ymBack').onclick = () => { ymSay(); ymShow(false); $('#ymText').focus(); };
 $('#ymGo').onclick = async () => {
   const text = $('#ymText').value, go = $('#ymGo'), was = ym.was.replace(/\r\n/g, '\n'); // the box has only \n
+  const env = $('#ymEnv').value, envWas = ym.envBase.replace(/\r\n/g, '\n'), envNew = ym.wasEnv !== undefined && env !== envWas;
   ymSay();
   if (!$('#ymText').hidden) {
-    if (text === was) return ymSay(T('Nothing was changed yet.'));
-    const all = diff(was, text), near = all.map((_, i) => all.slice(Math.max(0, i - 3), i + 4).some(([k]) => k !== ' '));
-    $('#ymDiff').replaceChildren(...all.flatMap(([k, line], i) => near[i] ? [Object.assign(document.createElement(k === '+' ? 'ins' : k === '-' ? 'del' : 'span'), { textContent: k + ' ' + line })] : near[i - 1] ? [Object.assign(document.createElement('span'), { textContent: '…' })] : []));
+    if (text === was && !envNew) return ymSay(T('Nothing was changed yet.'));
+    $('#ymDiff').replaceChildren(...(text === was ? [] : diffNodes(was, text)), ...(envNew ? [Object.assign(document.createElement('b'), { textContent: T('Variables (.env)') }), ...diffNodes(envWas, env)] : []));
     ymShow(true); return go.focus();
   }
   go.disabled = true;
-  try { await dockerApi('POST', 'api/jobs', { kind: 'edit', body: { name: ym.c.stack, compose: text, was: ym.was } }, ym.c.srv); $('#ymDlg').close(); pollJobs(); }
+  try { await dockerApi('POST', 'api/jobs', { kind: 'edit', body: { name: ym.c.stack, compose: text, was: ym.was, ...(envNew && { env, wasEnv: ym.wasEnv }) } }, ym.c.srv); $('#ymDlg').close(); pollJobs(); }
   catch (e) { if (e.message !== 'Cancelled') ymSay(e.message); }
   go.disabled = false;
 };
@@ -3643,11 +4337,127 @@ rgForm.addEventListener('submit', async e => {
   $('#rgGo').disabled = false;
 });
 
+/* the variables of the server picked at the top, given to every stack on it */
+let vr = null; // { srv, was: as the server sent them, base: what the box started from, stacks: the ones asked about }
+const vrSay = e => { $('#vrErr').textContent = e || ''; $('#vrErr').hidden = !e; }, vrFail = e => { if (e.message !== 'Cancelled') vrSay(e.message); };
+function vrMode(stacks) {
+  vr.stacks = stacks;
+  $('#vrEdit').hidden = $('#vrUses').hidden = !!stacks;
+  $('#vrHint').textContent = stacks ? T('Saved. These stacks use what changed, and keep the values from before until they are made again: {names}.', { names: stacks.join(', ') })
+    : T('A Compose file asks for one as ${NAME}. A stack\'s own .env wins over these. Values that look like passwords are hidden: left as they are, they stay the same.');
+  $('#vrGo').textContent = T(stacks ? 'Make them again now' : 'Save');
+}
+$('#vrBtn').onclick = async () => {
+  let r;
+  try { r = await dockerApi('GET', 'api/variables', undefined, home()); } catch (e) { if (e.message !== 'Cancelled') toast(tooOld(e)); return; }
+  vr = { srv: home(), was: r.text, base: r.text };
+  $('#vrText').value = r.text; $('#vrClear').hidden = !r.text.includes('(hidden)');
+  $('#vrUses').replaceChildren(...Object.entries(r.uses).map(([k, list]) => listRow(vrFail)(k, list.length ? T('Used by {names}', { names: list.join(', ') }) : T('No stack uses it'))));
+  vrSay(); vrMode(null); $('#vrT').textContent = onSrv('Variables'); $('#vrDlg').showModal();
+};
+$('#vrClear').onclick = async () => {
+  vrSay();
+  try { const r = await dockerApi('POST', 'api/variables/shown', { text: $('#vrText').value }, vr.srv); $('#vrText').value = r.text; vr.base = r.was; $('#vrClear').hidden = true; $('#vrText').focus(); } catch (e) { vrFail(e); }
+};
+$('#vrForm').addEventListener('submit', async e => {
+  e.preventDefault(); vrSay(); $('#vrGo').disabled = true;
+  try {
+    if (vr.stacks) {
+      // asked first, as for Stop and Restart: the same button has just been Save
+      if (await ask(T('Make these stacks again now? Their containers restart: {names}.', { names: vr.stacks.join(', ') }), T('Make them again now'))) {
+        for (const name of vr.stacks) await dockerApi('POST', 'api/jobs', { kind: 'edit', body: { name, again: true } }, vr.srv);
+        $('#vrDlg').close(); pollJobs();
+      }
+    } else if ($('#vrText').value === vr.base.replace(/\r\n/g, '\n')) vrSay(T('Nothing was changed yet.'));
+    else {
+      const r = await dockerApi('PUT', 'api/variables', { text: $('#vrText').value, was: vr.was }, vr.srv);
+      if (r.stacks.length) { vrMode(r.stacks); $('#vrGo').focus(); } else { $('#vrDlg').close(); toast(T('Variables saved.'), true); }
+    }
+  } catch (x) { vrFail(x); }
+  $('#vrGo').disabled = false;
+});
+
+/* stacks made by something else, and a container written as a Compose file */
+let ad = null; // { srv, list: opened from the list, found, stack, compose, name }
+const adSay = e => { $('#adErr').textContent = e || ''; $('#adErr').hidden = !e; }, adFail = e => { if (e.message !== 'Cancelled') adSay(e.message); };
+const adAt = r => T(r.from === 'casaos' ? 'Found in the folder of CasaOS: {at}' : r.from === 'dockge' ? 'Found in the folder of Dockge: {at}' : 'Found at {at}', r);
+const adWhy = d => T({
+  unset: 'The variable {name} had a value where the stack was started, and is empty in this file.',
+  new: '{service}: is in the file, but does not run. Applying the file would start it.',
+  gone: '{service}: runs, but is not in the file. Applying the file would remove it.',
+  image: '{service}: runs {was}, and the file says {now}.',
+  folder: !d.now ? '{service}: {into} is kept in {was}, and the file does not have it.' : !d.was ? '{service}: the file puts {now} at {into}, and the container has nothing there.' : '{service}: {into} is kept in {was}, and the file says {now}.',
+  ports: '{service}: the ports are {was}, and the file says {now}.',
+  env: '{service}: the file has other values for {names}.',
+  start: '{service}: the file has other settings for {names}.',
+}[d.what] || d.what, { ...d, was: d.was || T('none'), now: d.now || T('none'), names: (d.names || []).join(', ') });
+function adMode(mode, title, hint) {
+  adSay(); $('#adT').textContent = title; $('#adHint').textContent = hint;
+  $('#adList').hidden = mode !== 'list'; $('#adAll').hidden = mode !== 'list' || !ad.found.some(x => x.at);
+  $('#adText').hidden = mode === 'list'; $('#adDiff').hidden = $('#adGo').hidden = mode !== 'look';
+  $('#adSave').hidden = mode !== 'run'; $('#adBack').hidden = mode !== 'look' || !ad.list;
+  if (mode !== 'list') { $('#adText').value = ad.compose; $('#adText').scrollTop = 0; }
+  if (!$('#adDlg').open) $('#adDlg').showModal();
+}
+async function adList(srv) {
+  const found = await dockerApi('GET', 'api/stacks', undefined, srv);
+  ad = { srv, list: true, found };
+  $('#adList').replaceChildren(...found.map(x => listRow(adFail)(x.name, [T('{running} of {total} running', x), x.at ? adAt(x) : T('No Compose file was found on the server')].join(' · '), ...x.at ? [[T('Manage this stack…'), () => adLook(srv, x.name)]] : [])));
+  adMode('list', T('Stacks from elsewhere') + (several() ? ' · ' + srvName(srv) : ''), found.length
+    ? T('These stacks were started by something else: the compose command, Portainer, CasaOS or Dockge. Homeport can take a copy of their Compose file and change them from here. Taking one over stops and starts nothing.')
+    : T('Nothing to take over: Homeport has the Compose file of every stack on this server.'));
+}
+async function adLook(srv, stack) {
+  const r = await dockerApi('POST', `api/stacks/${encodeURIComponent(stack)}/adopt`, {}, srv);
+  ad = { found: [], ...ad, srv, stack, compose: r.compose };
+  $('#adDiff').replaceChildren(...r.differs.map(d => Object.assign(document.createElement('li'), { textContent: adWhy(d) })));
+  adMode('look', T('Manage {name} from here', { name: stack }), adAt(r) + '. ' + (r.differs.length
+    ? T('Variables are written out in it, and folders are the server\'s own paths. It is not the same as what runs now: taking it over changes nothing, but the first time you apply the file, this changes too:')
+    : T('Variables are written out in it, and folders are the server\'s own paths. It matches what runs now. Taking it over changes nothing; after that you can edit it from the stack\'s menu.')));
+  $('#adGo').focus();
+}
+const adTake = (srv, stack, was) => dockerApi('POST', `api/stacks/${encodeURIComponent(stack)}/adopt`, { was }, srv);
+$('#adBtn').onclick = () => adList(home()).catch(e => { if (e.message !== 'Cancelled') toast(tooOld(e)); });
+$('#adBack').onclick = () => adList(ad.srv).catch(adFail);
+$('#adGo').onclick = async () => {
+  const go = $('#adGo'), { srv, stack, list } = ad;
+  go.disabled = true;
+  try {
+    await adTake(srv, stack, ad.compose);
+    toast(T('Homeport now has the Compose file of {name}', { name: stack }), true); stale(); pollContainers();
+    if (list) await adList(srv); else $('#adDlg').close();
+  } catch (e) { adFail(e); }
+  go.disabled = false;
+};
+// Every stack whose file matches what runs; the others are left to be looked at one by one.
+$('#adAll').onclick = async () => {
+  const all = $('#adAll'), { srv, found } = ad, done = [], left = [];
+  all.disabled = true;
+  try {
+    for (const x of found.filter(x => x.at)) {
+      try { const r = await dockerApi('POST', `api/stacks/${encodeURIComponent(x.name)}/adopt`, {}, srv); if (r.differs.length) left.push(x.name); else { await adTake(srv, x.name, r.compose); done.push(x.name); } }
+      catch (e) { if (e.message === 'Cancelled') throw e; left.push(x.name); }
+    }
+    stale(); pollContainers(); await adList(srv);
+    toast([done.length && T('Taken over: {names}.', { names: done.join(', ') }), left.length && T('Left for you to look at, one by one: {names}.', { names: left.join(', ') })].filter(Boolean).join(" "), !left.length);
+  } catch (e) { adFail(e); }
+  all.disabled = false;
+};
+async function adRun(c) {
+  let r;
+  try { r = await dockerApi('GET', `api/containers/${c.id}/compose`, undefined, c.srv); } catch (e) { if (e.message !== 'Cancelled') toast(tooOld(e)); return; }
+  ad = { srv: c.srv, compose: r.compose, name: r.name, found: [] };
+  adMode('run', T('{name} as a Compose file', { name: r.name }), T('What this container runs with, written as a Compose file. Nothing was changed. To make it a stack: save the file, uninstall the container (its folders and volumes are kept), then install the file as a stack.')
+    + (r.left.length ? ' ' + T('The file cannot say: {list}.', { list: r.left.join(', ') }) : ''));
+}
+$('#adSave').onclick = () => saveAs(new Blob([ad.compose], { type: 'text/yaml' }), `${ad.name}.compose.yaml`);
+
 /* activity */
-const EVENT = { install: '{name} installed', container: '{name} installed', stack: '{name} installed', edit: 'Compose file of {name} changed', update: 'Update of {name} started', updated: '{name} updated by itself', failed: 'Failed: {name}', move: '{name} moved to another server', backup: 'Backup of {name} started', restore: '{name} restored from a backup',
-  start: '{name} started', stop: '{name} stopped', restart: '{name} restarted', uninstall: '{name} uninstalled', settings: 'Settings of {name} changed', shell: 'Terminal opened in {name}', file: 'File saved in {name}', space: 'Unused images, volumes or networks deleted', lan: 'Home network made for containers',
-  schedule: 'Update times changed', plan: 'Backup times of {name} changed', 'backup-gone': 'Backup deleted: {name}', tiles: 'Tiles, title or wallpaper changed', messages: 'Messages changed', https: 'HTTPS and names changed', 'https-off': 'HTTPS turned off', server: 'Server added: {name}', 'server-gone': 'Server removed: {name}',
-  key: 'Key made for {name}', 'key-gone': 'Key of {name} removed', registry: 'Signed in to the registry {name}', 'registry-gone': 'Signed out of the registry {name}', two: 'Codes from the phone turned on', 'two-off': 'Codes from the phone turned off', look: 'Password for looking changed', 'look-off': 'Password for looking turned off', signin: 'Signed in', refused: 'Wrong password', ai: '{name}' };
+const EVENT = { install: '{name} installed', container: '{name} installed', stack: '{name} installed', edit: 'Compose file of {name} changed', adopt: 'Compose file of {name} taken over', variables: 'Variables of the server changed', 'variables-seen': 'Hidden variables of the server shown', 'env-seen': 'Hidden variables of {name} shown', update: 'Update of {name} started', updated: '{name} updated by itself', failed: 'Failed: {name}', move: '{name} moved to another server', backup: 'Backup of {name} started', drill: 'Restore test of {name} started', restore: '{name} restored from a backup',
+  start: '{name} started', stop: '{name} stopped', restart: '{name} restarted', healed: '{name} restarted by itself: its health check failed', uninstall: '{name} uninstalled', settings: 'Settings of {name} changed', shell: 'Terminal opened in {name}', file: 'File saved in {name}', space: 'Unused images, volumes or networks deleted', clean: 'Weekly clean-up of old images changed', cleaned: 'Old unused images deleted: {name}', lan: 'Home network made for containers',
+  schedule: 'Update times changed', plan: 'Backup times of {name} changed', 'backup-gone': 'Backup deleted: {name}', tiles: 'Tiles, title or wallpaper changed', messages: 'Messages changed', alerts: 'What to send messages about changed', https: 'HTTPS and names changed', 'https-off': 'HTTPS turned off', server: 'Server added: {name}', 'server-gone': 'Server removed: {name}',
+  policy: 'What {name} does with newer versions changed', key: 'Key made for {name}', 'key-gone': 'Key of {name} removed', registry: 'Signed in to the registry {name}', 'registry-gone': 'Signed out of the registry {name}', two: 'Codes from the phone turned on', 'two-off': 'Codes from the phone turned off', look: 'Password for looking changed', 'look-off': 'Password for looking turned off', signin: 'Signed in', refused: 'Wrong password', ai: '{name}',
+  'self-backup': 'Homeport\'s settings backed up', 'self-restore': 'Homeport\'s settings restored from a file', 'self-plan': 'Backup of Homeport\'s settings changed', 'self-gone': 'Backup of Homeport\'s settings deleted: {name}' };
 $('#evBtn').onclick = async () => {
   let list;
   try { list = await dockerApi('GET', 'api/events', undefined, home()); } catch (e) { if (e.message !== 'Cancelled') toast(tooOld(e)); return; }

@@ -62,8 +62,10 @@ function writeJson(file, v, mode) {
 }
 // Apps that update themselves: container names, kept apart from the page's config.
 const AUTO = path.join(DATA, 'auto-update.json');
-const readAuto = () => { try { const a = JSON.parse(fs.readFileSync(AUTO, 'utf8')); return Array.isArray(a) ? a.filter(n => typeof n === 'string') : []; } catch { return []; } };
-const writeAuto = names => writeJson(AUTO, names);
+const readNames = file => { try { const a = JSON.parse(fs.readFileSync(file, 'utf8')); return Array.isArray(a) ? a.filter(n => typeof n === 'string') : []; } catch { return []; } };
+const readAuto = () => readNames(AUTO), writeAuto = names => writeJson(AUTO, names);
+// Apps that are restarted when their own health check fails: container names too.
+const HEAL = path.join(DATA, 'auto-heal.json');
 // When updates are looked for: every day at `time` on the server's clock, if `check`. Then `auto` says which
 // containers update by themselves: 'chosen' (ticked in their settings), 'all', or 'none'.
 const SCHED = path.join(DATA, 'update-schedule.json');
@@ -72,32 +74,78 @@ const validSched = s => !!s && typeof s.check === 'boolean' && /^([01]\d|2[0-3])
 const readSched = () => { try { const s = JSON.parse(fs.readFileSync(SCHED, 'utf8')); if (validSched(s)) return { ...SCHED_DEFAULT, ...s }; } catch {} return SCHED_DEFAULT; };
 // The last check, for the page's Update buttons: { t, images }; and the last automatic updates: [{ name, ok, message, t }].
 let lastCheck = null, autoLast = [], autoDay = '';
+// What each app does when a newer version (another tag) comes out, kept apart from the names above so an older Homeport
+// still reads those: { container: { policy, delay, skip, seen } }. Without an entry an app is only told about, as before.
+// policy: 'tell', 'patch' (1.2.x by itself), 'minor' (1.x), 'all', or 'never' (nothing by itself, its own tag's newer image
+// included); delay: days a version must have been out, as far as Homeport saw; skip: a tag not offered; seen: { what: since }.
+const POLICY = path.join(DATA, 'update-policy.json'), POLICIES = ['tell', 'patch', 'minor', 'all', 'never'], TAG = /^\w[\w.-]{0,127}$/;
+const validPolicy = p => !!p && POLICIES.includes(p.policy) && Number.isInteger(p.delay) && p.delay >= 0 && p.delay <= 90 && (p.skip === undefined || typeof p.skip === 'string' && TAG.test(p.skip));
+function readPolicies() {
+  const all = readObj(POLICY, {}), ok = {};
+  for (const [name, p] of Object.entries(all && typeof all === 'object' ? all : {})) if (validPolicy(p)) ok[name] = { policy: p.policy, delay: p.delay, ...(p.skip && { skip: p.skip }), ...(p.seen && typeof p.seen === 'object' && { seen: p.seen }) };
+  return ok;
+}
+const POLICY_NONE = { policy: 'tell', delay: 0 };
+function setPolicy(name, change) {
+  const all = readPolicies(), p = { ...POLICY_NONE, ...all[name], ...change };
+  if (!p.skip) delete p.skip;
+  if (!p.delay) delete p.seen;
+  if (p.policy === 'tell' && !p.delay && !p.skip) delete all[name]; else all[name] = p;
+  writeJson(POLICY, all);
+  return all;
+}
+// What the daily check does with one app. p: its policy; v: newerOf() of its tag; same: the newer image of its own tag is
+// to be taken (ticked, and not gone back from), digest: which one that is. Gives { to } a tag to move to, or { same },
+// or neither; and seen, since when what it would take is known to wait, for the days of delay.
+function autoStep(p, v, same, digest, now) {
+  p = p || POLICY_NONE;
+  const to = v && { patch: v.patch, minor: v.minor, all: v.major }[p.policy] || null, what = p.policy === 'never' ? null : to || same && digest || null;
+  if (!what) return { seen: {} };
+  const since = Math.min(+(p.seen || {})[what] || now, now), seen = { [what]: since };
+  return now - since < p.delay * 86400e3 ? { seen } : { seen, ...(to ? { to } : { same: true }) };
+}
+// Whether the daily check leaves an app's tag as it is: Homeport itself; a stack whose Compose file Homeport cannot write
+// the tag in (fixed); and a stack with something stopped in it, because writing the tag brings the whole stack up, and
+// what was stopped on purpose would run in the morning. list: the containers as sampled.
+const tagStays = (c, list) => !!(c.self || c.stack && (c.fixed || list.some(x => x.stack === c.stack && x.state !== 'running' && !x.done)));
 async function autoUpdate() {
-  const s = readSched(), names = readAuto();
-  const up = await updates(), out = [];
+  const s = readSched(), names = readAuto(), pol = readPolicies(), seen = {};
+  const up = await updates(), out = [], taking = []; // taking: the apps that take what waits by themselves, tonight or once their days are over
   lastCheck = { t: Date.now(), images: up };
-  if (s.auto === 'none') return;
+  if (s.auto === 'none') return tellUpdates(up, []);
   while (jobsRunning) await new Promise(r => setTimeout(r, 5000)); // a backup has its containers stopped, or an install is under way
   jobsRunning = true; // and none starts meanwhile
   try {
     // Homeport last: its helper stops it, which would cut off whatever came after.
-    const back = new Set(); // stacks put back whole: their containers are other ones now
-    for (const c of (await containers()).sort((a, b) => isSelf(a.id) - isSelf(b.id))) {
-      if (back.has(c.stack)) continue;
-      if (s.auto === 'chosen' && !names.includes(c.name) || up[c.image] !== true) continue;
-      if ((readObj(STAY, {})[c.name] || []).some(d => d.endsWith('@' + newest.get(c.image)))) continue; // the user went back from this very version
-      try { await updateApp(c.id); out.push({ name: c.name, ok: true, t: Date.now() }); note(null, 'updated', c.name); }
+    const back = new Set(), moved = new Set(); // stacks put back whole, or moved to another tag: their containers are other ones now
+    for (const was of (await containers()).sort((a, b) => isSelf(a.id) - isSelf(b.id))) {
+      if (back.has(was.stack)) continue;
+      // compose made anew every service that names the image: they are found by name, as they are now
+      const list = moved.has(was.stack) ? await resample().then(containers) : null, c = list ? list.find(x => x.name === was.name) : was;
+      if (!c) continue;
+      const same = (s.auto === 'all' || names.includes(c.name)) && up[c.image] === true
+        && !(readObj(STAY, {})[c.name] || []).some(d => d.endsWith('@' + newest.get(c.image))); // the user went back from this very version
+      const p = pol[c.name], step = autoStep(p, tagStays(c, list || latest || []) ? null : versionOf(c.image, (p || {}).skip), same, newest.get(c.image), Date.now());
+      if (p && p.delay && Object.keys(step.seen).length) seen[c.name] = step.seen; // nothing to see tonight (the registry may not have answered): the days already waited stay
+      if (Object.keys(step.seen).length) taking.push(c.name);
+      if (!step.to && !step.same) continue;
+      try { await updateApp(c.id, step.to ? { body: { tag: step.to } } : {}); out.push({ name: c.name, ok: true, t: Date.now() }); note(null, 'updated', c.name); if (step.to && c.stack) moved.add(c.stack); }
       catch (e) { if (e.ran && c.stack) back.add(c.stack); out.push({ name: c.name, ok: false, message: e.message, t: Date.now() }); note(null, 'failed', `${c.name}: ${e.message}`); notify(`${c.name} was not updated`, e.message); }
     }
   } finally { jobsRunning = false; runJobs(); }
+  const now = readPolicies(); // read again: a version that did not work was set to be skipped meanwhile
+  for (const [name, since] of Object.entries(seen)) if (now[name] && now[name].delay) now[name].seen = since;
+  if (Object.keys(seen).length) writeJson(POLICY, now);
   autoLast = out;
   if (out.length) await resample();
+  await tellUpdates(up, taking);
 }
 // Once a day, in the 10 minutes after the set time: a restart later in the day doesn't run it again.
 // The server's clock: UTC in the container unless TZ is set, which is why the page shows it next to the setting.
 const clock = d => d.toTimeString().slice(0, 5);
 function autoTick() {
   const s = readSched(), now = new Date(), day = now.toDateString();
+  weekTick(now);
   if (!s.check || !due(s.time, now) || autoDay === day) return;
   autoDay = day;
   autoUpdate().catch(e => console.error('auto-update failed:', e.message));
@@ -407,7 +455,7 @@ async function addServer(b) {
 
 // Passes one of the page's requests to another server. Its password goes along only when the request carries this
 // Homeport's own; without it, that server answers as it would to anyone (and asks for a password where it needs one).
-const FORWARD = /^\/api\/on\/([a-f0-9]{8})(\/api\/(?:containers|updates|history|jobs|pulls|image-info|networks|lan-guess|auto|backups|restore|stacks|stats|found|space|devices|registries|events)(?:[/?].*)?)$/;
+const FORWARD = /^\/api\/on\/([a-f0-9]{8})(\/api\/(?:containers|updates|history|jobs|pulls|image-info|networks|lan-guess|auto|backups|self-backup|restore|stacks|stats|found|space|devices|registries|events|variables|release-notes)(?:[/?].*)?)$/;
 const LOOKS = /^\/api\/(containers|updates|history|jobs|pulls|networks|auto|stats|found)(\?|$)/;
 async function forward(req, res, id, path) {
   const s = readServers().find(x => x.id === id);
@@ -467,10 +515,10 @@ function docker(method, path, body, raw, more) {
         if (res.statusCode < 400) return resolve(raw ? buf : out);
         let msg = buf.toString('utf8');
         try { msg = JSON.parse(msg).message; } catch {}
-        reject(httpError(res.statusCode === 404 ? 404 : 502, msg || `Docker error ${res.statusCode}`));
+        reject(Object.assign(httpError(res.statusCode === 404 ? 404 : 502, msg || `Docker error ${res.statusCode}`), { docker: true })); // so a caller can tell Docker's trouble from an app's
       });
     });
-    req.on('error', () => reject(httpError(503, 'Docker is not reachable. Is it running, and is the Docker socket mounted?')));
+    req.on('error', () => reject(Object.assign(httpError(503, 'Docker is not reachable. Is it running, and is the Docker socket mounted?'), { docker: true })));
     req.end(data);
   });
 }
@@ -490,11 +538,24 @@ const sample = () => sampling ||= takeSample().finally(() => { sampling = null; 
 // After a change, wait out any reading that started before it, then take a fresh one.
 const resample = async () => { await sampling; return sample(); };
 
+// Whether a container that ended with code 0 was to run once, like a stack's setup job, and was not stopped by someone:
+// Docker does not start it again, and either another service of its stack waits for it to end well, or it ran for less
+// than ten minutes. x: Docker's inspect of it; all: Docker's list.
+// ponytail: a longer job that nothing waits for reads "Stopped", and a service stopped in its first ten minutes "Finished".
+function ranOnce(x, all) {
+  const l = (x.Config || {}).Labels || {}, stack = l['com.docker.compose.project'], service = l['com.docker.compose.service'], s = x.State || {};
+  if (['always', 'unless-stopped'].includes(((x.HostConfig || {}).RestartPolicy || {}).Name)) return false;
+  const waited = !!stack && !!service && all.some(c => (c.Labels || {})['com.docker.compose.project'] === stack
+    && String((c.Labels || {})['com.docker.compose.depends_on'] || '').split(',').some(d => d.startsWith(service + ':service_completed_successfully')));
+  return waited || Date.parse(s.FinishedAt) - Date.parse(s.StartedAt) < 600e3;
+}
+// Homeport's own helpers, which come and go: no app of the user's, also when one has an app's folders for a while.
+const ownHelp = c => ['homeport.door', 'homeport.backup', 'homeport.move', 'homeport.drill'].some(l => (c.Labels || {})[l]);
 async function takeSample() {
   const t = Date.now();
   push(hist.host, [t, cpuLoad * 100, os.totalmem() - os.freemem(), temperature()]);
   let list;
-  try { list = JSON.parse(await docker('GET', '/containers/json?all=1')).filter(c => !['homeport.door', 'homeport.backup', 'homeport.move'].some(l => (c.Labels || {})[l])); latestErr = null; } // its own helpers come and go
+  try { list = JSON.parse(await docker('GET', '/containers/json?all=1')).filter(c => !ownHelp(c)); latestErr = null; }
   catch (e) { latest = null; latestErr = e; return; }
   const way = await hostWay();
   const lanNets = new Set(await docker('GET', '/networks').then(JSON.parse).then(ns => ns.filter(n => LAN_DRIVERS.includes(n.Driver)).map(n => n.Name)).catch(() => []));
@@ -516,6 +577,9 @@ async function takeSample() {
       service: (c.Labels || {})['com.docker.compose.service'], file: !!stackOf && STACK.test(stackOf) && fs.existsSync(stackFile(stackOf)) || undefined, before: before[stackOf ? 's-' + stackOf : 'c-' + (c.Names[0] || '').slice(1)] ? true : undefined, // can go back to before its update
       ports: [...new Set((c.Ports || []).filter(p => p.PublicPort).map(p => p.PublicPort))], // the page matches tiles to containers by these
       inside: Object.fromEntries((c.Ports || []).filter(p => p.PublicPort && p.Type === 'tcp').map(p => [p.PublicPort, p.PrivatePort])) };
+    if (stackOf && fixedTag(o.name, c.Image, stackOf, stackText(stackOf))) o.fixed = true; // its tag cannot be moved from here
+    // One that was to run once and ended well is done, not stopped. ponytail: asked again at every sample, they are few.
+    if (c.State === 'exited' && /^Exited \(0\)/.test(c.Status) && !meant.has(o.name)) o.done = await inspect(c.Id).then(x => ranOnce(x, list), () => false) || undefined;
     if (c.State !== 'running') return o;
     // A container that stops meanwhile just has no numbers.
     const s = await docker('GET', `/containers/${c.Id}/stats?stream=false&one-shot=true`).then(JSON.parse).catch(() => null);
@@ -536,7 +600,8 @@ async function takeSample() {
   }));
   prevRaw = raw;
   push(hist.total, [t, cpu, mem]);
-  watchApps(latest, t);
+  watchRules(latest, t);
+  await watchApps(latest, t);
   for (const id of hist.ct.keys()) if (!list.some(c => c.Id === id)) hist.ct.delete(id);
 }
 
@@ -721,8 +786,160 @@ async function updates(only = []) {
       newest.set(image, remote.Descriptor.digest);
       return !(local.RepoDigests || []).some(d => d.endsWith('@' + remote.Descriptor.digest));
     } catch { return null; }
-  }));
+  }).concat(images.map(tagsOf)));
   return Object.fromEntries(images.map((im, i) => [im, res[i]]));
+}
+
+/* newer versions: other tags of the same image */
+// An image's name in parts: the registry it is signed in to under (at), where that answers (host), its repository there,
+// the name without its tag, and the tag. null when it is named by a digest or an id: there is no tag to compare.
+function refParts(image) {
+  if (typeof image !== 'string' || !IMAGE.test(image) || image.includes('@') || /^sha256:|^[a-f0-9]{12,64}$/.test(image)) return null;
+  const [, name, tag = 'latest'] = image.match(/^(.+?)(?::([^:/]+))?$/), at = registryOf(name), hub = at === HUB;
+  const rest = hub ? name.replace(/^docker\.io\//, '') : name.slice(name.indexOf('/') + 1), repo = hub && !rest.includes('/') ? 'library/' + rest : rest;
+  const host = hub ? 'registry-1.docker.io' : at.toLowerCase(), part = '[a-z0-9]+(?:[._-]+[a-z0-9]+)*';
+  if (!new RegExp(`^${part}(?:/${part})*$`).test(repo) || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/.test(host) || !TAG.test(tag)) return null;
+  return { at, host, repo, name, tag };
+}
+// A tag read as a version: 1.2.3, v1.2, 1.2.3-alpine. Its shape (the v, two or three numbers, the flavour after them) must
+// be the same for two tags to be compared. Anything else is not read: latest, one number alone, a build like 1.2.3-ls45
+// or a pre-release like 1.3.0-rc1, where nobody can say from the name which is newer.
+function version(tag) {
+  const m = /^(v?)(\d{1,9})\.(\d{1,9})(?:\.(\d{1,9}))?((?:-[a-zA-Z]+)*)$/.exec(tag);
+  return m && { shape: `${m[1]}|${m[4] === undefined ? 2 : 3}|${m[5]}`, n: [+m[2], +m[3], +(m[4] || 0)] };
+}
+// The newest tags after `tag` among the registry's: patch (same 1.2), minor (same 1, fixes included), major (of all).
+// null when the tag is not a version. skip: a version not wanted. Neither it nor an older one is given, or skipping the
+// newest would only bring the one before it, and skipping that the first again. Only where it belongs, though: with
+// 2.0.0 skipped, the fixes of 1.2 and what is new in 1 still come.
+// ponytail: one skipped version an app; 2.0.0 skipped after 1.2.10 brings 1.2.10 back for "fixes only". A list if that is met.
+function newerOf(tag, tags, skip) {
+  const me = version(tag), top = {}, best = { tag, patch: null, minor: null, major: null }, cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  if (!me) return null;
+  const no = skip && version(skip), cut = no && no.shape === me.shape ? { major: true, minor: no.n[0] === me.n[0], patch: no.n[0] === me.n[0] && no.n[1] === me.n[1] } : {};
+  for (const t of tags) {
+    const v = version(t);
+    if (!v || v.shape !== me.shape || cmp(v.n, me.n) <= 0) continue;
+    for (const k of ['major', ...(v.n[0] !== me.n[0] ? [] : ['minor', ...(v.n[1] !== me.n[1] ? [] : ['patch'])])]) if (!(cut[k] && cmp(v.n, no.n) <= 0) && (!top[k] || cmp(v.n, top[k]) > 0)) { top[k] = v.n; best[k] = t; }
+  }
+  return best;
+}
+// Where a registry that answered 401 wants a token asked for, from its WWW-Authenticate header. The address is the
+// registry's word, so only https is taken; what is asked for (to read this repository) is ours, not the header's.
+function tokenUrl(header, repo) {
+  if (typeof header !== 'string' || !/^bearer\s/i.test(header)) return null;
+  const p = Object.fromEntries([...header.matchAll(/(\w+)="([^"]*)"/g)].map(m => [m[1].toLowerCase(), m[2]]));
+  let u;
+  try { u = new URL(p.realm); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password) return null;
+  if (p.service) u.searchParams.set('service', p.service);
+  u.searchParams.set('scope', `repository:${repo}:pull`);
+  return u.href;
+}
+// The next page of a list of tags, from the Link header: on the same registry, or none.
+function nextPage(link, url) {
+  const m = typeof link === 'string' && /<([^>]{1,2000})>\s*;\s*rel="?next"?/i.exec(link);
+  if (!m) return null;
+  let u;
+  try { u = new URL(m[1], url); } catch { return null; }
+  return u.origin === new URL(url).origin && u.pathname.startsWith('/v2/') ? u.href : null;
+}
+// Docker does not pass on a registry's list of tags, so Homeport asks the registry itself, signed in as Docker would be.
+// ponytail: https only, so a registry Docker was told to reach without it gives "cannot tell".
+async function fetchTags({ at, host, repo }) {
+  const { auth } = readRegistries()[at] || {}, basic = auth ? { Authorization: 'Basic ' + auth } : {}, tags = [];
+  const get = (url, headers) => fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'homeport', ...headers }, signal: AbortSignal.timeout(10e3) });
+  // what comes back is somebody else's: no more than 8 MB a page is read
+  const json = async r => { const parts = []; let n = 0; for await (const c of r.body) { if ((n += c.length) > 8 << 20) throw new Error('the answer is too long'); parts.push(c); } return JSON.parse(Buffer.concat(parts).toString()); };
+  let headers = {};
+  for (let url = `https://${host}/v2/${repo}/tags/list?n=1000`, page = 0; url && page < 30 && tags.length < 30000; page++) {
+    let r = await get(url, headers);
+    if (r.status === 401 && !page) {
+      const said = r.headers.get('www-authenticate') || '', ask = tokenUrl(said, repo);
+      if (r.body) await r.body.cancel();
+      if (ask) {
+        const t = await get(ask, basic), j = t.ok ? await json(t) : {}, token = j && (j.token || j.access_token);
+        if (typeof token !== 'string' || !/^[\w.~+/=-]{1,8000}$/.test(token)) throw new Error('no token');
+        headers = { Authorization: 'Bearer ' + token };
+      } else if (/^basic\s/i.test(said) && auth) headers = basic;
+      else throw new Error('it wants a sign-in');
+      r = await get(url, headers);
+    }
+    if (!r.ok) throw new Error(`${host} answered ${r.status}`);
+    const j = await json(r);
+    if (!j || !Array.isArray(j.tags)) throw new Error('no list of tags');
+    tags.push(...j.tags.filter(t => typeof t === 'string' && TAG.test(t)));
+    url = nextPage(r.headers.get('link'), url);
+  }
+  return tags;
+}
+// Asked at most once an hour for each repository (ten minutes when it did not answer). ponytail: in memory, lost at a restart.
+const tagLists = new Map(); // host/repo -> { t, tags, or null when the registry did not give them }
+async function tagsOf(image) {
+  const p = refParts(image), key = p && `${p.host}/${p.repo}`, kept = tagLists.get(key);
+  if (!p || !version(p.tag) || kept && Date.now() - kept.t < (kept.tags ? 36e5 : 6e5)) return;
+  tagLists.set(key, { t: Date.now(), tags: await fetchTags(p).catch(e => { console.error(`versions of ${key}: ${(e.cause || e).message}`); return null; }) });
+}
+// What is known of an image's versions without asking anyone: newerOf() from the last list, { why: 'tag' } when its tag
+// is not a version, { why: 'registry' } when the registry did not give its list, nothing when it was not asked yet.
+function versionOf(image, skip) {
+  const p = refParts(image);
+  if (!p || !version(p.tag)) return null;
+  const kept = tagLists.get(`${p.host}/${p.repo}`);
+  return kept && kept.tags ? newerOf(p.tag, kept.tags, skip) : null;
+}
+// For the page, by container: { tag, to, big } (to: the newest version not skipped, null when it runs it; big: a new major one),
+// or { why } when Homeport cannot tell. Homeport itself is left out: it changes its own tag nowhere.
+function shownVersions(list, pol) {
+  const out = {};
+  for (const c of list) {
+    const p = !c.self && refParts(c.image), kept = p && tagLists.get(`${p.host}/${p.repo}`);
+    if (!p) continue;
+    if (!version(p.tag)) out[c.name] = { why: 'tag', tag: p.tag };
+    else if (kept && !kept.tags) out[c.name] = { why: 'registry', tag: p.tag };
+    else if (kept) { const v = newerOf(p.tag, kept.tags, (pol[c.name] || {}).skip); out[c.name] = { tag: p.tag, to: v.major || v.minor || v.patch, big: !!v.major && v.major !== v.minor }; }
+  }
+  return out;
+}
+
+// Where an image says it comes from, read from its labels, which whoever built the image wrote: the page of its source,
+// the GitHub repository when it is one (owner/name), and the version it holds. Nothing of it is trusted as it stands.
+const OCI = 'org.opencontainers.image.';
+function sourceOf(labels) {
+  const l = labels && typeof labels === 'object' ? labels : {}, str = k => typeof l[OCI + k] === 'string' ? l[OCI + k].trim() : '';
+  const version = /^[\w.+-]{1,60}$/.test(str('version')) ? str('version') : '', none = { url: '', repo: '', version };
+  let u;
+  try { u = new URL(str('source') || str('url')); } catch { return none; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.href.length > 500) return none;
+  const m = /^(www\.)?github\.com$/.test(u.hostname) && u.pathname.match(/^\/([a-z\d][a-z\d-]{0,38})\/([\w.-]{1,100}?)(\.git)?(\/.*)?$/i);
+  const repo = m && !/^\.+$/.test(m[2]) ? `${m[1]}/${m[2]}` : '';
+  return { url: repo ? `https://github.com/${repo}` : u.origin + u.pathname, repo, version };
+}
+// The page where to read what changed: the releases on GitHub, or else the source's own page.
+const notesLink = labels => { const s = sourceOf(labels); return s.repo ? s.url + '/releases' : s.url; };
+// What to show from GitHub's list of releases (newest first): those after the version that runs, when it is among them
+// (since), or else the newest three. Pre-releases are left out. The texts are other people's: cut to size, shown as text.
+function notesOf(list, version) {
+  const cut = (v, n) => typeof v !== 'string' ? '' : v.length > n ? v.slice(0, n) + '…' : v, bare = v => v.replace(/^v/i, '');
+  const all = (Array.isArray(list) ? list : []).filter(r => r && typeof r === 'object' && typeof r.tag_name === 'string' && r.tag_name && !r.draft);
+  const at = version ? all.findIndex(r => bare(r.tag_name) === bare(version)) : -1;
+  return { since: at >= 0, notes: (at >= 0 ? all.slice(0, at) : all).filter(r => r.prerelease !== true).slice(0, at >= 0 ? 5 : 3).map(r => ({
+    tag: cut(r.tag_name, 100), name: cut(r.name, 200), date: typeof r.published_at === 'string' && !isNaN(Date.parse(r.published_at)) ? r.published_at : '', text: cut(r.body, 6000).replace(/\r/g, '').trim(),
+  })) };
+}
+// GitHub answers 60 questions an hour from one address when nobody signs in, so it is asked only when someone wants to read,
+// and what it said is kept for an hour (ten minutes when it did not answer). ponytail: in memory, lost at a restart.
+const relNotes = new Map(); // owner/name -> { t, list }
+async function releaseNotes(image) {
+  if (!(await containers()).some(c => c.image === image)) throw httpError(404, 'No container here runs this image');
+  const labels = (JSON.parse(await docker('GET', `/images/${withTag(image)}/json`)).Config || {}).Labels, { repo, version } = sourceOf(labels);
+  let kept = relNotes.get(repo);
+  if (repo && (!kept || Date.now() - kept.t > (kept.list ? 36e5 : 6e5))) {
+    const list = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'homeport' }, signal: AbortSignal.timeout(10e3) })
+      .then(r => r.ok ? r.json() : null).catch(() => null); // no internet, as on many a NAS, or the limit: the page then shows the link alone
+    relNotes.set(repo, kept = { t: Date.now(), list: Array.isArray(list) ? list : null });
+  }
+  return { link: notesLink(labels), repo, version, failed: !!repo && !kept.list, ...notesOf(kept && kept.list, version) };
 }
 
 // Homeport's own container: Docker mounts its id's hostname file on /etc/hostname. The hostname alone is not enough:
@@ -759,7 +976,10 @@ function portable(c, old) {
   for (const k of ['Cmd', 'Entrypoint', 'WorkingDir', 'User', 'Healthcheck', 'StopSignal']) if (same(cfg[k], old[k])) delete cfg[k];
   cfg.Env = (cfg.Env || []).filter(e => !(old.Env || []).includes(e));
   cfg.Labels = Object.fromEntries(Object.entries(cfg.Labels || {}).filter(([k, v]) => (old.Labels || {})[k] !== v));
-  if (c.Id.startsWith(cfg.Hostname)) delete cfg.Hostname;
+  // with the server's own names (--uts host) the hostname is the server's, and Docker refuses it said again
+  if (c.Id.startsWith(cfg.Hostname) || c.HostConfig.UTSMode === 'host') delete cfg.Hostname;
+  // on another container's network these are that container's or the image's, and Docker refuses them said again
+  if (/^container:/.test(c.HostConfig.NetworkMode)) for (const k of ['Hostname', 'Domainname', 'MacAddress', 'ExposedPorts']) delete cfg[k];
   const nets = {};
   if (!/^(host|none|container:)/.test(c.HostConfig.NetworkMode)) {
     for (const [n, e] of Object.entries(c.NetworkSettings.Networks || {})) {
@@ -783,9 +1003,11 @@ async function recreate(id, edit, check = helper && !edit && {}) {
   if (!helper) keeps(c);
   const old = JSON.parse(await docker('GET', `/images/${c.Image}/json`)).Config || {};
   const spec = edit && installSpec(edit);
-  if (!spec || spec.ref !== withTag(c.Config.Image)) await pull(spec ? spec.ref : withTag(c.Config.Image));
+  const to = check && check.ref; // another tag of its image: a newer version
+  if (!spec || spec.ref !== withTag(c.Config.Image)) await pull(spec ? spec.ref : to || withTag(c.Config.Image));
 
   const p = portable(c, old), { cfg } = p;
+  if (to) cfg.Image = to;
   let { nets } = p;
   const host = hostOf(c);
   if (spec) {
@@ -798,22 +1020,30 @@ async function recreate(id, edit, check = helper && !edit && {}) {
   }
 
   const name = c.Name.replace(/^\//, ''), q = encodeURIComponent(name), parked = `${name}-old-${Date.now().toString(36)}`;
-  let ran;
+  const riders = helper ? [] : behind(c, JSON.parse(await docker('GET', '/containers/json?all=1'))); // nothing uses Homeport's own network
+  let ran, away, said = [];
   // Homeport's own helper has no data folder to note it in
-  const release = helper ? () => {} : hold([c.Id]), undo = helper ? () => {} : mark({ start: c.State.Running ? [c.Id] : [], names: { [c.Id]: name } });
+  const release = helper ? () => {} : hold([c.Id, ...riders.map(r => r.id)]);
+  // whether it runs is read again now that it is held: one stopped from the page while its image came down stays stopped
+  if (!helper) c.State = await inspect(c.Id).then(x => x.State, e => { release(); throw e; });
+  const undo = helper ? () => {} : mark({ start: c.State.Running ? [c.Id] : [], names: { [c.Id]: name } });
   try {
     if (c.State.Running) await stop(c.Id);
+    away = true;
     await docker('POST', `/containers/${id}/rename?name=${parked}`);
     // one network at first, the others after: Docker before 25 takes no more at once
     const ends = Object.entries(nets).sort(([a], [b]) => (b === host.NetworkMode) - (a === host.NetworkMode));
     const created = JSON.parse(await docker('POST', `/containers/create?name=${q}`, { ...cfg, HostConfig: host, NetworkingConfig: { EndpointsConfig: Object.fromEntries(ends.slice(0, 1)) } }));
     for (const [n, e] of ends.slice(1)) await docker('POST', `/networks/${encodeURIComponent(n)}/connect`, { Container: created.Id, EndpointConfig: e });
     if (c.State.Running) await docker('POST', `/containers/${created.Id}/start`);
-    if (c.State.Running && check) {
-      ran = helper ? () => {} : hold([created.Id]);
+    if (c.State.Running && check) ran = helper ? () => {} : hold([created.Id]); // from here on it may have changed its files
+    // before the check: an app's page may be answered by a container behind it. One that cannot follow is said, and is
+    // no reason to put the old app back on files the new one has begun to change.
+    said = await carry(riders);
+    if (ran) {
       if (check.began) check.began();
       const odd = await works(created.Id, { ...check, health: (c.State.Health || {}).Status === 'healthy' });
-      if (odd) notify(`${name} may need a look`, `Since its update, ${odd}. It was not put back, because there is no backup from before the update.`);
+      if (odd) notify(`${name} may need a look`, `Since its update, ${odd}. It was not put back, because there is no backup from before the update.` + (notesLink(old.Labels) && ` What changed in it: ${notesLink(old.Labels)}`));
     }
   } catch (e) {
     // Put the old container back exactly as it was. The one with its name now is the new one, or itself if it never got to be renamed.
@@ -823,11 +1053,76 @@ async function recreate(id, edit, check = helper && !edit && {}) {
       if (!now || now.Id !== c.Id) await docker('POST', `/containers/${id}/rename?name=${q}`);
       if (c.State.Running) await docker('POST', `/containers/${id}/start`);
     });
-    if (ran) throw Object.assign(httpError(502, `The new version did not work: ${e.message}. The version from before runs again.`), { ran: true });
-    throw httpError(502, `It failed and the old container was restored: ${e.message}`);
+    const lost = away ? (await carry(riders)).map(l => '\n' + l).join('') : ''; // the ones behind it go back with it
+    if (ran) throw Object.assign(httpError(502, `The new version did not work: ${e.message}. The version from before runs again.${lost}`), { ran: true });
+    throw httpError(502, `It failed and the old container was restored: ${e.message}${lost}`);
   } finally { undo(); release(); if (ran) ran(); }
   // the new one runs: that the old one can't be removed is no failure, and must not cost the backup from before
   await docker('DELETE', `/containers/${id}?force=1`).catch(e => console.error(`${parked} is still here, stopped: ${e.message}`));
+  if (said.length) { note(null, 'failed', said.join('\n')); notify(`${name} was made anew, and what is behind it needs a look`, said.join('\n')); }
+  return said;
+}
+
+// The containers that use this one's network, like a download client behind a VPN container: Docker ties them to the
+// container itself, not to its name, so once it is made anew they are on a network that is gone. c: { Id, Name } or
+// one of Docker's list; all: Docker's list. What they are named after comes from outside: a name wins over the start of an id.
+const SERVICE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/;
+function behind(c, all) {
+  const nameOf = x => (x.Name || (x.Names || [])[0] || '').replace(/^\//, ''), name = nameOf(c);
+  return all.filter(x => {
+    const to = (/^container:(.+)$/.exec((x.HostConfig || {}).NetworkMode || '') || [])[1];
+    return to && x.Id !== c.Id && (to === name || /^[a-f0-9]{12,64}$/.test(to) && c.Id.startsWith(to) && !all.some(y => nameOf(y) === to));
+  }).map(x => {
+    const l = x.Labels || {}, stack = l['com.docker.compose.project'], service = l['com.docker.compose.service'];
+    return { id: x.Id, name: nameOf(x), on: name, ran: ['running', 'restarting', 'paused'].includes(x.State), ...(STACK.test(stack) && SERVICE.test(service) ? { stack, service } : {}) };
+  });
+}
+// Makes them anew on the network of whoever has that name now, with everything else as it was; started only if they ran
+// and it runs. One of a stack whose Compose file is here is left to compose, which then knows it as its own. Returns
+// what could not be done, or came out otherwise than it was, in words. ponytail: a container made by compose here stays on the new one if Homeport dies
+// before a failed update is undone; it is made anew by hand then.
+async function carry(riders) {
+  const lost = [];
+  for (const r of riders) try {
+    const on = await inspect(r.on), b = await inspect(r.name), start = r.ran && on.State.Running;
+    if (b.HostConfig.AutoRemove) throw httpError(400, 'it was started with --rm, so it is left as it is'); // stopped, Docker would delete it
+    const file = r.stack && stackFile(r.stack), own = r.stack && stackFile(r.stack, 'renamed.yaml');
+    if (file && fs.existsSync(file)) {
+      await compose(['-p', r.stack, '-f', file, ...(fs.existsSync(own) ? ['-f', own] : []), 'up', start ? '-d' : '--no-start', '--quiet-pull', '--force-recreate', '--no-deps', r.service]);
+      continue;
+    }
+    // Made from its image's name (made from the image it ran, it would lose that name, and with it its updates). A newer
+    // image downloaded since has that name by now, and would be a new version with no backup before it: the name goes
+    // back on the image it runs while it is made, and stays there unless another container already runs the newer one.
+    const ref = withTag(b.Config.Image), named = JSON.parse(await docker('GET', `/images/${ref}/json`)).Id, tag = ref.includes('@') ? null : ref.match(/^(.*):([^:/]+)$/);
+    const nameOn = image => docker('POST', `/images/${image}/tag?repo=${encodeURIComponent(tag[1])}&tag=${encodeURIComponent(tag[2])}`);
+    const stays = named !== b.Image && !!tag && await nameOn(b.Image).then(() => true, () => false);
+    const { cfg } = portable(b, JSON.parse(await docker('GET', `/images/${b.Image}/json`)).Config || {}), q = encodeURIComponent(r.name), parked = `${r.name}-old-${Date.now().toString(36)}`;
+    const undo = mark({ start: r.ran ? [b.Id] : [], names: { [b.Id]: r.name } });
+    try {
+      if (b.State.Running) await stop(b.Id);
+      await docker('POST', `/containers/${b.Id}/rename?name=${parked}`);
+      try {
+        const made = JSON.parse(await docker('POST', `/containers/create?name=${q}`, { ...cfg, HostConfig: { ...hostOf(b), NetworkMode: 'container:' + on.Id } }));
+        if (start) await docker('POST', `/containers/${made.Id}/start`);
+      } catch (e) {
+        // the old one back under its name, stopped: what it was on may be gone
+        await insist(async () => {
+          const now = await inspect(q).catch(x => { if (x.status === 404) return null; throw x; });
+          if (now && now.Id !== b.Id) await docker('DELETE', `/containers/${now.Id}?force=1`);
+          await docker('POST', `/containers/${b.Id}/rename?name=${q}`);
+        });
+        throw e;
+      }
+    } finally {
+      undo();
+      // whoever runs the newer image keeps the name on it, or its own update would be offered once more
+      if (stays && JSON.parse(await docker('GET', '/containers/json?all=1').catch(() => '[]')).some(x => x.ImageID === named)) await nameOn(named).catch(e => console.error(`${ref} was left on the image ${r.name} runs: ${e.message}`));
+    }
+    await docker('DELETE', `/containers/${b.Id}?force=1`).catch(e => console.error(`${parked} is still here, stopped: ${e.message}`));
+    if (named !== b.Image && !stays) lost.push(`${r.name} was made anew to stay on the network of ${r.on}, and now runs the newer image of ${b.Config.Image} that was already on the server. It was not backed up first.`);
+  } catch (e) { lost.push(`${r.name} uses the network of ${r.on} and could not be put on it again, so it has no network: ${e.message}`); }
+  return lost;
 }
 
 /* updating, and going back */
@@ -861,9 +1156,20 @@ async function works(id, { page, health, sure }) {
   }
 }
 async function updateApp(id, j = {}) {
-  const c = await inspect(id), name = c.Name.slice(1), ref = withTag(c.Config.Image), stack = (c.Config.Labels || {})['com.docker.compose.project'], key = stack ? 's-' + stack : 'c-' + name;
+  const c = await inspect(id), name = c.Name.slice(1), stack = (c.Config.Labels || {})['com.docker.compose.project'], key = stack ? 's-' + stack : 'c-' + name;
+  let ref = withTag(c.Config.Image);
   const self = isSelf(c.Id), digests = async () => (JSON.parse(await docker('GET', `/images/${ref}/json`))).RepoDigests || [];
   let file, was = readObj(BEFORE, {})[key], next, fresh;
+  // To another version: the tag changes. In a stack the Compose file is what says it, so it is changed there, or not at all.
+  const to = (j.body || {}).tag, parts = to && refParts(c.Config.Image), yaml = to && stack ? stackText(stack) : null;
+  if (to) {
+    if (self) throw httpError(400, 'Homeport does not move itself to another version tag');
+    if (!TAG.test(to) || !parts) throw httpError(400, 'Invalid version');
+    ref = `${parts.name}:${to}`;
+    const no = stack && fixedTag(name, c.Config.Image, stack, yaml);
+    if (no) throw httpError(400, no);
+    await pull(ref); // before anything is stopped or backed up: a tag the registry does not have ends here
+  }
   // Homeport's own helper can't note that it went back: noted here first, so the same version isn't tried again every night
   if (self) { await pull(ref); writeJson(STAY, { ...readObj(STAY, {}), [name]: await digests() }); }
   if (!self && readSched().backup) {
@@ -876,19 +1182,24 @@ async function updateApp(id, j = {}) {
   }
   if (j.id) { j.step = null; j.stop = undefined; }
   const page = self ? null : await pageOf(c), undo = file || fresh && !j.id && was.file; // what was done since an earlier backup by hand is not given up for this
-  try { await recreate(id, undefined, { page, sure: !!undo, began: () => { j.step = 'check'; } }); } catch (e) {
+  const check = { page, sure: !!undo, began: () => { j.step = 'check'; } };
+  try {
+    const said = await (to && stack ? moveStack(c, stack, yaml, retag(yaml, c.Config.Image, ref), check) : recreate(id, undefined, to ? { ...check, ref } : check));
+    if (Array.isArray(said) && said.length) j.note = said.join(' · ');
+  } catch (e) {
     if (!e.ran) { if (file) fs.rmSync(path.join(BACKUPS, key, file), { force: true }); throw e; }
     // It ran, so it may have changed its files: they go back too. This version is not tried again by itself.
     const names = { [name]: await digests() }, tag = ref.match(/^(.*):([^:/]+)$/), now = JSON.parse(await docker('GET', `/images/${ref}/json`)).Id;
     writeJson(STAY, { ...readObj(STAY, {}), ...names });
-    if (tag && now !== c.Image && !JSON.parse(await docker('GET', '/containers/json?all=1')).some(x => x.ImageID === now)) await docker('POST', `/images/${c.Image}/tag?repo=${encodeURIComponent(tag[1])}&tag=${encodeURIComponent(tag[2])}`);
+    if (to) setPolicy(name, { skip: to }); // its own tag still names the image from before: nothing to put back there
+    else if (tag && now !== c.Image && !JSON.parse(await docker('GET', '/containers/json?all=1')).some(x => x.ImageID === now)) await docker('POST', `/images/${c.Image}/tag?repo=${encodeURIComponent(tag[1])}&tag=${encodeURIComponent(tag[2])}`);
     let said = e.message;
     if (undo) {
       j.step = 'back';
       const back = { upload: path.join(BACKUPS, key, undo), copied: 0, body: { key, file: undo } };
       try {
         await runRestore(back);
-        said = said.replace('runs again.', 'runs again, with its files from before the update.') + (back.note ? '\n' + back.note : '');
+        said = (said.includes('runs again.') ? said.replace('runs again.', 'runs again, with its files from before the update.') : said + '\nIts files are those from before the update again.') + (back.note || '').split('\n').filter(l => l && !said.includes(l)).map(l => '\n' + l).join(''); // what the restore has to say, unless it was said already
         if (file) fs.rmSync(path.join(BACKUPS, key, file), { force: true });
       } catch (x) {
         if (file) writeJson(BEFORE, { ...readObj(BEFORE, {}), [key]: { file, t: Date.now(), names } });
@@ -897,13 +1208,52 @@ async function updateApp(id, j = {}) {
     } else said += ' Its files are as the new version left them.';
     throw Object.assign(httpError(502, said), { ran: true });
   }
-  if (lastCheck) lastCheck.images[c.Config.Image] = false; // or a page opened later would still offer this update
+  if (lastCheck && !to) lastCheck.images[c.Config.Image] = false; // or a page opened later would still offer this update
   const { [name]: _, ...stay } = readObj(STAY, {});
   if (_ && !self) writeJson(STAY, stay);
   if (!next || next.Id === c.Image) return;
   if (file) { if (was) fs.rmSync(path.join(BACKUPS, key, was.file), { force: true }); was = { file, t: Date.now(), names: {} }; }
   was.names[name] = next.RepoDigests || [];
+  if (to) was.tags = { ...was.tags, [name]: { from: c.Config.Image, to: ref } }; // for going back: the file says the old tag again, and this one is skipped
   writeJson(BEFORE, { ...readObj(BEFORE, {}), [key]: was });
+}
+// Why Homeport cannot move a stack's container to another tag, in words, or null when it can: the tag is changed in the
+// stack's Compose file or not at all. yaml: that file's text (stackText), null when it is not here.
+function fixedTag(name, image, stack, yaml) {
+  if (yaml === null) return `${name} is part of the stack ${stack}, which Homeport does not have the Compose file of, so it cannot write the new version there. Change the version where the stack was installed.`;
+  if (retag(yaml, image, '') === null) return `The Compose file of ${stack} does not name ${image} in so many words (it may take the version from a variable), so Homeport cannot change it there. Change the version in the Compose file yourself.`;
+  return null;
+}
+const stackText = stack => STACK.test(stack) ? readText(stackFile(stack)) : null;
+// A Compose file with one image moved to another tag: only where the file names that very image, in so many words.
+// null when it does not (the tag comes from a variable, or the name is written another way): nothing is guessed.
+// ponytail: every service that names the image moves with it; one service alone needs the file read as YAML.
+function retag(text, from, to) {
+  const line = new RegExp(`^([ \\t]*image:[ \\t]*(["']?))${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\2[ \\t]*(?:#.*)?\\r?)$`, 'gm');
+  const out = text.replace(line, (_, a, q, z) => a + to + z);
+  return out === text ? null : out;
+}
+// A stack's container to another version: the tag is changed in the stack's Compose file, the way an edit in the page is,
+// so the file and what runs stay the same. Then the app is watched as after any update, and the file goes back if it fails.
+async function moveStack(c, stack, was, text, check) {
+  const name = c.Name.slice(1), before = stackFile(stack, 'compose-before.yaml'), kept = readText(before);
+  await editStack({ name: stack, was, compose: text });
+  try {
+    const now = await inspect(name);
+    if (!c.State.Running) return;
+    const release = hold([now.Id]);
+    check.began();
+    try {
+      const odd = await works(now.Id, { ...check, health: (c.State.Health || {}).Status === 'healthy' });
+      if (odd) notify(`${name} may need a look`, `Since its update, ${odd}. It was not put back, because there is no backup from before the update.`);
+    } finally { release(); }
+  } catch (e) {
+    let said = `The new version did not work: ${e.message}. `;
+    try { await editStack({ name: stack, was: readText(stackFile(stack)), compose: was }); said += 'The version from before runs again.'; }
+    catch (x) { said += `And the version from before could not be put back: ${x.message}`; }
+    if (kept === null) fs.rmSync(before, { force: true }); else writeSafe(before, kept, 0o600); // the way back kept there is the one from before this
+    throw Object.assign(httpError(502, said), { ran: true });
+  }
 }
 
 // Containers being worked on: started, stopped or removed meanwhile, their files would be copied half written.
@@ -925,7 +1275,14 @@ async function insist(f) {
   for (let i = 0; ; i++) try { return await f(); } catch (e) { if (e.status === 404 || i > 4) throw e; await new Promise(r => setTimeout(r, 4000)); }
 }
 // Time to close its files: Docker's 10 seconds are short for a big database, which is then killed. A container's own longer time stays.
-const stop = async id => { const own = (await inspect(id)).Config.StopTimeout || 0; return docker('POST', `/containers/${id}/stop?t=${own < 0 ? own : Math.max(60, own)}`); };
+const stopTime = c => { const own = c.Config.StopTimeout || 0; return own < 0 ? own : Math.max(60, own); };
+const stop = async id => docker('POST', `/containers/${id}/stop?t=${stopTime(await inspect(id))}`);
+// A restart is held for its length: a backup or an update that began between its stop and its start would have the
+// container started again under it. patient: with the time of stop(); else Docker's own.
+async function restartHeld(id, patient) {
+  const c = await inspect(id), release = hold([c.Id]);
+  try { await docker('POST', `/containers/${c.Id}/restart${patient ? '?t=' + stopTime(c) : ''}`); } finally { release(); }
+}
 // Docker deletes a container started with --rm, and its unnamed volumes, the moment it stops.
 function keeps(c) {
   if (c.HostConfig.AutoRemove) throw httpError(400, `${(c.Name || '').slice(1)} was started with --rm: Docker deletes it, with the data it keeps in it, as soon as it stops. Install it without --rm first.`);
@@ -1308,11 +1665,72 @@ function fixCompose(text, msg, taken) {
 // On a server that runs from memory they become volumes (toVolumes).
 const STACK = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
+/* variables: a .env beside each stack's Compose file, and one list for the whole server */
+// Both are handed to every compose run, whatever it is for (up, config, down), the stack's own last: its values win.
+// ponytail: a line is NAME=value, a # comment or empty; a value in quotes may run over several lines. Compose's other
+// forms (NAME alone, NAME: value) are refused when the file is saved.
+const ENV_MAX = 100000, MASK_WAS = '(hidden, from before)';
+function envLines(text) {
+  const lines = String(text).replace(/\r\n/g, '\n').split('\n'), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*))[ \t]*=[ \t]*([^]*)$/), line = i + 1;
+    if (!m) { out.push({ line, text: lines[i] }); continue; }
+    let value = m[3];
+    // compose's own rule: the quote that closes is the first one with no backslash right before it
+    const closed = v => !/^["']/.test(v) || [...v].some((ch, n) => n > 0 && ch === v[0] && v[n - 1] !== '\\');
+    while (!closed(value) && i + 1 < lines.length) value += '\n' + lines[++i];
+    out.push({ line, text: lines.slice(line - 1, i + 1).join('\n'), head: m[1], key: m[2], value, open: !closed(value) });
+  }
+  return out;
+}
+const envMap = text => new Map(envLines(text || '').filter(e => e.key).map(e => [e.key, e.value]));
+// What the page sent as a .env or as the server's variables: the text, with one kind of line ends, or a refusal that
+// names the line and never what is written on it.
+function validEnv(text) {
+  if (typeof text !== 'string' || text.length > ENV_MAX || text.includes('\0')) throw httpError(400, 'Invalid variables');
+  const all = envLines(text), bad = all.find(e => e.key ? e.open : !/^\s*(#.*)?$/.test(e.text));
+  if (bad) throw httpError(400, bad.key ? `Line ${bad.line} of the variables: the quote that opens the value of ${bad.key} is not closed` : `Line ${bad.line} of the variables is not NAME=value`);
+  return all.map(e => e.text).join('\n');
+}
+// Values that look like passwords are not sent to the page. now: the file in use, when `text` is the one from before;
+// a password that is another one by now is told apart, so that bringing the file back brings that password back too.
+const secretVar = e => !!e.key && masked(`${e.key}=${e.value}`)[1] !== e.value;
+function maskEnv(text, now) {
+  const cur = now === undefined ? null : envMap(now);
+  return envLines(text || '').map(e => secretVar(e) ? `${e.head}=${cur && cur.get(e.key) !== e.value ? MASK_WAS : MASK}` : e.text).join('\n');
+}
+// The text as the page sent it back, with each value left hidden taken from the file it stands for.
+function unmaskEnv(text, was, before) {
+  const from = new Map([[MASK, envMap(was)], [MASK_WAS, envMap(before)]]);
+  return envLines(text).map(e => {
+    const kept = e.key && from.get(e.value.trim());
+    if (!kept) return e.text;
+    if (!kept.has(e.key)) throw httpError(400, `${e.key}: its value is hidden, and there is none saved under this name. Type the value`);
+    return `${e.head}=${kept.get(e.key)}`;
+  }).join('\n');
+}
+// The variables a Compose file or a .env asks for: ${NAME}, ${NAME:-default}, $NAME. $$ is a plain dollar sign.
+const usedVars = text => new Set([...String(text || '').replace(/\$\$/g, '').matchAll(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*))/g)].map(m => m[1] || m[2]));
+// Which stacks take each of the server's variables: those whose files ask for it and whose own .env does not set it.
+const varUses = (names, stacks) => Object.fromEntries(names.map(k => [k, stacks.filter(s => !envMap(s.env).has(k) && (usedVars(s.compose).has(k) || usedVars(s.env).has(k))).map(s => s.name)]));
+// What compose inherits from Homeport's own environment. A name the files set is taken out, or Homeport's own TZ would
+// win over the one the user wrote; what the docker command itself needs stays.
+// The lines of the server's variables that a stack takes: they go with it in a backup or a move.
+const sharedOf = (vars, s) => envLines(vars || '').filter(e => e.key && !e.open && varUses([e.key], [s])[e.key].length).map(e => e.text).join('\n');
+// A .env with the lines of `shared` whose names neither it nor this server's variables set; as it is when there are none.
+function withShared(env, shared, vars) {
+  const have = new Set([...envMap(env).keys(), ...envMap(vars).keys()]), add = envLines(shared || '').filter(e => e.key && !e.open && !have.has(e.key)).map(e => e.text);
+  return add.length ? [...(env ? [env.replace(/\n$/, '')] : []), ...add].join('\n') + '\n' : env;
+}
+const envFor = (base, names) => Object.fromEntries(Object.entries(base).filter(([k]) => !names.includes(k) || /^(PATH|HOME|DOCKER_\w+)$/.test(k)));
+
 function compose(args) {
+  const files = [VARS, STACK.test(args[1]) ? stackFile(args[1], '.env') : null].filter(f => f && fs.existsSync(f));
   // PUID/PGID/TZ/AppID are what CasaOS store files expect to be set.
-  const env = { PUID: '1000', PGID: '1000', TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, AppID: args[1], ...process.env, ...(fs.existsSync(REGISTRIES) && { DOCKER_CONFIG: path.dirname(REGISTRIES) }), ...(process.platform === 'win32' ? {} : { DOCKER_HOST: 'unix://' + SOCK }) };
+  const env = envFor({ PUID: '1000', PGID: '1000', TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, AppID: args[1], ...process.env, ...(fs.existsSync(REGISTRIES) && { DOCKER_CONFIG: path.dirname(REGISTRIES) }), ...(process.platform === 'win32' ? {} : { DOCKER_HOST: 'unix://' + SOCK }) },
+    files.flatMap(f => [...envMap(fs.readFileSync(f, 'utf8')).keys()]));
   return new Promise((resolve, reject) => {
-    execFile('docker', ['compose', ...args], { env, maxBuffer: 1e7 }, (err, out, errOut) => {
+    execFile('docker', ['compose', ...files.flatMap(f => ['--env-file', f]), ...args], { env, maxBuffer: 1e7 }, (err, out, errOut) => {
       if (!err) return resolve(out);
       if (err.code === 'ENOENT') return reject(httpError(503, 'The docker compose command is not installed on the server'));
       reject(httpError(502, errOut.trim().split('\n').filter(l => !/^\s*(Container|Network|Volume|Image) \S+ +\w+(ing|ed)\s*$/.test(l)).slice(-6).join('\n') || err.message)); // without the steps that went well
@@ -1326,14 +1744,16 @@ const jobs = [];
 let jobSeq = 0, jobsRunning = false;
 function addJob(b, upload) {
   const { kind, body, tile } = b || {};
-  if (!['stack', 'container', 'update', 'move', 'backup', 'restore', 'edit'].includes(kind) || !body || typeof body !== 'object') throw httpError(400, 'Invalid install');
+  if (!['stack', 'container', 'update', 'move', 'backup', 'restore', 'drill', 'edit'].includes(kind) || !body || typeof body !== 'object') throw httpError(400, 'Invalid install');
   if (kind === 'container') installSpec(body); // a bad form is refused now, not later in the queue
   if (kind === 'move') { appQuery(body); endpoint(body.from); endpoint(body.to); if (!lines(body.copy)) throw httpError(400, 'Invalid request'); }
   // an update: a container moved to the newer image of its own, in the same queue so the page shows the download
   if (kind === 'update' && !/^[a-f0-9]{12,64}$/.test(body.id)) throw httpError(400, 'Invalid container');
+  if (kind === 'update' && body.tag !== undefined && (typeof body.tag !== 'string' || !TAG.test(body.tag))) throw httpError(400, 'Invalid version');
   if (kind === 'backup' && (!APPKEY.test(body.key) || body.copy !== undefined && (!lines(body.copy) || !lines(body.skip)))) throw httpError(400, 'Invalid request');
   if (kind === 'restore' && !upload) upload = backupFile(body.key, body.file);
-  const name = String(kind === 'backup' || kind === 'restore' ? body.name || body.key.slice(2) : kind === 'update' ? body.name || body.id.slice(0, 12) : kind === 'stack' || kind === 'edit' ? body.name : body.name || body.stack || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
+  if (kind === 'drill' && (!APPKEY.test(body.key) || body.file !== undefined && !backupFile(body.key, body.file))) throw httpError(400, 'Invalid request');
+  const name = String(['backup', 'restore', 'drill'].includes(kind) ? body.name || body.key.slice(2) : kind === 'update' ? body.name || body.id.slice(0, 12) : kind === 'stack' || kind === 'edit' ? body.name : body.name || body.stack || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
   const job = { id: String(++jobSeq), kind, name, state: 'queued', ...(['move', 'backup'].includes(kind) && { stop: new AbortController() }), copied: 0, upload, body, main: body.main, tile: tile && typeof tile === 'object' ? tile : null };
   jobs.push(job);
   runJobs();
@@ -1346,13 +1766,13 @@ async function runJobs() {
     j.state = 'running';
     try {
       await clearBenches();
-      j.result = j.kind === 'move' ? await runMove(j) : j.kind === 'backup' ? await runBackup(j) : j.kind === 'restore' ? await runRestore(j) : j.kind === 'update' ? await updateApp(j.body.id, j) : j.kind === 'stack' ? await installStack(j.body) : j.kind === 'edit' ? await editStack(j.body) : await install(j.body);
+      j.result = j.kind === 'move' ? await runMove(j) : j.kind === 'backup' ? await runBackup(j) : j.kind === 'restore' ? await runRestore(j) : j.kind === 'drill' ? await runDrill(j) : j.kind === 'update' ? await updateApp(j.body.id, j) : j.kind === 'stack' ? await installStack(j.body) : j.kind === 'edit' ? await editStack(j.body) : await install(j.body);
       await hostWay();
       await resample().catch(() => {}); // the tile's address is read from the container just made
       addTile(j);
       j.state = 'done'; // last, so whoever sees it done also sees its address
-    } catch (e) { j.state = 'failed'; j.error = e.message; note(null, 'failed', `${j.name}: ${e.message}`); if (j.body.auto) { console.error(`backup of ${j.name} failed:`, e.message); if (!j.gone) notify(`${j.name} was not backed up`, e.message); } }
-    if (j.body.auto && j.state === 'done' && j.note) notify(`The backup of ${j.name} needs a look`, j.note);
+    } catch (e) { j.state = 'failed'; j.error = e.message; note(null, 'failed', `${j.name}: ${e.message}`); if (j.body.auto && j.kind === 'backup') { console.error(`backup of ${j.name} failed:`, e.message); if (!j.gone) notify(`${j.name} was not backed up`, e.message); } }
+    if (j.body.auto && j.kind === 'backup' && j.state === 'done' && j.note) notify(`The backup of ${j.name} needs a look`, j.note);
     if (j.body.auto && (j.state === 'done' && !j.note || j.gone)) jobs.splice(jobs.indexOf(j), 1); // the nightly ones speak only when something is wrong
     if (j.upload && path.dirname(j.upload) === BACKUPS) fs.rmSync(j.upload, { force: true }); // an uploaded one; those kept are in a folder of their app's
     delete j.body; // it can hold passwords in its options; nothing needs it now
@@ -1410,8 +1830,9 @@ function saveTile(t, url, hosts, twin) {
 }
 function jobView(j) {
   const v = { id: j.id, kind: j.kind, name: j.name, state: j.state, error: j.error, url: j.url, moved: !!j.result && Object.keys(j.result.moved || {}).length > 0 };
-  if (j.kind === 'backup' || j.kind === 'restore') Object.assign(v, { step: j.step, copied: j.copied, note: j.note, ports: j.moved, moved: false, cancel: j.kind === 'backup' && j.state === 'running' });
+  if (['backup', 'restore', 'drill'].includes(j.kind)) Object.assign(v, { step: j.step, copied: j.copied, note: j.note, ports: j.moved, moved: false, cancel: j.kind === 'backup' && j.state === 'running', drill: j.drill });
   if (j.kind === 'update' && j.step) v.step = j.step; // 'check' or 'back'
+  if (j.kind === 'update') v.note = j.note; // what is behind it and could not follow
   if (j.kind === 'update' && j.stop) Object.assign(v, { step: 'backup', copied: j.copied, cancel: true });
   if (j.kind === 'move') Object.assign(v, { step: j.step, copied: j.copied, note: j.note, ports: j.moved, moved: false, cancel: j.state === 'running' && !j.sure && j.step !== 'undo' });
   if (j.state === 'running') {
@@ -1447,12 +1868,21 @@ async function startsAnew(files, name) {
 
 // A stack's Compose file changed in the page. Should the new one fail, the one from before takes its place again; when it
 // works, that one is kept beside it, for a way back.
-const stackFile = (name, file = 'compose.yaml') => path.join(DATA, 'stacks', name, file), readText = file => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+const VARS = path.join(DATA, 'variables.env'), VARS_WAS = path.join(DATA, 'variables-before.env'), stackFile = (name, file = 'compose.yaml') => path.join(DATA, 'stacks', name, file), readText = file => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+// Compose's copy of one of `old`, never started, from before the edit that failed was over (`end`): what a recreate cut short leaves.
+// One made later is another run's.
+const halfMade = (c, old, end) => c.State.Status === 'created' && Date.parse(c.Created) < end && old.some(o => c.Name === `/${o.Id.slice(0, 12)}_${o.Name.slice(1)}`);
 async function editStack(b) {
   if (!STACK.test(b.name)) throw httpError(400, 'Invalid stack name');
   const file = stackFile(b.name), own = stackFile(b.name, 'renamed.yaml'), was = readText(file), wasOwn = readText(own);
   if (was === null) throw httpError(404, 'Homeport does not have the Compose file of this stack: it was installed by something else');
-  if (b.was !== was) throw httpError(409, 'The file was changed meanwhile. Open it again');
+  const envFile = stackFile(b.name, '.env'), wasEnv = readText(envFile);
+  // the way back as it is before this edit, and a file as it was: null is one that was not there
+  const before = stackFile(b.name, 'compose-before.yaml'), envBefore = stackFile(b.name, '.env-before'), wasBefore = readText(before), wasEnvBefore = readText(envBefore);
+  const put = (f, text) => { if (text === null) fs.rmSync(f, { force: true }); else if (readText(f) !== text) writeSafe(f, text, 0o600); };
+  const again = b.again === true;
+  if (again) b = { name: b.name, compose: was, was }; // the same file, with the variables as they are by now
+  if (b.was !== was || b.env !== undefined && b.wasEnv !== maskEnv(wasEnv)) throw httpError(409, 'The file was changed meanwhile. Open it again');
   const all = async () => (await Promise.all(JSON.parse(await docker('GET', `/containers/json?all=1&filters=${encodeURIComponent(JSON.stringify({ label: ['com.docker.compose.project=' + b.name] }))}`)).map(c => inspect(c.Id)))).sort((x, y) => x.Id.localeCompare(y.Id));
   const service = c => c.Config.Labels['com.docker.compose.service'], old = await all();
   if (old.some(c => isSelf(c.Id))) throw httpError(400, 'Homeport is in this stack, and it would stop in the middle of changing itself');
@@ -1461,26 +1891,60 @@ async function editStack(b) {
   const lan = JSON.parse(await docker('GET', '/networks')).filter(n => LAN_DRIVERS.includes(n.Driver) && !listed.includes(n.Name)).map(n => n.Name);
   const putBack = async () => { for (const c of await all()) { const o = old.find(o => service(o) === service(c)); for (const [n, e] of Object.entries(o ? o.NetworkSettings.Networks : {})) if (lan.includes(n) && !c.NetworkSettings.Networks[n]) await docker('POST', `/networks/${encodeURIComponent(n)}/connect`, { Container: c.Id, EndpointConfig: { IPAMConfig: e.IPAMConfig } }); } };
   const release = hold(old.map(c => c.Id));
+  let failed;
   try {
-    const done = await installStack({ name: b.name, compose: b.compose, edit: true });
+    // the way back is on the disk before the new file is (installStack does the same for .env): Homeport stopped in the
+    // middle of an edit must not leave the new values as the only ones there are
+    if (b.compose !== was) put(before, was);
+    const done = await installStack({ name: b.name, compose: b.compose, env: b.env, edit: true });
     await putBack();
-    writeSafe(stackFile(b.name, 'compose-before.yaml'), was, 0o600);
+    // each stands for the file from before only when that file is another one now
+    put(before, readText(file) !== was ? was : wasBefore);
+    put(envBefore, readText(envFile) !== wasEnv ? wasEnv || '' : wasEnvBefore);
     return done;
   } catch (e) {
-    fs.writeFileSync(file, was);
-    if (wasOwn === null) fs.rmSync(own, { force: true }); else fs.writeFileSync(own, wasOwn);
-    const state = list => list.map(c => c.Id + c.State.Running).join();
-    if (state(await all()) === state(old)) throw httpError(e.status || 502, `Nothing was changed: ${e.message}`);
-    try { await compose(['-p', b.name, '-f', file, ...(wasOwn === null ? [] : ['-f', own]), 'up', '-d', '--quiet-pull', '--remove-orphans']); await putBack(); }
-    catch (x) { throw httpError(502, `${e.message}\nThe file from before is back, but the stack did not start with it: ${x.message}`); }
-    throw httpError(e.status || 502, `${e.message}\nThe stack runs with the file from before again.`);
-  } finally { release(); }
+    failed = true;
+    // each on its own: one that cannot be written (a full disk) must not keep the others from going back. A way back is
+    // given up only once the file it stands for is as it was.
+    const lost = [], back = (f, text) => { try { put(f, text); return true; } catch (x) { lost.push(`${path.basename(f)}: ${x.message}`); return false; } };
+    if (back(file, was)) back(before, wasBefore);
+    if (back(envFile, wasEnv)) back(envBefore, wasEnvBefore);
+    back(own, wasOwn);
+    const state = list => list.map(c => c.Id + c.State.Running).join(), same = state(await all()) === state(old);
+    // with a file that is not the one from before, bringing the stack up would apply what has just failed
+    if (lost.length) throw Object.assign(httpError(e.status || 502, `${e.message}\nThe stack's files could not all be put back as they were (${lost.join('; ')}), so the stack was left as it is. Is the disk full?`), { ran: !same });
+    if (same) throw httpError(e.status || 502, `Nothing was changed: ${e.message}`);
+    const up = async () => { await compose(['-p', b.name, '-f', file, ...(wasOwn === null ? [] : ['-f', own]), 'up', '-d', '--quiet-pull', '--remove-orphans']); await putBack(); };
+    try { await up(); }
+    catch (x) {
+      const down = Object.assign(httpError(502, `${e.message}\nThe file from before is back, but the stack did not start with it: ${x.message}`), { ran: true });
+      // made again for the server's variables, and it starts with neither file: the variables from before are tried. The
+      // new ones take their place as the ones from before, so no value is lost.
+      const vars = again ? readText(VARS_WAS) : null, now = readText(VARS) || '';
+      if (vars === null || vars === now) throw down;
+      writeSafe(VARS, vars, 0o600);
+      try { await up(); } catch { writeSafe(VARS, now, 0o600); throw down; }
+      writeSafe(VARS_WAS, now, 0o600); note(null, 'variables');
+      throw Object.assign(httpError(e.status || 502, `${e.message}\nThe server's variables from before were put back, and the stack runs with them again.`), { ran: true });
+    }
+    throw Object.assign(httpError(e.status || 502, `${e.message}\nThe stack runs with the file from before again.`), { ran: true });
+  } finally {
+    release();
+    // Compose gives up at the first service that fails, while Docker still finishes the copy it was asked to make of
+    // another (<id>_<name>, never started): it turns up seconds after the answer, so it is looked for later.
+    const end = Date.now();
+    if (failed) setTimeout(() => all().then(list => Promise.all(list.filter(c => halfMade(c, old, end)).map(c => docker('DELETE', `/containers/${c.Id}`)))).catch(x => console.error(`a half-made container of ${b.name} may be left:`, x.message)), 30e3).unref();
+  }
 }
+// The images a Compose file names, each once. cfg is compose's own reading of the file, with the variables filled in.
+const imagesOf = (text, cfg) => [...new Set(cfg && cfg.services && typeof cfg.services === 'object' ? Object.values(cfg.services).map(s => s && s.image) : [...text.matchAll(/^[ \t]*image:[ \t]*["']?([^\s"'#]+)/gm)].map(m => m[1]))].filter(i => typeof i === 'string' && !i.includes('$') && IMAGE.test(i));
 async function installStack(b) {
   if (!b || typeof b.name !== 'string' || !STACK.test(b.name)) throw httpError(400, 'Invalid stack name. Use lowercase letters, digits, dash, underscore');
   if (typeof b.compose !== 'string' || !b.compose.trim() || b.compose.length > 200000) throw httpError(400, 'Invalid compose file');
   const dir = path.join(DATA, 'stacks', b.name);
   const file = path.join(dir, 'compose.yaml');
+  // the stack's .env: left as it is when none is sent; a value sent back hidden is the one already saved
+  const hadEnv = readText(path.join(dir, '.env')), env = b.env === undefined ? null : unmaskEnv(validEnv(b.env), hadEnv, readText(path.join(dir, '.env-before')));
   fs.mkdirSync(dir, { recursive: true });
   if (b.store !== undefined && (typeof b.store !== 'string' || b.store.length > 200000)) throw httpError(400, 'Invalid compose file');
   const net = b.network && b.network !== 'bridge' ? b.network : null;
@@ -1489,6 +1953,11 @@ async function installStack(b) {
   if (b.main !== undefined && (typeof b.main !== 'string' || !NET.test(b.main))) throw httpError(400, 'Invalid service name');
   // Ports other containers publish; one held by a program outside Docker shows up as an error and is moved then.
   const taken = await takenPorts();
+  if (env !== null && env !== (hadEnv || '')) {
+    // an install under a name that had variables: they are kept. An edit: the way back is there before the new values are
+    if (b.edit || hadEnv) writeSafe(path.join(dir, '.env-before'), hadEnv || '', 0o600);
+    writeSafe(path.join(dir, '.env'), env, 0o600);
+  }
   let text = b.compose;
   if (moveData(text, '') !== text) text = moveData(text, await dataDir());
   // where a restore or a move left its data, while that is still there; compose passes over a volume no service uses
@@ -1498,17 +1967,17 @@ async function installStack(b) {
   for (const [key, now] of Object.entries(again.volumes)) if (await isVolume(now)) volumes[key] = { name: now };
   let over = '', made = [];
   if (await dataDir().catch(() => null) !== '/DATA') {
-    fs.writeFileSync(file, text);
+    writeSafe(file, text, 0o600);
     const c = JSON.parse(await compose(['-p', b.name, '-f', file, 'config', '--format', 'json']).catch(e => { throw plain(e); }));
     const v = await toVolumes(c, dir, async (at, key) => !!volumes[key] || await isVolume(`${b.name}_${key}`) || await inMemory(at));
     over = Object.entries(v.services).map(([k, list]) => `  ${JSON.stringify(k)}:\n    volumes: !override ${JSON.stringify(list)}\n`).join(''); made = v.keys.map(k => (volumes[k] ||= { name: `${b.name}_${k}` }).name);
   }
   const more = Object.keys(volumes).length > 0;
-  if (more) fs.writeFileSync(own, `${over && 'services:\n' + over}volumes: ${JSON.stringify(volumes)}\n`); else fs.rmSync(own, { force: true });
+  if (more) writeSafe(own, `${over && 'services:\n' + over}volumes: ${JSON.stringify(volumes)}\n`, 0o600); else fs.rmSync(own, { force: true });
   const withFiles = ['-f', file, ...(more ? ['-f', own] : [])], pairs = storeKeys(b.store || '').filter(([, was]) => wholeKey(was).test(services(text)));
   if (pairs.length) {
     const all = readObj(OWNKEYS, {}), keys = { ...all[b.name] };
-    fs.writeFileSync(file, text);
+    writeSafe(file, text, 0o600);
     if (pairs.some(([k]) => !keys[k]) && await startsAnew(withFiles, b.name).catch(e => { throw plain(e); })) {
       const made = new Map(pairs.filter(([k]) => keys[k]).map(([k, was]) => [was, keys[k]])); // one value under two names stays one
       for (const [k, was] of pairs) if (!keys[k]) { if (!made.has(was)) made.set(was, likeKey(was)); keys[k] = made.get(was); }
@@ -1517,14 +1986,20 @@ async function installStack(b) {
     text = putKeys(text, pairs, keys);
   }
   const moved = {}, gone = b.edit ? ['--remove-orphans'] : []; // a service taken out of the file
-  // ponytail: images written with ${VARIABLES} are left to compose to pull, without progress.
-  for (const m of new Set([...text.matchAll(/^[ \t]*image:[ \t]*["']?([^\s"'#]+)/gm)].map(m => m[1]).filter(i => !i.includes('$') && IMAGE.test(i)))) {
+  // An image written with ${VARIABLES} is asked of compose, which fills them in. ponytail: when compose cannot say, those
+  // are left to it to pull, without progress.
+  let images = imagesOf(text);
+  if (/^[ \t]*image:.*\$/m.test(text)) {
+    writeSafe(file, text, 0o600);
+    images = imagesOf(text, await compose(['-p', b.name, ...withFiles, 'config', '--format', 'json']).then(JSON.parse).catch(() => null));
+  }
+  for (const m of images) {
     if (b.edit && await docker('GET', `/images/${withTag(m)}/json`).then(() => true, () => false)) continue; // an edit is not an update
     try { await pull(withTag(m)); } catch (e) { throw plain(e); }
   }
   const mine = encodeURIComponent(JSON.stringify({ label: [`com.docker.compose.project=${b.name}`] }));
   for (let tries = 0; ; tries++) {
-    fs.writeFileSync(file, text);
+    writeSafe(file, text, 0o600);
     try {
       await compose(['-p', b.name, ...withFiles, 'up', '--no-start', '--quiet-pull', ...gone]);
       await giveFolders(JSON.parse(await docker('GET', `/containers/json?all=1&filters=${mine}`)).map(c => c.Id), made);
@@ -1550,6 +2025,229 @@ async function installStack(b) {
   return { ok: true, moved, ip: (got.NetworkSettings.Networks[net] || {}).IPAddress, port };
 }
 
+/* stacks made by something else */
+// A stack started by the compose command, Portainer, CasaOS or Dockge says in its labels where its Compose file was.
+// Homeport reads it there and has compose write it out whole, in a helper that sees the stack's folder at the same path:
+// variables are filled in and ./folders become the server's own paths, as the running containers have them. That text
+// becomes Homeport's file of the stack. Taking a stack over starts, stops and makes again nothing.
+const STACK_MAX = 200000, MANAGER = /portainer|dockge/i, HELPER_OWN = /^\/(usr|bin|sbin|lib|lib64|etc|proc|sys|dev|root|app)(\/|$)/;
+const hostPath = p => typeof p === 'string' && p.length > 1 && p.length <= 1000 && p[0] === '/' && !p.endsWith('/') && !/[\0\n:,]/.test(p) && path.posix.normalize(p) === p;
+// Where the folders of Portainer and Dockge really are on the server: their files name them as seen from inside.
+const managerMounts = list => list.filter(c => MANAGER.test(c.Image || '')).flatMap(c => (c.Mounts || []).filter(m => hostPath(m.Source) && hostPath(m.Destination)).map(m => ({ src: m.Source, dst: m.Destination })));
+// The places a stack's file may be at, likeliest first. dir is the stack's folder on the server and `as` the path it had
+// for whoever started the stack; files and env are named as compose saw them, at and envAt as the server has them.
+function adoptPlans(name, labels, mounts = []) {
+  const of = k => (labels || {})['com.docker.compose.project.' + k], split = v => typeof v === 'string' && v ? v.split(',') : [];
+  const as = of('working_dir'), files = split(of('config_files')), env = split(of('environment_file')), under = (p, d) => p.startsWith(d + '/'), plans = [];
+  if (hostPath(as) && files.length && files.length <= 10 && env.length <= 10 && [...files, ...env].every(hostPath)) {
+    plans.push({ from: 'label', dir: as, as, files, env, at: files, envAt: env });
+    const to = (m, f) => m.src + f.slice(m.dst.length);
+    // the helper sees a manager's folder at the path the label says, and the label is whatever the image's maker wrote:
+    // at a path the helper runs its own programs from, the folder would be run in their place
+    for (const m of mounts) if (!HELPER_OWN.test(as) && (as === m.dst || under(as, m.dst)) && [...files, ...env].every(f => under(f, as))) plans.push({ from: 'manager', dir: to(m, as), as, files, env, at: files.map(f => to(m, f)), envAt: env.map(f => to(m, f)) });
+  }
+  if (!STACK.test(name)) return plans;
+  const one = (from, dir, file) => plans.push({ from, dir, as: dir, files: [`${dir}/${file}`], env: [], at: [`${dir}/${file}`], envAt: [] });
+  one('casaos', `/var/lib/casaos/apps/${name}`, 'docker-compose.yml');
+  for (const f of ['compose.yaml', 'docker-compose.yml', 'docker-compose.yaml', 'compose.yml']) one('dockge', `/opt/stacks/${name}`, f);
+  return plans;
+}
+// Of each list of plans, the first whose files are all there, or null. root is where the server's / is seen from.
+// ponytail: a link to another place on the server is followed inside the helper, and so not found; a copy of the file is.
+function findPlans(root, lists, max) {
+  const fs = require('node:fs'), is = f => { try { const s = fs.statSync(root + f); return s.isFile() && s.size <= max; } catch { return false; } };
+  return lists.map(plans => { const p = plans.find(p => p.at.every(is)); return p ? { ...p, env: p.env.filter((_, i) => is(p.envAt[i])) } : null; });
+}
+function flatCompose(args) {
+  const run = more => require('node:child_process').spawnSync('docker', [...args, ...more], { encoding: 'utf8', maxBuffer: 1e7 });
+  const y = run([]), j = y.status === 0 ? run(['--format', 'json']) : y;
+  return { ok: j.status === 0, yaml: y.stdout, json: j.stdout, err: (j.error ? j.error.message + '\n' : '') + (j.stderr || '') };
+}
+const helperSaid = out => { try { return JSON.parse(out); } catch { throw httpError(502, 'The helper container that reads the server\'s files gave no answer'); } };
+const foundPlans = async lists => {
+  const out = await onHost(['node', '-e', `console.log(JSON.stringify((${findPlans})('${HOST}', JSON.parse(process.argv[1]), ${STACK_MAX})))`, JSON.stringify(lists)], [`/:${HOST}:ro`]);
+  return out === null ? findPlans('', lists, STACK_MAX) : helperSaid(out);
+};
+// ponytail: where Homeport runs without Docker around it, compose runs here and holds the server for the second it takes.
+async function flatten(name, p) {
+  const args = ['compose', '-p', name, '--project-directory', p.as, ...p.files.flatMap(f => ['-f', f]), ...p.env.flatMap(f => ['--env-file', f]), 'config'];
+  const outside = [...p.files, ...p.env].filter(f => !f.startsWith(p.as + '/')); // only a file found by its label can be
+  const out = await onHost([process.execPath, '-e', `console.log(JSON.stringify((${flatCompose})(JSON.parse(process.argv[1]))))`, JSON.stringify(args)], [`${p.dir}:${p.as}:ro`, ...outside.map(f => `${f}:${f}:ro`)]);
+  if (out === null && p.dir !== p.as) throw httpError(409, `The file is at ${p.at[0]}, but it was written for the folder ${p.as}, which this server does not have`);
+  return out === null ? flatCompose(args) : helperSaid(out);
+}
+// The variables compose found no value for: they were set where the stack was started, and are empty in the file now.
+const unsetVars = err => [...new Set([...String(err).matchAll(/The \\?"?([A-Za-z_][A-Za-z0-9_]*)\\?"? variable is not set/g)].map(m => m[1]))];
+// What applying the file would change in the containers that run: cfg is compose's own reading of it (config --format
+// json), running the stack's containers as Docker describes them. Values of variables are never part of the answer.
+// images: the Config of each container's image, by its id. A command or a user the file leaves out is the image's own.
+const shared = v => /^(service|container):/.test(v || '') ? 'container' : ['host', 'none', 'bridge'].includes(v) ? v : '';
+// The settings a container starts with and what it may do on the server, where the file (d) says other than what runs (c).
+// ponytail: which container a pid, ipc or network is shared with is not compared, nor sysctls, ulimits and labels.
+function startDiff(d, c, cfg, img) {
+  const h = c.HostConfig || {}, C = c.Config || {}, list = v => Array.isArray(v) ? v : [], set = l => [...new Set(list(l).map(String))].sort().join(' '), json = JSON.stringify;
+  const caps = l => set(list(l).map(x => String(x).toUpperCase().replace(/^CAP_/, ''))), opts = l => set(list(l).map(x => String(x).replace(/[:=]/, '=')));
+  const dev = x => typeof x === 'string' ? (([s, t = s, p = 'rwm']) => `${s}:${t}:${p}`)(x.split(':')) : x && typeof x === 'object' ? `${x.source}:${x.target || x.source}:${x.permissions || 'rwm'}` : String(x);
+  const own = (k, v) => v == null || v === '' ? !(C[k] && C[k].length) || json(C[k]) === json(img[k]) : json(v) === json(C[k]);
+  const r = h.RestartPolicy || {}, nets = d.networks && typeof d.networks === 'object' ? (Array.isArray(d.networks) ? d.networks : Object.keys(d.networks)).map(n => (((cfg.networks || {})[n] || {}).name || n)) : [];
+  const alone = !shared(d.network_mode) && !shared(h.NetworkMode);
+  // a container that is privileged or shares the server's processes or memory gets label=disable from Docker itself
+  const sec = l => opts(l).split(' ').filter(o => !(o === 'label=disable' && (h.Privileged || h.PidMode === 'host' || h.IpcMode === 'host'))).join(' ');
+  const pairs = {
+    privileged: [!!d.privileged, !!h.Privileged], cap_add: [caps(d.cap_add), caps(h.CapAdd)], cap_drop: [caps(d.cap_drop), caps(h.CapDrop)],
+    devices: [set(list(d.devices).map(dev)), set(list(h.Devices).map(x => `${x.PathOnHost}:${x.PathInContainer}:${x.CgroupPermissions || 'rwm'}`))],
+    device_cgroup_rules: [set(d.device_cgroup_rules), set(h.DeviceCgroupRules)], security_opt: [sec(d.security_opt), sec(h.SecurityOpt)], group_add: [set(d.group_add), set(h.GroupAdd)],
+    volumes_from: [list(d.volumes_from).length, list(h.VolumesFrom).length], read_only: [!!d.read_only, !!h.ReadonlyRootfs],
+    pid: [shared(d.pid), shared(h.PidMode)], ipc: [shared(d.ipc), shared(h.IpcMode)], uts: [d.uts || '', h.UTSMode || ''], userns_mode: [d.userns_mode || '', h.UsernsMode || ''],
+    cgroup: [d.cgroup || h.CgroupnsMode || '', h.CgroupnsMode || ''], // left out, it is the server's own choice
+    network_mode: [shared(d.network_mode), shared(h.NetworkMode)], networks: alone ? [set(nets), set(Object.keys((c.NetworkSettings || {}).Networks || {}))] : [0, 0],
+    restart: [String(d.restart || 'no'), r.Name === 'on-failure' && r.MaximumRetryCount ? `on-failure:${r.MaximumRetryCount}` : r.Name || 'no'],
+    user: [own('User', d.user == null ? null : String(d.user)), true], command: [own('Cmd', d.command), true], entrypoint: [own('Entrypoint', d.entrypoint), true],
+  };
+  return Object.keys(pairs).filter(k => pairs[k][0] !== pairs[k][1]);
+}
+function adoptDiff(cfg, running, images = {}) {
+  cfg = JSON.parse(JSON.stringify(cfg || {}).replace(/\$\$/g, '$')); // compose writes every plain dollar sign as two
+  const out = [], clean = p => path.posix.normalize(String(p)).replace(/(.)\/$/, '$1'), service = c => (c.Config.Labels || {})['com.docker.compose.service'];
+  const services = cfg && cfg.services && typeof cfg.services === 'object' ? cfg.services : {}, list = v => Array.isArray(v) ? v : [];
+  for (const [s, d] of Object.entries(services)) {
+    const c = running.find(c => service(c) === s);
+    if (!c) { out.push({ service: s, what: 'new' }); continue; }
+    if (d.image !== c.Config.Image) out.push({ service: s, what: 'image', was: c.Config.Image, now: String(d.image || '') });
+    const now = new Map(list(d.volumes).filter(v => v && v.source && v.target && ['bind', 'volume'].includes(v.type)).map(v => [clean(v.target), v.type === 'volume' ? ((cfg.volumes || {})[v.source] || {}).name || v.source : clean(v.source)]));
+    const was = new Map(list(c.Mounts).filter(m => m.Type === 'bind' || m.Type === 'volume' && !/^[a-f0-9]{64}$/.test(m.Name)).map(m => [clean(m.Destination), m.Type === 'volume' ? m.Name : clean(m.Source)]));
+    for (const into of new Set([...was.keys(), ...now.keys()])) if (was.get(into) !== now.get(into)) out.push({ service: s, what: 'folder', into, was: was.get(into) || '', now: now.get(into) || '' });
+    const ports = l => [...new Set(l)].sort().join(', ');
+    const pNow = ports(list(d.ports).filter(p => p && p.published).map(p => `${p.published}:${p.target}/${p.protocol || 'tcp'}`));
+    const pWas = ports(Object.entries(c.HostConfig.PortBindings || {}).flatMap(([k, v]) => list(v).filter(b => b.HostPort).map(b => `${b.HostPort}:${k}`)));
+    if (pNow !== pWas) out.push({ service: s, what: 'ports', was: pWas, now: pNow });
+    const env = d.environment && typeof d.environment === 'object' && !Array.isArray(d.environment) ? d.environment : {};
+    const names = Object.entries(env).filter(([k, v]) => v !== null && !list(c.Config.Env).includes(`${k}=${v}`)).map(([k]) => k);
+    if (names.length) out.push({ service: s, what: 'env', names });
+    const start = d && typeof d === 'object' ? startDiff(d, c, cfg, images[c.Image] || {}) : [];
+    if (start.length) out.push({ service: s, what: 'start', names: start });
+  }
+  for (const s of new Set(running.map(service))) if (!Object.hasOwn(services, s)) out.push({ service: String(s), what: 'gone' });
+  return out;
+}
+const projectOf = c => (c.Labels || {})['com.docker.compose.project'], withFile = list => list.find(c => c.Labels['com.docker.compose.project.config_files']) || list[0];
+// The stacks that have containers and a file here, with what their variables are read from.
+async function liveStacks() {
+  const names = new Set(JSON.parse(await docker('GET', '/containers/json?all=1')).map(projectOf).filter(n => n && STACK.test(n)));
+  return [...names].sort().map(name => ({ name, compose: readText(stackFile(name)), env: readText(stackFile(name, '.env')) })).filter(s => s.compose !== null);
+}
+// The stack's files in a backup or a move, as another server or an uploaded file gave them: checked, or null.
+// shared: the variables it took from its server; those this one (vars) does not have are added to its .env.
+function movedFiles(spec, vars) {
+  const f = spec && spec.files, text = (v, max) => typeof v === 'string' && v.length <= max && !v.includes('\0');
+  if (!f || typeof f !== 'object' || typeof spec.stack !== 'string' || !STACK.test(spec.stack) || !text(f.compose, STACK_MAX) || !f.compose.trim() || f.env != null && !text(f.env, ENV_MAX) || f.shared != null && !text(f.shared, ENV_MAX)) return null;
+  return { name: spec.stack, compose: f.compose, env: withShared(f.env == null ? null : f.env, f.shared, vars) };
+}
+// A restored or moved stack gets its Compose file and its .env back, as they were with it. The ones this server had are
+// not lost: they become the files from before, which the page can bring back.
+function keepFiles(spec) {
+  const f = movedFiles(spec, readText(VARS));
+  if (!f) return;
+  const at = n => stackFile(f.name, n), had = readText(at('compose.yaml')), hadEnv = readText(at('.env'));
+  if (had === f.compose && hadEnv === f.env) return;
+  fs.mkdirSync(path.dirname(at('.env')), { recursive: true });
+  if (had !== null) { writeSafe(at('compose-before.yaml'), had, 0o600); writeSafe(at('.env-before'), hadEnv || '', 0o600); }
+  writeSafe(at('compose.yaml'), f.compose, 0o600);
+  if (f.env === null) fs.rmSync(at('.env'), { force: true }); else writeSafe(at('.env'), f.env, 0o600);
+}
+// The stacks Homeport has no file of, and where one was found for each.
+async function foreignStacks() {
+  const all = JSON.parse(await docker('GET', '/containers/json?all=1')), mounts = managerMounts(all), by = new Map();
+  for (const c of all) { const s = projectOf(c); if (s && STACK.test(s) && !fs.existsSync(stackFile(s))) by.set(s, [...(by.get(s) || []), c]); }
+  const names = [...by.keys()].filter(n => !by.get(n).some(c => isSelf(c.Id))).sort();
+  const got = await foundPlans(names.map(n => adoptPlans(n, withFile(by.get(n)).Labels, mounts)));
+  return names.map((name, i) => ({ name, total: by.get(name).length, running: by.get(name).filter(c => c.State === 'running').length, from: got[i] ? got[i].from : null, at: got[i] ? got[i].at[0] : null }));
+}
+async function adoptLook(name) {
+  if (!STACK.test(name)) throw httpError(400, 'Invalid stack name');
+  if (fs.existsSync(stackFile(name))) throw httpError(409, 'Homeport already has the Compose file of this stack');
+  const all = JSON.parse(await docker('GET', '/containers/json?all=1')), mine = all.filter(c => projectOf(c) === name);
+  if (!mine.length) throw httpError(404, 'This stack is no longer on this server');
+  if (mine.some(c => isSelf(c.Id))) throw httpError(400, 'Homeport is in this stack, and it could not change it without stopping itself');
+  const [p] = await foundPlans([adoptPlans(name, withFile(mine).Labels, managerMounts(all))]);
+  if (!p) throw httpError(404, 'The Compose file of this stack was not found on the server. What started the stack may keep it somewhere else, or only in its own database.');
+  const r = await flatten(name, p);
+  if (!r.ok) throw httpError(502, `Compose could not read ${p.at[0]}:\n${String(r.err).trim().split('\n').slice(-6).join('\n')}`);
+  if (typeof r.yaml !== 'string' || !r.yaml.trim() || r.yaml.length > STACK_MAX) throw httpError(413, 'The Compose file of this stack is too big');
+  const cfg = helperSaid(r.json), built = Object.entries(cfg.services || {}).filter(([, s]) => s && s.build).map(([k]) => k);
+  if (built.length) throw httpError(409, `${built.join(', ')}: the image is built from files beside the Compose file, which Homeport does not keep. Leave this stack with what manages it now.`);
+  const run = await Promise.all(mine.map(c => inspect(c.Id))), images = {};
+  // an image that is gone by now leaves its container's command and user as the container's own: said to differ
+  for (const c of run) images[c.Image] ||= await docker('GET', `/images/${c.Image}/json`).then(t => JSON.parse(t).Config || {}, () => ({}));
+  const differs = [...unsetVars(r.err).map(name => ({ what: 'unset', name })), ...adoptDiff(cfg, run, images)];
+  return { compose: r.yaml, from: p.from, at: p.at[0], differs };
+}
+// was: the text that was looked at. Another one by now is not taken.
+async function adoptStack(name, was) {
+  const r = await adoptLook(name), file = stackFile(name);
+  if (was !== r.compose) throw httpError(409, 'The file was changed meanwhile. Open it again');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (fs.existsSync(file)) throw httpError(409, 'Homeport already has the Compose file of this stack'); // an install of the same name, meanwhile
+  writeSafe(file, r.compose, 0o600); // variables are written out in it, passwords too
+  return { ok: true };
+}
+
+// A container started with docker run, written as a Compose file: what it has of its own, without what is its image's.
+// left names what the file cannot say. ponytail: nothing is made from it here; the user installs it when they choose to.
+const yamlOf = (v, pad = '') => Object.entries(v).map(([k, x]) => {
+  const key = pad + (/^[\w.-]+$/.test(k) ? k : JSON.stringify(k)) + ':', word = s => typeof s === 'string' ? JSON.stringify(s.replace(/\$/g, '$$$$')) : JSON.stringify(s);
+  if (Array.isArray(x)) return x.length ? `${key}\n${x.map(i => `${pad}  - ${word(i)}\n`).join('')}` : `${key} []\n`;
+  if (x && typeof x === 'object') return Object.keys(x).length ? `${key}\n${yamlOf(x, pad + '  ')}` : `${key} {}\n`;
+  return `${key} ${word(x)}\n`;
+}).join('');
+function composeOf(c, old = {}) {
+  const { cfg, nets } = portable(c, old), h = hostOf(c), name = c.Name.replace(/^\//, ''), s = { image: c.Config.Image, container_name: name }, volumes = {}, networks = {}, left = [];
+  const set = (k, v) => { if (v !== undefined && v !== null && v !== '' && v !== false && v !== 0 && !(typeof v === 'object' && !Object.keys(v).length)) s[k] = v; }, secs = ns => `${ns / 1e9}s`;
+  set('entrypoint', cfg.Entrypoint); set('command', cfg.Cmd); set('user', cfg.User); set('working_dir', cfg.WorkingDir); set('hostname', cfg.Hostname); set('domainname', cfg.Domainname);
+  set('environment', cfg.Env); set('labels', cfg.Labels); set('tty', cfg.Tty); set('stdin_open', cfg.OpenStdin); set('stop_signal', cfg.StopSignal);
+  const hc = cfg.Healthcheck;
+  if (hc && (hc.Test || []).length) set('healthcheck', Object.fromEntries(Object.entries({ test: hc.Test, interval: hc.Interval && secs(hc.Interval), timeout: hc.Timeout && secs(hc.Timeout), start_period: hc.StartPeriod && secs(hc.StartPeriod), retries: hc.Retries }).filter(([, v]) => v)));
+  set('ports', Object.entries(h.PortBindings || {}).flatMap(([k, v]) => (v || []).map(b => {
+    const ip = ['', '0.0.0.0', '::'].includes(b.HostIp || '') ? '' : b.HostIp.includes(':') ? `[${b.HostIp}]:` : `${b.HostIp}:`;
+    return `${ip}${b.HostPort ? b.HostPort + ':' : ''}${k}`;
+  })));
+  const mount = (src, rest) => { if (!src.startsWith('/')) volumes[src] = { external: true }; return `${src}:${rest}`; };
+  const mounts = (h.Mounts || []).flatMap(m => m.Type === 'bind' || m.Type === 'volume' ? [mount(m.Source, m.Target + (m.ReadOnly ? ':ro' : ''))] : m.Type === 'tmpfs' ? [] : (left.push(`${m.Type} ${m.Target}`), []));
+  set('volumes', [...(h.Binds || []).map(b => mount(b.split(':')[0], b.split(':').slice(1).join(':'))), ...mounts]);
+  set('tmpfs', [...Object.entries(h.Tmpfs || {}).map(([k, v]) => v ? `${k}:${v}` : k), ...(h.Mounts || []).filter(m => m.Type === 'tmpfs').map(m => m.Target)]);
+  const mode = h.NetworkMode || 'default';
+  if (/^(host|none|container:)/.test(mode)) s.network_mode = mode;
+  else if (Object.keys(nets).every(n => n === 'bridge')) s.network_mode = 'bridge'; // Docker's own, not one made for the stack
+  else {
+    s.networks = Object.fromEntries(Object.entries(nets).map(([n, e]) => [n, { ...((e.IPAMConfig || {}).IPv4Address && { ipv4_address: e.IPAMConfig.IPv4Address }), ...(e.Aliases && { aliases: e.Aliases.filter(a => a !== name) }) }]));
+    for (const n of Object.keys(nets)) networks[n] = { external: true };
+  }
+  const r = h.RestartPolicy || {};
+  set('restart', r.Name === 'no' ? '' : r.Name === 'on-failure' && r.MaximumRetryCount ? `on-failure:${r.MaximumRetryCount}` : r.Name);
+  set('privileged', h.Privileged); set('cap_add', h.CapAdd); set('cap_drop', h.CapDrop); set('group_add', h.GroupAdd); set('security_opt', h.SecurityOpt);
+  set('devices', (h.Devices || []).map(d => `${d.PathOnHost}:${d.PathInContainer}:${d.CgroupPermissions || 'rwm'}`));
+  set('extra_hosts', h.ExtraHosts); set('dns', h.Dns); set('dns_search', h.DnsSearch); set('sysctls', h.Sysctls); set('init', h.Init); set('read_only', h.ReadonlyRootfs);
+  set('ulimits', Object.fromEntries((h.Ulimits || []).map(u => [u.Name, { soft: u.Soft, hard: u.Hard }])));
+  set('pid', h.PidMode); set('ipc', /^(host|container:)/.test(h.IpcMode || '') ? h.IpcMode : ''); set('runtime', h.Runtime === 'runc' ? '' : h.Runtime);
+  set('shm_size', h.ShmSize === 67108864 ? 0 : h.ShmSize); set('mem_limit', h.Memory); set('cpus', h.NanoCpus / 1e9 || 0); set('cpu_shares', h.CpuShares); set('cpuset', h.CpusetCpus);
+  set('memswap_limit', h.MemorySwap); set('mem_reservation', h.MemoryReservation); set('cpu_quota', h.CpuQuota); set('cpu_period', h.CpuPeriod); set('pids_limit', h.PidsLimit > 0 ? h.PidsLimit : 0);
+  set('oom_score_adj', h.OomScoreAdj); set('uts', h.UTSMode); set('userns_mode', h.UsernsMode); set('cgroup', h.CgroupnsMode === 'host' ? 'host' : ''); set('stop_grace_period', cfg.StopTimeout > 0 ? `${cfg.StopTimeout}s` : '');
+  if (h.AutoRemove) left.push('--rm');
+  if (h.PublishAllPorts) left.push('--publish-all');
+  const log = h.LogConfig || {};
+  if (log.Type && (log.Type !== 'json-file' || Object.keys(log.Config || {}).length)) s.logging = { driver: log.Type, options: log.Config || {} };
+  if ((h.DeviceRequests || []).length) left.push('GPU');
+  if ((h.Links || []).length) left.push('links');
+  const svc = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name) ? name : 'app';
+  return { name, compose: yamlOf({ services: { [svc]: s }, ...(Object.keys(volumes).length && { volumes }), ...(Object.keys(networks).length && { networks }) }), left };
+}
+async function containerCompose(id) {
+  const c = await inspect(id);
+  if ((c.Config.Labels || {})['com.docker.compose.project']) throw httpError(400, 'This container is already part of a stack');
+  keeps(c); // the steps the page gives end with uninstalling it: started with --rm, its unnamed volumes would go with it
+  return composeOf(c, JSON.parse(await docker('GET', `/images/${c.Image}/json`)).Config || {});
+}
+
 /* messages */
 // Where Homeport writes when something needs a look: an ntfy topic, a Discord webhook or a Telegram bot. Whoever has the
 // address can write there too, so it is shown only with the password.
@@ -1570,37 +2268,203 @@ function notify(title, text) {
   const { url } = readObj(NOTIFY, {});
   if (url) sendLetter(url, title, text).catch(e => console.error(`"${title}":`, e.message));
 }
+// Which other messages are sent besides those about what went wrong: the updates that wait and the week's summary, each
+// only when turned on. Whoever set messages up before there were kinds asked for neither; the page ticks the first for a
+// new address. Read from notify.json's `kinds`, which a hand may have written.
+const msgKinds = n => { const k = n && typeof n.kinds === 'object' && n.kinds || {}; return { updates: k.updates === true, weekly: k.weekly === true }; };
+// Updates that wait are told once for each new image: TOLD keeps image -> the digest already written about, and
+// 'to ' + image -> the newer version tag already written about (no image is named like that).
+const TOLD = path.join(DATA, 'updates-told.json');
+// list: the containers that are not being updated by themselves, [{ name, image }]; up: updates()' answer; digests: image ->
+// the registry's digest; told: what TOLD holds. names: the containers to write about; told: what to keep once that is sent.
+// An image the registry could not be asked about tonight stays as it was, so it isn't told again tomorrow.
+// versions: shownVersions() of the same containers.
+function waiting(list, up, digests, told, versions = {}) {
+  told = told && typeof told === 'object' ? told : {};
+  const next = {}, fresh = new Set(), to = {};
+  for (const c of list) {
+    const v = versions[c.name], key = 'to ' + c.image;
+    if ((!v || v.why === 'registry') && typeof told[key] === 'string') next[key] = told[key];
+    if (!v || typeof v.to !== 'string') continue;
+    next[key] = v.to;
+    if (told[key] !== v.to) to[c.name] = v.to;
+  }
+  for (const [image, v] of Object.entries(up)) {
+    const d = digests[image];
+    if (v === null && typeof told[image] === 'string') next[image] = told[image];
+    if (v !== true || typeof d !== 'string' || !list.some(c => c.image === image)) continue;
+    next[image] = d;
+    if (told[image] !== d) fresh.add(image);
+  }
+  return { names: list.filter(c => fresh.has(c.image) || to[c.name]).map(c => to[c.name] ? `${c.name} (version ${to[c.name]})` : c.name), told: next };
+}
+// After the daily check. tried: the containers that take what waits by themselves: just updated, just failed with their
+// own message, or still waiting out their days.
+async function tellUpdates(up, tried) {
+  const n = readObj(NOTIFY, {});
+  if (!n.url || !msgKinds(n).updates) return; // nothing is remembered either: all that wait are told once messages are on
+  const stay = readObj(STAY, {}), was = readObj(TOLD, {}); // not those the user went back from: they know
+  const list = (await containers()).filter(c => !tried.includes(c.name) && !(Array.isArray(stay[c.name]) ? stay[c.name] : []).some(d => String(d).endsWith('@' + newest.get(c.image))));
+  const { names, told } = waiting(list, up, Object.fromEntries(newest), was, shownVersions(list, readPolicies()));
+  if (JSON.stringify(told) === JSON.stringify(was)) return;
+  if (!names.length) return writeJson(TOLD, told);
+  // remembered only once it was sent: one that did not arrive is tried again after the next check
+  await sendLetter(n.url, names.length === 1 ? `An update waits for ${names[0]}` : `Updates wait for ${names.length} apps`, `${names.join('\n')}\nUpdate them in Homeport. Each is written about once.`)
+    .then(() => writeJson(TOLD, told), e => console.error('updates that wait:', e.message));
+}
+// The week's summary, from what Activity holds (so a restart loses nothing) and the backups on the disk, which are only
+// kept once read back. events: readEvents(); apps: listBackups(); disks: [{ free, total }] in bytes.
+function weekly(events, apps, disks, now) {
+  const since = now - 7 * 86400e3, ev = events.filter(e => e && e.t >= since && e.t <= now && typeof e.name === 'string');
+  const back = /^(.+?): The new version did not work/, some = a => a.length ? `${a.length} (${[...new Set(a)].join(', ')})` : 'none';
+  const failed = ev.filter(e => e.what === 'failed'), files = apps.flatMap(a => a.files.filter(f => f.t >= since).map(() => a.name));
+  return [`Updated by themselves: ${some(ev.filter(e => e.what === 'updated').map(e => e.name))}`,
+    `Put back after an update that did not work: ${some(failed.flatMap(e => (e.name.match(back) || []).slice(1)))}`,
+    `Other things that failed: ${failed.filter(e => !back.test(e.name)).length || 'none'}`,
+    `Backups made and read back: ${some(files)}`,
+    ...disks.map(d => `Free on the disk: ${gb(d.free)} of ${gb(d.total)}`), 'Activity in Homeport has the rest.'].join('\n');
+}
+// The disk Homeport is on and the one with the backups, once when they are the same.
+function disksNow() {
+  const disks = new Map();
+  for (const at of ['/', BACKUPS]) try { const d = fs.statfsSync(at); disks.set(`${d.blocks} ${d.bfree}`, [at, d]); } catch {}
+  return [...disks.values()];
+}
+// ponytail: Mondays at 08:00 on the server's clock, kept in memory like the update check's day; a server that is off then skips a week.
+let weekDay = '';
+function weekTick(now) {
+  const n = readObj(NOTIFY, {}), day = now.toDateString();
+  if (now.getDay() !== 1 || !due('08:00', now) || weekDay === day || !n.url || !msgKinds(n).weekly) return;
+  weekDay = day;
+  notify('The week in Homeport', weekly(readEvents(), listBackups(), disksNow().map(([, d]) => ({ free: d.bavail * d.bsize, total: d.blocks * d.bsize })), now.getTime()));
+}
 // Something is worth a message once it has been wrong for two minutes, and is over once it has been right for two:
 // 'bad' or 'ok' the one time each is so. An app that keeps falling and starting stays wrong all along.
 const watched = new Map(), LONG = 120e3;
-function watch(key, ok, t) {
+function watch(key, ok, t, long = LONG) {
   const w = watched.get(key) || {};
   watched.set(key, w);
-  if (!ok) { w.right = 0; w.wrong ||= t; if (w.told || t - w.wrong < LONG) return null; w.told = true; return 'bad'; }
+  if (!ok) { w.right = 0; w.wrong ||= t; if (w.told || t - w.wrong < long) return null; w.told = true; return 'bad'; }
   w.right ||= t;
-  if (!w.wrong || t - w.right < LONG) return null;
+  if (!w.wrong || t - w.right < long) return null;
   const { told } = w;
   w.wrong = 0; w.told = false;
   return told ? 'ok' : null;
 }
-const meant = new Set(); // containers stopped from the page, until they run again
-function watchApps(list, t) {
+// An app that heals itself has been unhealthy up to t: 'restart' once that has lasted two minutes, three times an hour
+// at most (a database reading its log again is not helped by a fourth); then 'alert', once, and it is left alone until
+// it has been well or was started again by someone (watchApps then clears wrong and told).
+// h is what is kept of it between calls: { wrong, tries, told }.
+function heal(h, t) {
+  if (h.told) return null;
+  h.wrong ||= t;
+  if (t - h.wrong < LONG) return null;
+  h.tries = (h.tries || []).filter(x => t - x < 3600e3);
+  if (h.tries.length < 3) { h.tries.push(t); h.wrong = 0; return 'restart'; }
+  h.told = true;
+  return 'alert';
+}
+// What Docker says of a container that fell: killed for memory or not, and how often Docker started it again by itself.
+// Null when it is gone meanwhile. ponytail: read when it is seen down or just started, not from Docker's events; one that is
+// killed and runs again between two readings has lost its "out of memory" mark on most Docker versions.
+const fallen = id => inspect(id).then(i => ({ oom: (i.State || {}).OOMKilled === true, restarts: Number.isInteger(i.RestartCount) && i.RestartCount > 0 ? i.RestartCount : 0 }), () => null);
+const downLetter = (name, status, s) => {
+  const n = s && s.restarts ? ` Restarts so far: ${s.restarts}.` : '';
+  return s && s.oom ? [`${name} ran out of memory`, `It was stopped for using more memory than it may have, or than the server has.${n}`] : [`${name} is down`, `Its state: ${status}.${n} Its logs in Homeport say more.`];
+};
+// Docker's own words for a container started in the last minute.
+const justUp = status => /^Up (Less than a second|\d+ seconds?)( |$)/.test(status);
+// A container Docker keeps starting again after it stops by itself (the count is back at 0 after a start by hand): one
+// message once it was started three times within an hour, or once if it ran out of memory, then none for an hour while it
+// goes on. Docker counts a start after a clean end too, so one that does its work and ends now and then is not told.
+// was and the answer: { n, told, n0, t0 } (n0: the count when the hour began at t0), with tell when it is worth a message.
+// down: it is being counted towards "is down", or was called so: that message says it, and this one waits.
+// ponytail: one that ends on purpose more than twice an hour is still told; an option per app if someone has one.
+const QUIET = 3600e3, restarts = new Map();
+function restarted(was, n, t, oom, down) {
+  const w = !was ? { n: 0, told: 0, n0: n, t0: t } : n < was.n ? { ...was, n: 0, n0: 0, t0: t } : t - was.t0 >= QUIET ? { ...was, n0: was.n, t0: t } : was;
+  const tell = !down && n > w.n && (oom || n - w.n0 >= 3) && t - w.told >= QUIET;
+  return { n, told: tell ? t : w.told, n0: w.n0, t0: w.t0, tell };
+}
+// meant: containers stopped from the page, until they run again: name -> when the stop ended (Infinity while it goes on).
+// healing: name -> what heal() keeps.
+const meant = new Map(), healing = new Map();
+async function watchApps(list, t) {
+  for (const n of restarts.keys()) if (!list.some(c => c.name === n)) restarts.delete(n);
+  const unwell = c => c.state === 'running' && /\(unhealthy\)/.test(c.status), heals = list.some(unwell) ? readNames(HEAL) : [];
   for (const c of list) {
-    if (c.state === 'running') meant.delete(c.name);
+    // t: when this reading began. One begun before the stop ended still has it running, and so does Docker's list for a
+    // moment after a stop has answered (it writes the container's state down first): the container itself is asked.
+    if (c.state === 'running' && meant.get(c.name) < t && await inspect(c.id).then(x => x.State.Running, () => false)) meant.delete(c.name);
     const sick = c.state === 'restarting' || /\(unhealthy\)/.test(c.status), key = 'app ' + c.name;
     // one that ended without an error was stopped or was done; one never seen running is not missed
     const down = !['running', 'restarting', 'paused', 'created'].includes(c.state) && !/^Exited \(0\)/.test(c.status) && watched.has(key);
     if (held.has(c.id) || meant.has(c.name) || c.state !== 'running' && !sick && !down) { watched.delete(key); continue; }
+    if (!unwell(c)) Object.assign(healing.get(c.name) || {}, { wrong: 0, told: false });
+    else if (heals.includes(c.name) && !c.self) {
+      const now = heal(healing.get(c.name) || healing.set(c.name, {}).get(c.name), t);
+      if (now === 'restart') control(c.id, 'restart', true).then(() => note(null, 'healed', c.name), e => console.error(`${c.name} was not restarted: ${e.message}`));
+      if (now === 'alert') {
+        note(null, 'failed', `${c.name}: its health check still fails after three restarts in an hour`);
+        notify(`${c.name} is still unhealthy`, 'Homeport restarted it three times in the last hour and its own health check still fails. It is left as it is now. Its logs in Homeport say more.');
+        watched.set(key, { wrong: t, told: true }); // so that a message says when it runs again
+      }
+      continue; // no "is down" while it is being tried
+    }
     const now = watch(key, !sick && !down, t);
-    if (now === 'bad') notify(`${c.name} is down`, `Its state: ${c.status}. Its logs in Homeport say more.`);
+    if (now === 'bad') notify(...downLetter(c.name, c.status, await fallen(c.id)));
     if (now === 'ok') notify(`${c.name} runs again`, c.status);
+    if (c.state !== 'running' || !justUp(c.status)) continue;
+    const s = await fallen(c.id);
+    if (!s) continue;
+    const r = restarted(restarts.get(c.name), s.restarts, t, s.oom, watched.get(key).wrong);
+    restarts.set(c.name, r);
+    if (r.tell) notify(s.oom ? `${c.name} ran out of memory` : `${c.name} was started again`, `It stops by itself and Docker starts it again. Restarts so far: ${r.n}. Its logs in Homeport say more.`);
   }
+}
+
+/* more to send a message about */
+// Set in Messages: { appMem, cpu, mem, temp: { on, at, mins }, disk: { on, at } }. at is a percentage (degrees Celsius for
+// temp; for disk, the share still free), mins how long it has to last. Without a file: the disk at 10%, as it always was.
+const ALERTS = path.join(DATA, 'alerts.json');
+const ALERT0 = { appMem: { on: false, at: 90, mins: 5 }, cpu: { on: false, at: 90, mins: 10 }, mem: { on: false, at: 90, mins: 10 }, temp: { on: false, at: 80, mins: 5 }, disk: { on: true, at: 10 } };
+const ALERT_AT = { temp: [30, 120], disk: [1, 90] }; // the others: 1 to 100
+const validAlerts = a => !!a && Object.keys(ALERT0).every(k => {
+  const r = a[k], [lo, hi] = ALERT_AT[k] || [1, 100];
+  return !!r && typeof r.on === 'boolean' && Number.isInteger(r.at) && r.at >= lo && r.at <= hi && (k === 'disk' || Number.isInteger(r.mins) && r.mins >= 1 && r.mins <= 1440);
+});
+// Only what a rule is made of, whatever else came with it.
+const onlyAlerts = a => Object.fromEntries(Object.entries(ALERT0).map(([k, d]) => [k, Object.fromEntries(Object.keys(d).map(f => [f, a[k][f]]))]));
+const readAlerts = () => { const a = readObj(ALERTS, null); return validAlerts(a) ? onlyAlerts(a) : ALERT0; };
+// What the rules say of one reading: { key, ok, long, title, text } for each thing a rule looks at. host: { cpu (0-100), mem,
+// memTotal, temp (null without a sensor) }. An app with no limit of its own has the server's memory as its limit: the text says which.
+function alertChecks(a, host, list) {
+  const out = [], pct = n => Math.round(n) + '%';
+  const add = (key, r, now, title, text) => out.push({ key, ok: !(now > r.at), long: r.mins * 60e3, title, text });
+  if (a.cpu.on) add('cpu', a.cpu, host.cpu, 'The processor is busy', `Above ${a.cpu.at}% for ${a.cpu.mins} min, now at ${pct(host.cpu)}.`);
+  if (a.mem.on && host.memTotal > 0) add('mem', a.mem, host.mem / host.memTotal * 100, "The server's memory is almost full", `${gb(host.mem)} of ${gb(host.memTotal)} used, above ${a.mem.at}% for ${a.mem.mins} min.`);
+  if (a.temp.on && Number.isFinite(host.temp)) add('temp', a.temp, host.temp, 'The server is hot', `Above ${a.temp.at} °C for ${a.temp.mins} min, now at ${Math.round(host.temp)} °C.`);
+  if (a.appMem.on) for (const c of list) if (c.mem > 0 && c.memLimit > 0) {
+    const own = c.memLimit < host.memTotal;
+    add('app ' + c.name, a.appMem, c.mem / c.memLimit * 100, `${c.name} uses almost all its memory`, `${gb(c.mem)} of ${own ? `its limit of ${gb(c.memLimit)}` : `the server's ${gb(c.memLimit)} (it has no limit of its own)`}, above ${a.appMem.at}% for ${a.appMem.mins} min.`);
+  }
+  return out;
+}
+// A rule is about something that lasts: until its message is sent, one right reading starts the count again, or short
+// peaks far apart would add up to a lasting one. Once told, it is over as the rest is: after `long` of right readings.
+function watchRule(key, ok, t, long) {
+  if (ok && !(watched.get(key) || {}).told) { watched.delete(key); return null; }
+  return watch(key, ok, t, long);
+}
+function watchRules(list, t) {
+  const [, cpu, mem, temp] = hist.host.at(-1), checks = alertChecks(readAlerts(), { cpu, mem, memTotal: os.totalmem(), temp }, list), keys = new Set(checks.map(c => 'rule ' + c.key));
+  for (const k of watched.keys()) if (k.startsWith('rule ') && !keys.has(k)) watched.delete(k); // a rule turned off, an app that stopped
+  for (const c of checks) if (watchRule('rule ' + c.key, c.ok, t, c.long) === 'bad') notify(c.title, c.text);
 }
 async function watchTick() {
   if (!readObj(NOTIFY, {}).url) return;
-  const t = Date.now(), disks = new Map();
-  for (const at of ['/', BACKUPS]) try { const d = fs.statfsSync(at); disks.set(`${d.blocks} ${d.bfree}`, [at, d]); } catch {}
-  for (const [at, d] of disks.values()) if (watch('disk ' + at, d.bavail / d.blocks > 0.1, t) === 'bad') notify('The disk is almost full', `${gb(d.bavail * d.bsize)} are free of ${gb(d.blocks * d.bsize)}. Backups and updates stop when there is no room.`);
+  const t = Date.now(), { disk } = readAlerts();
+  if (disk.on) for (const [at, d] of disksNow()) if (watch('disk ' + at, d.bavail / d.blocks * 100 > disk.at, t) === 'bad') notify('The disk is almost full', `${gb(d.bavail * d.bsize)} are free of ${gb(d.blocks * d.bsize)}. Backups and updates stop when there is no room.`);
   for (const s of readServers()) {
     const r = await askServer(s, 'GET', '/api/stats', null, 10e3).catch(() => null), now = watch('server ' + s.id, !!r && r.status === 200, Date.now());
     if (now) notify(now === 'bad' ? `${s.name} does not answer` : `${s.name} answers again`, s.url);
@@ -1731,7 +2595,7 @@ async function look(mounts, mode = 'whole') {
   }
 }
 const tarNum = b => b[0] & 0x80 ? Number(BigInt.asIntN(88, BigInt('0x' + b.subarray(1).toString('hex')))) : parseInt(b.toString('latin1').replace(/\0.*$/s, '').trim() || '0', 8);
-// The same tallies from a tar going by: `seen(name)` gives the tally a file belongs to and its name there. What comes out is
+// The same tallies from a tar going by: `seen(name, type, size, mtime, link)` gives the tally a file belongs to and its name there. What comes out is
 // the tar without its end, so several can follow each other. One that stops before its end is an error, however it stopped.
 async function* tarBody(src, seen) {
   const str = b => { const i = b.indexOf(0); return b.toString('latin1', 0, i < 0 ? b.length : i); };
@@ -1745,9 +2609,10 @@ async function* tarBody(src, seen) {
     const ustar = h.toString('latin1', 257, 263) === 'ustar\0', name = pax.path ?? (ustar && h[345] ? str(h.subarray(345, 500)) + '/' : '') + str(h.subarray(0, 100));
     if (pax.size !== undefined) size = +pax.size;
     const link = pax.linkpath ?? str(h.subarray(157, 257)), mtime = Math.floor(pax.mtime !== undefined ? +pax.mtime : tarNum(h.subarray(136, 148)));
+    const mode = tarNum(h.subarray(100, 108)) & 0o7777, uid = pax.uid !== undefined ? +pax.uid : tarNum(h.subarray(108, 116)), gid = pax.gid !== undefined ? +pax.gid : tarNum(h.subarray(116, 124));
     pax = {};
     left = type === '0' || type === '7' ? Math.ceil(size / 512) * 512 : 0;
-    const w = seen(name.replace(/\/+$/, ''));
+    const w = seen(name.replace(/\/+$/, ''), type, size, mtime, link, mode, uid, gid);
     if (!w) return;
     const [t, own, base] = w;
     if (type === '5') { if (own) count(t, 'D', own, 0, 0, ''); }
@@ -1827,9 +2692,12 @@ async function moveSpec(q) {
   const list = q.stack ? all.filter(c => (c.Labels || {})['com.docker.compose.project'] === q.stack) : all.filter(c => c.Id === q.id);
   if (!list.length) throw httpError(404, 'This app is no longer on this server');
   if (list.some(c => isSelf(c.Id))) throw httpError(400, 'Homeport cannot move or back up itself');
-  const spec = { stack: q.stack || null, root: await dataOrDefault(), containers: [], mounts: [], networks: [], inside: [] }, auto = readAuto();
+  const spec = { stack: q.stack || null, root: await dataOrDefault(), containers: [], mounts: [], networks: [], inside: [] }, auto = readAuto(), heals = readNames(HEAL), pol = readPolicies();
   const names = list.map(c => c.Names[0].replace(/^\//, '')), byId = new Map(list.map((c, i) => [c.Id, names[i]]));
   spec.name = q.stack || names[0];
+  // the stack's Compose file and .env go with it: a restore or a move that left them behind would lose its variables
+  const text = q.stack && STACK.test(q.stack) ? readText(stackFile(q.stack)) : null;
+  if (text !== null) { const env = readText(stackFile(q.stack, '.env')); spec.files = { compose: text, env, shared: sharedOf(readText(VARS), { name: q.stack, compose: text, env }) }; }
   const nets = new Map();
   for (const [i, { Id }] of list.entries()) {
     const c = await inspect(Id), img = JSON.parse(await docker('GET', `/images/${c.Image}/json`));
@@ -1846,7 +2714,7 @@ async function moveSpec(q) {
     const repo = withTag(c.Config.Image).replace(/[:@][^/]*$/, ''), last = repo.split('/').pop();
     const digest = (img.RepoDigests || []).find(d => d.split('@')[0].split('/').pop() === last);
     const deps = ((c.Config.Labels || {})['com.docker.compose.depends_on'] || '').split(',').map(d => d.split(':')[0]).filter(Boolean);
-    spec.containers.push({ id: c.Id, name: names[i], service: (c.Config.Labels || {})['com.docker.compose.service'], deps, image: withTag(c.Config.Image), imageId: c.Image, digest, cfg, host, nets: ends, running: c.State.Running, auto: auto.includes(names[i]) });
+    spec.containers.push({ id: c.Id, name: names[i], service: (c.Config.Labels || {})['com.docker.compose.service'], deps, image: withTag(c.Config.Image), imageId: c.Image, digest, cfg, host, nets: ends, running: c.State.Running, auto: auto.includes(names[i]), heal: heals.includes(names[i]), policy: pol[names[i]] });
     for (const m of c.Mounts || []) {
       if (!['volume', 'bind'].includes(m.Type)) continue;
       const at = m.Type === 'volume' ? m.Name : m.Source, key = `${m.Type}:${at}`;
@@ -1867,7 +2735,7 @@ async function moveSpec(q) {
       nets.set(n, { name: n, lan: LAN_DRIVERS.includes(d.Driver), subnets: ((d.IPAM || {}).Config || []).map(x => x.Subnet), make: { Name: n, Driver: d.Driver, Internal: d.Internal, Attachable: d.Attachable, EnableIPv6: d.EnableIPv6, Labels: d.Labels || {}, Options: d.Options || {}, IPAM: d.IPAM } });
     }
   }
-  const mine = spec.mounts.filter(m => !m.fixed), others = new Set(all.filter(c => !list.includes(c)).flatMap(c => (c.Mounts || []).filter(m => m.Type === 'bind').map(m => m.Source)));
+  const mine = spec.mounts.filter(m => !m.fixed), others = new Set(all.filter(c => !list.includes(c) && !ownHelp(c)).flatMap(c => (c.Mounts || []).filter(m => m.Type === 'bind').map(m => m.Source)));
   for (const [i, l] of (await look(mine.map(m => [m.type, m.at]), 'peek')).entries()) {
     const m = mine[i];
     if (l.gone) { m.gone = true; m.own = ownFolder(m.at, [spec.name, ...names], spec.root); continue; }
@@ -1891,10 +2759,48 @@ function inOrder(list) {
   return out;
 }
 
+// What Start, Stop or Restart of a whole stack acts on, from Docker's list of containers: the ones it changes, in the
+// order to take them (a database before its app; stopping goes the other way round). One made by "compose run" did a
+// job once and is left alone, as Compose leaves it.
+function stackPlan(list, stack, what) {
+  const label = (c, k) => String((c.Labels || {})['com.docker.compose.' + k] || ''), nameOf = c => String((c.Names || [])[0] || '').replace(/^\//, '');
+  const mine = (Array.isArray(list) ? list : []).filter(c => c && typeof c.Id === 'string' && label(c, 'project') === stack && label(c, 'oneoff') !== 'True');
+  const all = inOrder(mine.map(c => {
+    // Docker's list names the container whose network is used by its id
+    const mode = String((c.HostConfig || {}).NetworkMode || ''), other = mode.startsWith('container:') && mode.slice(10), o = other && mine.find(o => o.Id.startsWith(other) || nameOf(o) === other);
+    return { id: c.Id, name: nameOf(c), state: c.State, service: label(c, 'service'), deps: label(c, 'depends_on').split(',').map(d => d.split(':')[0]).filter(Boolean), host: { NetworkMode: o ? 'container:' + nameOf(o) : mode } };
+  }));
+  const on = c => ['running', 'restarting', 'paused'].includes(c.state);
+  const todo = what === 'stop' ? all.filter(on).reverse() : what === 'start' ? all.filter(c => ['exited', 'created'].includes(c.state)) : all;
+  return todo.map(c => ({ id: c.id, name: c.name }));
+}
+// Starts, stops or restarts every container of a stack, whoever installed it. A stop is one on purpose: no "is down" message.
+async function stackDo(stack, what) {
+  if (!STACK.test(stack)) throw httpError(400, 'Invalid stack name');
+  const list = JSON.parse(await docker('GET', '/containers/json?all=1')), mine = list.filter(c => (c.Labels || {})['com.docker.compose.project'] === stack);
+  if (!mine.length) throw httpError(404, 'This stack is not on the server any more');
+  if (what !== 'start' && mine.some(c => isSelf(c.Id))) throw httpError(400, 'Homeport is in this stack, and it would stop in the middle of this');
+  // held for its length, as a restart is: a backup that began in the middle would start again what is being stopped here
+  const release = hold(mine.map(c => c.Id)), done = [];
+  try {
+    for (const c of stackPlan(list, stack, what)) {
+      if (what === 'stop') meant.set(c.name, Infinity);
+      await docker('POST', `/containers/${c.id}/${what}`).catch(e => { throw httpError(e.status, `${c.name}: ${e.message}`); }).finally(() => { if (what === 'stop') meant.set(c.name, Date.now()); });
+      done.push(c.id);
+    }
+  } finally {
+    release();
+    // what sits behind the network of one of these, in another stack or in none, follows it as after control()
+    if (what !== 'stop' && done.length) await wake(done).catch(e => console.error(`what is behind ${stack} was not restarted: ${e.message}`));
+    await resample().catch(() => {}); // what was done before one failed shows at once
+  }
+}
+
 // The new server's side: everything is made and checked before the original is even stopped.
 // token -> what was made here for a move or a restore under way; on disk too, so that half a copy is taken away after a restart
 const MOVES = path.join(DATA, 'moves.json'), moves = new Map(), saveMoves = () => writeJson(MOVES, [...moves.values()], 0o600);
 const endMove = token => { if (moves.delete(token)) saveMoves(); };
+const moving = () => [...moves.values()].some(m => !m.left); // `left`: a restore test's copy that is over, with something Docker would not delete
 // A restore uses it too: `old` are the containers it takes the place of, already renamed and stopped.
 async function movePrepare({ spec, copy }, old = [], word = 'moved') {
   await ready;
@@ -2009,7 +2915,7 @@ const isThere = (id, at) => new Promise((resolve, reject) => {
 async function compareCopy(made, check) {
   const keys = Object.keys(check), now = await look(keys.map(k => [k.slice(0, k.indexOf(':')), made.at[k]]));
   for (const [i, k] of keys.entries()) if (now[i].gone || now[i].files !== check[k].files || now[i].bytes !== check[k].bytes || now[i].sum !== check[k].sum)
-    throw httpError(502, `The copy of ${k.slice(k.indexOf(':') + 1)} is not whole: it has ${now[i].files || 0} files (${gb(now[i].bytes || 0)}), and the original ${check[k].files} (${gb(check[k].bytes)}).`);
+    throw Object.assign(httpError(502, `The copy of ${k.slice(k.indexOf(':') + 1)} is not whole: it has ${now[i].files || 0} files (${gb(now[i].bytes || 0)}), and the original ${check[k].files} (${gb(check[k].bytes)}).`), { short: true });
 }
 // Where an app's data is after a restore or a move gave folders other names: its compose file still says the old ones, and
 // installed from it again the app would be back on its earlier data.
@@ -2061,10 +2967,16 @@ async function moveFinish(token, check) {
     const log = demux(await docker('GET', `/containers/${bad[0].Id}/logs?stdout=1&stderr=1&tail=5`, null, true).catch(() => Buffer.alloc(0)));
     throw httpError(502, `${bad[0].Name.slice(1)} does not stay running on the other server.\n${log.slice(-600)}`);
   }
+  keepFiles(made.spec);
   endMove(token);
   const renamed = noteRenamed(made);
   const auto = readAuto(), more = made.spec.containers.filter(c => c.auto && !auto.includes(c.name)).map(c => c.name);
   if (more.length) writeAuto([...auto, ...more]);
+  const heals = readNames(HEAL), also = made.spec.containers.filter(c => c.heal === true && !heals.includes(c.name)).map(c => c.name);
+  if (also.length) writeJson(HEAL, [...heals, ...also]);
+  // what it does with newer versions comes along too, "never" above all; one set here already (a restore in place) stays.
+  // The spec is another server's or a backup's word: only a policy that is one is taken. Its days of waiting start anew.
+  for (const c of made.spec.containers) if (validPolicy(c.policy) && !readPolicies()[c.name]) setPolicy(c.name, { policy: c.policy.policy, delay: c.policy.delay, skip: c.policy.skip });
   await resample();
   return { ok: true, renamed };
 }
@@ -2263,7 +3175,13 @@ const BACKUPS = path.join(DATA, 'backups'), PLANS = path.join(DATA, 'backup-plan
 const APPKEY = /^[sc]-[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}(@[a-z0-9-]{1,50})?$/, BFILE = /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.tar\.gz$/; // s-<stack> or c-<container>; with @<server>, a copy from another one
 const readObj = (file, none) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || none; } catch { return none; } };
 const readPlans = () => readObj(PLANS, {}), readKeys = () => readObj(KEYS, []);
-const validPlan = p => !!p && typeof p.on === 'boolean' && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) && Number.isInteger(p.keep) && p.keep >= 1 && p.keep <= 365 && lines(p.copy) && lines(p.skip);
+// The newest good backup may be this old before it is said: one night can be missed without a word, not two.
+const LATE = 36 * 3600e3, STARTED = Date.now();
+// A plan that is on and whose newest backup is older than that. A plan set later than that backup counts from when it was
+// set, so turning one on says nothing before its first night; one with no backup and no such time (it is older than this
+// rule) counts from `floor`, Homeport's start.
+const overdue = (plan, newest, now, floor) => validPlan(plan) && plan.on && now - Math.max(newest || 0, Number.isFinite(plan.since) ? plan.since : newest ? 0 : floor) > LATE;
+const validPlan = p => !!p && typeof p.on === 'boolean' && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) && Number.isInteger(p.keep) && p.keep >= 1 && p.keep <= 365 && lines(p.copy) && lines(p.skip) && [undefined, true, false].includes(p.drill);
 
 function backupFile(key, file) {
   const at = path.join(BACKUPS, String(key), String(file));
@@ -2271,18 +3189,24 @@ function backupFile(key, file) {
   return at;
 }
 // Newest first. The time in a file's name is UTC.
-function backupsOf(key) {
+function backupsOf(key, re = BFILE) {
   let names = [];
   try { names = fs.readdirSync(path.join(BACKUPS, key)); } catch {}
-  return names.filter(f => BFILE.test(f)).sort().reverse().map(file => ({ file, t: Date.parse(file.slice(0, 10) + 'T' + file.slice(11, 19).replace(/-/g, ':') + 'Z'), size: fs.statSync(path.join(BACKUPS, key, file)).size, ...((readObj(BEFORE, {})[key] || {}).file === file && { before: true }) }));
+  return names.filter(f => re.test(f)).sort().reverse().map(file => ({ file, t: Date.parse(file.slice(0, 10) + 'T' + file.slice(11, 19).replace(/-/g, ':') + 'Z'), size: fs.statSync(path.join(BACKUPS, key, file)).size, ...((readObj(BEFORE, {})[key] || {}).file === file && { before: true }) }));
 }
 function listBackups() {
-  const plans = readPlans();
+  const plans = readPlans(), drills = readObj(DRILLS, {});
   let dirs = [];
   try { dirs = fs.readdirSync(BACKUPS); } catch {}
   return [...new Set([...dirs, ...Object.keys(plans)])].filter(k => APPKEY.test(k)).sort((a, b) => a.slice(2).localeCompare(b.slice(2)))
-    .map(key => ({ key, name: key.slice(2), plan: plans[key] || null, files: backupsOf(key) })).filter(a => a.files.length || a.plan);
+    .map(key => ({ key, name: key.slice(2), plan: plans[key] || null, files: backupsOf(key), ...(isObj(drills[key]) && { drill: drills[key] }) })).filter(a => a.files.length || a.plan)
+    .map(a => overdue(a.plan, (a.files[0] || {}).t, Date.now(), STARTED) ? { ...a, overdue: true } : a);
 }
+
+// What Homeport's own disk says there is, and is not among the backups found: the backup from before an update, or any at
+// all for an app that is backed up every day. A disk of backups that is not mounted looks like this.
+const lostBackups = (apps, before) => Object.entries(before).filter(([key, b]) => b && b.file && !apps.some(a => a.key === key && a.files.some(f => f.file === b.file))).length
+  + apps.filter(a => a.plan && a.plan.on && !a.files.length).length;
 
 // Backup Labs' keys: they read backups and nothing else, and only their hashes are kept.
 const hash = k => crypto.createHash('sha256').update(k).digest('hex');
@@ -2306,7 +3230,7 @@ function prune(key, name, keep) {
   const mine = all.find(f => f.file === name), rest = all.filter(f => f.file !== name), big = Math.max(0, ...rest.map(f => f.size)); // by name, in case the clock went back
   // an app whose disk isn't mounted looks empty: the good backups must not give way to that
   if (mine.size * 2 < big && big - mine.size > 1024 ** 2) return `This backup is far smaller than an earlier one (${gb(mine.size)}, ${gb(big)} then), so no earlier one was deleted. Is anything missing from the app? If all is well, delete the bigger ones`;
-  for (const f of rest.filter(f => f.file !== safe).slice(keep - 1)) fs.unlinkSync(path.join(BACKUPS, key, f.file));
+  for (const f of rest.filter(f => f.file !== safe).slice(keep - 1)) { fs.unlinkSync(path.join(BACKUPS, key, f.file)); fs.rmSync(path.join(BACKUPS, key, f.file + LIST), { force: true }); } // with the list of what it held
 }
 
 async function appOf(key) {
@@ -2335,16 +3259,20 @@ async function runBackup(j) {
   const enough = (more = 0) => { if (room() - more < FREE) throw httpError(507, 'There is not enough free space on the server for another backup.' + (more ? ` It needs ${gb(more)}, and ${gb(room())} are free.` : '')); };
   const watched = () => { let next = 0, n = 0; return new Transform({ transform(c, _, done) { try { if ((n += c.length) >= next) { enough(); next = n + 64 * 1024 ** 2; } done(null, c); } catch (e) { done(e); } } }); };
   enough((await look(all)).reduce((n, l) => n + (l.bytes || 0), 0)); // before the app stops
-  const tmp = path.join(dir, '.part'), gz = tmp + '.gz', drop = () => [tmp, gz].forEach(f => fs.rmSync(f, { force: true })), ran = spec.containers.filter(c => c.running), notes = [];
+  const tmp = path.join(dir, '.part'), gz = tmp + '.gz', drop = () => [tmp, gz].forEach(f => fs.rmSync(f, { force: true })), notes = [];
   const got = dirs.map(tally), release = hold(spec.containers.map(c => c.id));
-  let helper, undo = () => {}, was;
+  let helper, undo = () => {}, was, ran = [];
   try {
+    // what runs is read now that they are held: one stopped from the page while the folders were measured stays stopped
+    for (const c of spec.containers) c.running = (await inspect(c.id)).State.Running;
+    ran = spec.containers.filter(c => c.running);
     if (all.length) helper = await reachAll(spec.containers[0].imageId, all, true);
     // stopped while copied, so a database's files are consistent
     undo = mark({ start: ran.map(c => c.id) });
     const state = async () => (await Promise.all(spec.containers.map(c => inspect(c.id)))).map(c => `${c.State.Running} ${c.State.StartedAt}`).join();
     for (const c of [...ran].reverse()) { signal.throwIfAborted(); await stop(c.id); }
-    const quiet = await state();
+    const quiet = await state(), awake = () => httpError(409, 'The app was started by something else while its files were copied, so the copy was not kept. Try again.');
+    if (quiet.includes('true ')) throw awake(); // started again in the very moment it was stopped: what is copied now would be half written
     was = await look(all);
     const meta = { homeport: 3, spec, copy: take.map(m => m.key), dirs: dirs.map(m => m.key), files: {} };
     for (const [i, m] of alone.entries()) meta.files[m.key] = (await dockerBytes('GET', `/containers/${helper}/archive?path=/homeport-files/${dirs.length + i}`, null, 100 * 1024 ** 2)).toString('base64');
@@ -2354,7 +3282,7 @@ async function runBackup(j) {
       for (const i of dirs.keys()) for await (const c of tarBody(await archive(helper, `/homeport-files/${i}`), inRoots(got))) { j.copied += c.length; yield c; }
       yield TAR_END;
     }, watched(), fs.createWriteStream(tmp, { mode: 0o600 }), { signal });
-    if (await state() !== quiet) throw httpError(409, 'The app was started by something else while its files were copied, so the copy was not kept. Try again.');
+    if (await state() !== quiet) throw awake();
     const after = await look(all);
     for (const [i, l] of after.entries()) {
       if (!same(was[i], l, true)) notes.push(`Another app changed files in ${all[i][1]} while they were copied: the backup may hold them half changed`);
@@ -2365,6 +3293,7 @@ async function runBackup(j) {
     const bad = [];
     for (const c of ran) await insist(() => docker('POST', `/containers/${c.id}/start`)).catch(e => bad.push(`${c.name} did not start again, start it by hand: ${e.message}`));
     undo(); release();
+    await wake(ran.map(c => c.id)).catch(e => console.error(`what is behind ${spec.name} was not restarted: ${e.message}`));
     if (helper) await docker('DELETE', `/containers/${helper}?force=1&v=1`).catch(() => {});
     if (bad.length) { drop(); throw httpError(502, bad.join('\n')); }
   }
@@ -2448,11 +3377,12 @@ async function runRestore(j) {
   j.step = null;
   const { spec } = meta, api = (method, id, path) => docker(method, `/containers/${id}${path}`);
   // what it takes the place of: kept under another name, stopped, until the restored one runs
-  const old = JSON.parse(await docker('GET', '/containers/json?all=1')).filter(c => spec.stack ? (c.Labels || {})['com.docker.compose.project'] === spec.stack : c.Names.includes('/' + spec.containers[0].name));
+  const all = JSON.parse(await docker('GET', '/containers/json?all=1')), old = all.filter(c => spec.stack ? (c.Labels || {})['com.docker.compose.project'] === spec.stack : c.Names.includes('/' + spec.containers[0].name));
   if (old.some(c => isSelf(c.Id))) throw httpError(400, 'Homeport cannot move or back up itself');
   for (const c of old) keeps(await inspect(c.Id));
   const nameOf = c => c.Names[0].slice(1), ran = old.filter(c => ['running', 'paused', 'restarting'].includes(c.State)), renamed = [], aside = `-before-restore-${Date.now().toString(36)}`;
-  const release = hold(old.map(c => c.Id)), undo = mark({ start: ran.map(c => c.Id), names: Object.fromEntries(old.map(c => [c.Id, nameOf(c)])) });
+  const riders = old.flatMap(c => behind(c, all)).filter(r => !old.some(c => c.Id === r.id)); // others, on the network of one of these
+  const release = hold([...old, ...riders].map(c => c.Id || c.id)), undo = mark({ start: ran.map(c => c.Id), names: Object.fromEntries(old.map(c => [c.Id, nameOf(c)])) });
   let made, opening, done;
   try {
     for (const c of ran) await stop(c.Id);
@@ -2474,9 +3404,10 @@ async function runRestore(j) {
     if (made) { const left = await undoMade(made); if (!left.length) endMove(made.token); if (left.length) notes.push(`Left on the server: ${left.join(', ')}.`); }
     for (const c of renamed) await insist(() => api('POST', c.Id, `/rename?name=${encodeURIComponent(nameOf(c))}`)).catch(x => notes.push(`${nameOf(c)}: ${x.message}`));
     for (const c of ran) await insist(() => api('POST', c.Id, '/start')).catch(x => notes.push(`${nameOf(c)} did not start again, start it by hand: ${x.message}`));
+    if (ran.length) notes.push(...await carry(riders));
     throw httpError(e.status || 502, [e.message.replace(/the other server/g, 'this server'), old.length ? 'Nothing was restored: the app is as it was.' : 'Nothing was restored.', ...notes].join('\n'));
   } finally { if (opening) opening.close(); undo(); release(); }
-  const notes = [], extra = old.filter(c => !spec.containers.some(x => x.name === nameOf(c))).map(nameOf);
+  const notes = await carry(riders), extra = old.filter(c => !spec.containers.some(x => x.name === nameOf(c))).map(nameOf);
   try {
     const kept = await keepInside(old.map(c => c.Id));
     if (kept.length) notes.push(`Files the app kept inside its container, not in a folder, are in the image ${kept.join(', ')}`);
@@ -2486,7 +3417,17 @@ async function runRestore(j) {
   if (done.renamed.length) notes.push(`its files are now in other folders, the earlier ones stay as they were: ${done.renamed.join(', ')}`);
   if (notes.length) j.note = notes.join(' · ');
   const { [j.body.key]: before, ...others } = readObj(BEFORE, {});
-  if (before && before.file === j.body.file) { writeJson(STAY, { ...readObj(STAY, {}), ...before.names }); writeJson(BEFORE, others); } // gone back: not updated to that version again by itself
+  if (before && before.file === j.body.file) { // gone back: not updated to that version again by itself
+    writeJson(STAY, { ...readObj(STAY, {}), ...before.names }); writeJson(BEFORE, others);
+    // from another tag: that one is skipped, and the stack's Compose file names the tag that runs again
+    for (const [name, t] of Object.entries(before.tags && typeof before.tags === 'object' ? before.tags : {})) {
+      const tag = t && typeof t.from === 'string' && typeof t.to === 'string' && (refParts(t.to) || {}).tag, stack = j.body.key.slice(2);
+      if (!tag) continue;
+      setPolicy(name, { skip: tag });
+      const file = j.body.key.startsWith('s-') && STACK.test(stack) && stackFile(stack), text = file && readText(file), back = text && retag(text, t.to, t.from);
+      if (back) writeSafe(file, back, 0o600);
+    }
+  }
 }
 // A backup file sent by the page: kept until its job is over.
 async function restoreUpload(req) {
@@ -2499,6 +3440,158 @@ async function restoreUpload(req) {
     close();
     return addJob({ kind: 'restore', body: { name: meta.homeport === 1 ? String((meta.settings || {}).name) : String(meta.spec.name) } }, file);
   } catch (e) { fs.rmSync(file, { force: true }); throw e; }
+}
+/* restore tests */
+// A backup that reads back whole may still not start. For the apps that ask for it, once a month the newest backup is
+// restored as a copy that is thrown away: its folders in new volumes, its containers under other names, on a network of
+// their own with no way out and no ports, so the copy can't send mail, sync or announce itself beside the app that runs.
+// It is started, watched as an updated app is (works), deleted, and what came of it is kept by app in restore-tests.json:
+// { last: { file, t, state, why }, ok: { file, t } }. state: 'ok', 'failed' (the backup's fault), 'unsure' (the copy was
+// not the app as it runs, so nothing is known) or 'skipped' (no room for it now). `again` beside 'unsure': Docker did not
+// answer, which says nothing of the backup either, and tomorrow it may.
+const DRILLS = path.join(DATA, 'restore-tests.json'), DRILL = 'homeport.drill', MONTH = 30 * 864e5;
+// Monthly, counted from the last try; one that had no room is tried again the next night. The test runs after the night's
+// backup, so a little under the round number brings it back on the same night.
+const drillSoon = l => !!l && (l.state === 'skipped' || l.again === true);
+const drillDue = (d, now) => !d || !d.last || now - d.last.t >= (drillSoon(d.last) ? 20 * 3600e3 : MONTH - 12 * 3600e3);
+// A second copy needs what the app uses now, and the server what it keeps for everything else.
+const drillRoom = (free, use) => free - use < FREE ? `There is not enough free memory to start a second copy of the app: it needs about ${gb(use + FREE)}, and ${gb(free)} are free.` : null;
+const NO_FOLDERS = 'it has folders that are not in the backup, and the copy started without them', NETWORD = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|getaddrinfo|name resolution|resolve host|no such host|bad address|server misbehaving|network is unreachable|connection refused|timed? ?out/i;
+// A backup's app as a copy to throw away. Everything it is given is new and named after `tag`; what the backup does not
+// hold (a library folder, Docker's socket, a device, the server's network) is left out, never shared with the app that
+// runs, and named in `blind`: a copy that fails without it says nothing about the backup. `files` are the single files
+// to put in the containers themselves.
+function drillSpec(meta, tag) {
+  const bad = httpError(400, 'This backup\'s settings are not as Homeport writes them, so it cannot be tested.');
+  const { spec } = meta, net = `homeport-drill-${tag}`, Labels = { [DRILL]: '1' }, blind = new Set(), files = [];
+  if (!isStr(spec.name) || !spec.containers.every(c => isObj(c) && isStr(c.name) && isObj(c.cfg) && isObj(c.host) && isObj(c.nets) && [c.digest, c.imageId, c.image].some(isStr)) || !Array.isArray(spec.networks || [])) throw bad;
+  const vol = new Map(meta.dirs.map((k, i) => [k, `${net}-${i}`])), names = spec.containers.map(c => c.name);
+  const mounts = meta.dirs.map(k => {
+    const m = spec.mounts.find(m => isObj(m) && m.key === k);
+    if (!m || !Array.isArray(m.uses) || !m.uses.length || !m.uses.every(u => isObj(u) && isStr(u.into))) throw bad;
+    return { key: 'volume:' + vol.get(k), type: 'volume', at: vol.get(k), dir: true, ram: true, uses: m.uses.map(u => ({ name: u.name + '-drill', into: u.into })), volume: { Driver: 'local', Labels } };
+  });
+  // where a folder of the app is in the copy: its new volume, or nowhere
+  const place = (name, type, s, into) => {
+    const k = `${type}:${s}`;
+    if (vol.has(k)) return vol.get(k);
+    if (isStr((meta.files || {})[k])) files.push({ key: k, name, into });
+    else if (!/^\/etc\/(localtime|timezone)$/.test(s)) blind.add(NO_FOLDERS);
+    return null;
+  };
+  const containers = spec.containers.map(c => {
+    const h = c.host, name = c.name + '-drill', mode = String(h.NetworkMode || 'bridge'), other = mode.match(/^container:(.+)$/), own = !other && mode !== 'none';
+    if (other && !names.includes(other[1])) throw bad;
+    if (mode === 'host') blind.add('it uses the server\'s own network, and the copy did not');
+    if (own && (spec.networks || []).some(n => isObj(n) && n.lan && c.nets[n.name])) blind.add('it has its own address on the home network, and the copy did not');
+    if ((h.Devices || []).length || (h.DeviceRequests || []).length) blind.add('it uses devices of the server, and the copy got none');
+    if (h.Privileged) blind.add('it runs with every right over the server (privileged), and the copy did not');
+    if ([h.PidMode, h.IpcMode, h.UTSMode].some(m => /^(host|container:)/.test(m || ''))) blind.add('it shares processes or memory with the server or another container, and the copy did not');
+    if ((h.VolumesFrom || []).length) blind.add(NO_FOLDERS);
+    const Binds = (h.Binds || []).flatMap(b => {
+      const [s, into, opts] = String(b).split(':');
+      if (!into) return [b]; // a folder of the image alone: Docker makes a volume, which goes with the container
+      const to = place(name, s.startsWith('/') ? 'bind' : 'volume', s, into);
+      return to ? [[to, into, opts].filter(Boolean).join(':')] : [];
+    });
+    const Mounts = (h.Mounts || []).flatMap(m => {
+      if (isObj(m) && m.Type === 'tmpfs') return [m];
+      if (!isObj(m) || !['bind', 'volume'].includes(m.Type) || !isStr(m.Source) || !isStr(m.Target)) { blind.add(NO_FOLDERS); return []; }
+      const to = place(name, m.Type, m.Source, m.Target);
+      return to ? [{ Type: 'volume', Source: to, Target: m.Target, ReadOnly: !!m.ReadOnly }] : [];
+    });
+    const aliases = [...new Set([c.name, c.service, ...Object.values(c.nets).flatMap(e => (isObj(e) && Array.isArray(e.Aliases) && e.Aliases) || [])].filter(a => isStr(a) && a))];
+    // it falls and comes back while its database starts, as the app does; after a restart of the server Docker leaves it down
+    const again = h.RestartPolicy && h.RestartPolicy.Name && h.RestartPolicy.Name !== 'no';
+    return { ...c, name, cfg: { ...c.cfg, Labels }, image: c.digest || c.imageId || c.image, running: !!c.running, auto: false, nets: own ? { [net]: { Aliases: aliases } } : {},
+      host: { ...h, Binds, Mounts, NetworkMode: other ? `container:${other[1]}-drill` : own ? net : 'none', PortBindings: {}, PublishAllPorts: false, RestartPolicy: again ? { Name: 'on-failure', MaximumRetryCount: 20 } : { Name: 'no' },
+        AutoRemove: false, Privileged: false, Devices: [], DeviceRequests: [], DeviceCgroupRules: [], VolumesFrom: [], Links: [], PidMode: '', UTSMode: '', IpcMode: /^(host|container:)/.test(h.IpcMode || '') ? '' : h.IpcMode, ContainerIDFile: '' } };
+  });
+  return { net, files, blind: [...blind], copy: mounts.map(m => m.key),
+    spec: { name: spec.name + '-drill', stack: null, root: spec.root, containers, mounts, inside: [], networks: [{ name: net, lan: false, subnets: [], make: { Name: net, Driver: 'bridge', Internal: true, Options: { 'com.docker.network.bridge.inhibit_ipv4': 'true' }, Labels } }] } }; // and the server takes no address on it, or what listens on the server itself would answer the copy at the network's gateway
+}
+// Whether a container of the copy, as Docker made it, could reach anything but the copy: asked before any of them starts.
+function drillLeaks(c, net, ours) {
+  const h = c.HostConfig, mode = h.NetworkMode || '', other = mode.match(/^container:(.+)$/);
+  return Object.values(h.PortBindings || {}).flat().length > 0 || !!h.PublishAllPorts || !!h.Privileged || !(mode === net || mode === 'none' || other && ours.includes(other[1]))
+    || Object.keys((c.NetworkSettings || {}).Networks || {}).some(n => n !== net && n !== 'none');
+}
+// What a test says. Where it ended: 'read' and 'files' are the backup itself (`docker`: unless it was Docker that failed there), 'room' the server, 'make' the copy that
+// could not be made as the app is, 'start' the copy that did not stay up. That last one is the backup's fault only when
+// nothing was left out of the copy and its log does not speak of the network it does not have.
+// ponytail: the log is matched against a few words; an app that needs the internet and fails without saying so counts as failed.
+// The log itself is not in the answer: it can hold secrets, and the answer goes out as a message.
+function drillVerdict({ stage, error, full, docker, blind = [], log = '' }) {
+  if (!stage) return { state: 'ok' };
+  if (full || stage === 'room' || /no space left/i.test(error)) return { state: 'skipped', why: error };
+  if (docker) return { state: 'unsure', why: error, again: true };
+  if (stage === 'read' || stage === 'files') return { state: 'failed', why: error };
+  if (stage === 'make') return { state: 'unsure', why: error };
+  const why = [...blind, ...(NETWORD.test(log) ? ['its log speaks of the network, and the copy has no way out to it'] : [])];
+  return why.length ? { state: 'unsure', why: `${error}. That may not be the backup's fault: ${why.join('; ')}.` } : { state: 'failed', why: `${error}. The copy had its files, its settings and the version of the app from the backup.` };
+}
+async function runDrill(j) {
+  const { key, auto } = j.body, file = j.body.file || (backupsOf(key)[0] || {}).file;
+  let stage = 'read', blind = [], log = '', made, token, opening, v, left = [], dockerFault = false, own = false; // own: the backup's files said it, not Docker
+  try {
+    if (!file) throw httpError(507, 'There is no backup to test yet.');
+    j.step = 'read';
+    const at = backupFile(key, file), { meta, found } = await readBackup(at); // all of it, as before a restore
+    stage = 'make'; j.step = null;
+    if (meta.homeport === 1) throw httpError(400, 'This backup is of an older kind, with an app\'s settings and none of its files: there is nothing to start from it.');
+    const d = drillSpec(meta, crypto.randomBytes(4).toString('hex')), names = d.spec.containers.map(c => c.name);
+    blind = d.blind;
+    if (!d.spec.containers.some(c => c.running)) throw httpError(409, 'The app was stopped when this backup was made, so the test has nothing to start.');
+    stage = 'room';
+    const tight = drillRoom(os.freemem(), (latest || []).filter(c => key[0] === 's' ? c.stack === key.slice(2) : c.name === key.slice(2)).reduce((n, c) => n + (c.mem || 0), 0));
+    if (tight) throw httpError(507, tight);
+    stage = 'make';
+    const prep = await movePrepare({ spec: d.spec, copy: d.copy }, [], 'drill');
+    token = prep.token; made = moves.get(token);
+    stage = 'room';
+    fits(d.copy.map((k, i) => ({ ...prep.free[k], bytes: found[i].bytes })));
+    stage = 'make';
+    const now = await Promise.all(made.containers.map(inspect));
+    if (JSON.parse(await docker('GET', `/networks/${d.net}`)).Internal !== true || now.some(c => drillLeaks(c, d.net, [...names, ...made.containers]))) throw httpError(500, 'The copy would not have been cut off from the network, so it was not started.');
+    stage = 'files';
+    if (d.copy.length) {
+      const id = await reachAll(d.spec.containers[0].image, d.copy.map(k => ['volume', prep.at[k]]), false);
+      made.helpers.push(id);
+      opening = await openBackup(at);
+      await putTar(id, meta.homeport === 2 ? '/' : '/homeport-files', (async function* () { try { for await (const c of tarBody(opening.rest(), () => null)) { j.copied += c.length; yield c; } } catch (e) { own = true; throw e; } yield TAR_END; })());
+      await compareCopy(made, Object.fromEntries(d.copy.map((k, i) => [k, found[i]]))).catch(e => { own = !!e.short; throw e; });
+    }
+    stage = 'make';
+    // single files go in the containers themselves, after the count: one that lies in a restored folder would be one too many
+    // from the top, so that Docker makes the folders the image does not have, as it does for the app's own mount; a path too long for one name goes into its folder, which must be there
+    for (const f of d.files) { const top = Buffer.byteLength(f.into) <= 101; await putTar(made.containers[names.indexOf(f.name)], top ? '/' : path.posix.dirname(f.into), [tarRename(Buffer.from(meta.files[f.key], 'base64'), top ? f.into.slice(1) : path.posix.basename(f.into))]); }
+    const run = made.containers.filter((_, i) => d.spec.containers[i].running);
+    for (const id of run) await docker('POST', `/containers/${id}/start`);
+    stage = 'start'; j.step = 'check';
+    for (const id of run) try { await works(id, { health: true, sure: true }); } catch (e) {
+      if (e.docker || e.status !== 502) { stage = 'make'; dockerFault = true; throw e; } // Docker's trouble, not the app's
+      log = demux(await docker('GET', `/containers/${id}/logs?stdout=1&stderr=1&tail=30`, null, true).catch(() => Buffer.alloc(0))).slice(-600);
+      throw httpError(502, `Restored from this backup, ${meta.spec.containers[made.containers.indexOf(id)].name} did not stay up: ${e.message}`);
+    }
+  } catch (e) { v = drillVerdict({ stage, error: plain(e).message.replace(/the other server/g, 'this server'), full: e.status === 507, docker: dockerFault || stage === 'files' && !own, blind, log }); }
+  finally {
+    if (opening) opening.close();
+    if (made) {
+      for (const id of made.containers) await docker('DELETE', `/containers/${id}?force=1&v=1`).catch(() => {}); // with the volumes Docker made for it unasked
+      left = await undoMade(made);
+      if (left.length) made.left = true; else endMove(token); // what is left is tried again at the next start, and keeps nothing waiting till then
+    }
+  }
+  v ||= drillVerdict({});
+  const all = readObj(DRILLS, {}), was = all[key] || {}, last = { file, t: Date.now(), state: v.state, why: v.why, again: v.again };
+  writeJson(DRILLS, { ...all, [key]: { last, ok: v.state === 'ok' ? { file, t: last.t } : was.ok } });
+  // the copy's log is in none of it: the list of jobs and the activity are read by those who only look, too
+  const why = [v.why, left.length && `Left on the server: ${left.join(', ')}.`].filter(Boolean).join('\n');
+  // a test that has no room, or that Docker did not answer, says so once, not every night
+  if (auto && v.state !== 'ok' && !(drillSoon(v) && drillSoon(was.last))) notify({ failed: `The backup of ${j.name} did not pass its restore test`, unsure: `The restore test of ${j.name} could not tell`, skipped: `The restore test of ${j.name} was skipped` }[v.state], why);
+  j.drill = v.state;
+  if (v.state === 'failed') throw httpError(502, why);
+  if (why) j.note = why;
 }
 
 /* copies on another server */
@@ -2513,19 +3606,19 @@ async function copyTick() {
     for (const [k, { to, as }] of Object.entries(readObj(COPIES, {}))) {
       const [from, key] = k.split('/');
       let error;
-      try { await copyBackup(endpoint(from), endpoint(to), key, `${key}@${as}`); } catch (e) { error = e.message; }
-      if (watch('copy ' + k, !error, Date.now()) === 'bad') notify(`No copy of ${key.slice(2)}'s backup`, error);
+      try { await copyBackup(endpoint(from), endpoint(to), key, `${key}@${as}`, key === SELFDIR ? '/api/self-backup' : '/api/backups'); } catch (e) { error = e.message; }
+      if (watch('copy ' + k, !error, Date.now()) === 'bad') notify(key === SELFDIR ? 'No copy of the backup of Homeport\'s settings' : `No copy of ${key.slice(2)}'s backup`, error);
     }
   } finally { copying = false; }
 }
-async function copyBackup(src, dst, key, name) {
-  const files = async (s, k) => { const a = (await must(s, 'GET', '/api/backups')).apps.find(a => a.key === k); return a || { files: [] }; };
+async function copyBackup(src, dst, key, name, at = '/api/backups') {
+  const files = async (s, k) => { const a = (await must(s, 'GET', at)).apps.find(a => a.key === k); return a || { files: [] }; };
   const app = await files(src, key), last = app.files[0];
   if (!last || (await files(dst, name)).files.some(f => f.file === last.file)) return;
-  const res = await new Promise((resolve, reject) => { const q = toServer(src, 'GET', `/api/backups/${key}/${last.file}`, { Authorization: bearer(src) }); q.on('error', e => reject(noAnswer(src, e))); q.on('response', resolve); q.end(); });
+  const res = await new Promise((resolve, reject) => { const q = toServer(src, 'GET', `${at}/${key}/${last.file}`, { Authorization: bearer(src) }); q.on('error', e => reject(noAnswer(src, e))); q.on('response', resolve); q.end(); });
   if (res.statusCode !== 200) { res.resume(); throw httpError(502, `${src.name}: error ${res.statusCode}`); }
   await new Promise((resolve, reject) => {
-    const q = toServer(dst, 'PUT', `/api/backups/${name}/${last.file}?keep=${app.plan ? app.plan.keep : 7}`, { Authorization: bearer(dst), 'Content-Length': res.headers['content-length'] });
+    const q = toServer(dst, 'PUT', `${at}/${name}/${last.file}?keep=${app.plan ? app.plan.keep : 7}`, { Authorization: bearer(dst), 'Content-Length': res.headers['content-length'] });
     q.on('response', r => { let t = ''; r.on('data', c => { t += c; }); r.on('end', () => { if (r.statusCode === 200) return resolve(); let e; try { e = JSON.parse(t).error; } catch {} reject(httpError(502, e === 'Not found' ? `The Homeport on ${dst.name} is too old for this: update it first` : `${dst.name}: ${e || 'error ' + r.statusCode}`)); }); });
     q.on('error', e => reject(noAnswer(dst, e)));
     pipeline(res, q).catch(() => {}); // told by q's error or answer
@@ -2555,10 +3648,235 @@ function backupTick() {
   for (const [key, p] of Object.entries(readPlans())) {
     if (!APPKEY.test(key) || !validPlan(p) || !p.on || backupDay[key] === day || !due(p.time, now)) continue;
     backupDay[key] = day;
-    const was = jobs.findIndex(j => j.key === key && ['failed', 'done'].includes(j.state)); // last night's failure or warning gives way to tonight's
-    if (was >= 0) jobs.splice(was, 1);
+    const forget = k => { const was = jobs.findIndex(j => j.key === k && ['failed', 'done'].includes(j.state)); if (was >= 0) jobs.splice(was, 1); }; // last night's failure or warning gives way to tonight's
+    forget(key);
     addJob({ kind: 'backup', body: { key, auto: true } }).key = key;
+    // behind it in the queue, so it is tonight's backup that is tested
+    if (p.drill && drillDue(readObj(DRILLS, {})[key], now.getTime())) { forget('test ' + key); addJob({ kind: 'drill', body: { key, auto: true } }).key = 'test ' + key; }
   }
+  const s = readSelf();
+  if (!s.on || !selfReady(s) || backupDay[SELFDIR] === day || !due(s.time, now)) return;
+  backupDay[SELFDIR] = day;
+  try { selfNowBackup(); note(null, 'self-backup'); } catch (e) { console.error('the backup of the settings:', e.message); notify('Homeport\'s settings were not backed up', e.message); }
+}
+// Every ten minutes: an app that is here, has a plan that is on and no backup newer than LATE is said once, like an app that
+// is down. Without it a Homeport that was off at the set time, or whose queue stood still, says nothing.
+async function lateTick() {
+  if (!readObj(NOTIFY, {}).url) return;
+  const here = new Set((await containers()).map(c => c.stack ? 's-' + c.stack : 'c-' + c.name)), t = Date.now();
+  if (watch('late ' + SELFDIR, !selfView().late, t) === 'bad') notify('Homeport\'s settings have no recent backup', 'They are set to be backed up every day: Backups in Homeport says more.');
+  for (const a of listBackups()) {
+    if (!a.plan || !here.has(a.key)) { watched.delete('late ' + a.key); continue; }
+    if (jobs.some(j => j.kind === 'backup' && ['queued', 'running'].includes(j.state) && j.body.key === a.key)) continue; // it is being made
+    if (watch('late ' + a.key, !a.overdue, t) === 'bad') notify(`${a.name} has no recent backup`, (a.files[0] ? `Its newest one is from ${new Date(a.files[0].t).toISOString().slice(0, 16).replace('T', ' ')} UTC.` : 'It has none yet.') + ' It is set to be backed up every day: Backups in Homeport says more.');
+  }
+}
+/* Homeport's own settings */
+// One file of what the data folder holds beside the apps' backups: tiles, plans, stack files, the other servers, keys, HTTPS.
+// It opens every door here, so it is always encrypted, with a passphrase only the user has (scrypt, then seal()), it is
+// kept beside the apps' backups in a folder their routes do not reach, and only the admin gets it: never a Backup Labs key.
+// self-backup.json: { on, time, keep, since, salt, key }, the key being the passphrase's, so the nightly one asks nobody.
+// The file is JSON: { homeport: 'settings', salt, sum, data }, data being a sealed tar.gz and sum its SHA-256, by which a
+// server that keeps a copy reads it back without the passphrase.
+const SELFDIR = 'homeport', SELFKEY = /^homeport(@[a-z0-9-]{1,50})?$/, SFILE = /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.homeport$/, SELFSET = path.join(DATA, 'self-backup.json'), SELF_MAX = 32 * 1024 ** 2;
+const selfKey = (passphrase, salt) => crypto.scryptSync(passphrase, salt, 32, { N: 2 ** 15, r: 8, p: 3, maxmem: 128 * 1024 ** 2 });
+const validPass = p => typeof p === 'string' && p.length >= 8 && p.length <= 200;
+const validSelf = s => !!s && typeof s.on === 'boolean' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) && Number.isInteger(s.keep) && s.keep >= 1 && s.keep <= 365;
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), isStr = v => typeof v === 'string', objOf = f => o => isObj(o) && Object.values(o).every(f);
+const keyList = a => Array.isArray(a) && a.every(k => isObj(k) && isStr(k.name) && /^[a-f0-9]{64}$/.test(k.hash));
+// What goes in, by its name in the data folder, and what each must look like to be taken back; the second is the file's mode.
+// Not in it: the apps' backups, the activity log, and the notes of work under way.
+const SELF_JSON = {
+  'config.json': [valid],
+  'auto-update.json': [a => Array.isArray(a) && a.every(isStr)],
+  'update-schedule.json': [validSched],
+  'sign-in.json': [s => isObj(s) && (s.two === undefined || /^[a-f0-9]{40}$/.test(s.two)) && (s.last === undefined || Number.isInteger(s.last)) && (s.look === undefined || isObj(s.look) && isStr(s.look.salt) && isStr(s.look.hash)), 0o600],
+  'servers.json': [a => Array.isArray(a) && a.every(s => isObj(s) && /^[a-f0-9]{8}$/.test(s.id) && isStr(s.name) && isUrl(s.url) && isStr(s.password)), 0o600],
+  'registries/config.json': [r => isObj(r) && objOf(a => isObj(a) && isStr(a.auth))(r.auths), 0o600],
+  'app-keys.json': [objOf(objOf(isStr)), 0o600],
+  'notify.json': [n => isObj(n) && (n.url === '' || isUrl(n.url)), 0o600],
+  'backup-plans.json': [isObj],
+  'backup-keys.json': [keyList, 0o600],
+  'backup-copies.json': [objOf(c => isObj(c) && isStr(c.to) && isStr(c.as))],
+  'https.json': [isObj, 0o600],
+  'ai-keys.json': [keyList, 0o600],
+  'renamed-folders.json': [objOf(isObj)],
+  'self-backup.json': [validSelf, 0o600],
+  'auto-heal.json': [a => Array.isArray(a) && a.every(isStr)],
+  'update-policy.json': [objOf(validPolicy)],
+  'alerts.json': [validAlerts],
+  'clean-up.json': [c => validClean(c)],
+};
+// A stack's Compose files, and its variables beside them; the server's own variables. Without them a stack restored on
+// a new install would start with every ${NAME} empty.
+const SELF_STACK = /^stacks\/([a-z0-9][a-z0-9_-]{0,62})\/(compose|renamed|compose-before)\.yaml$/, SELF_ENV = /^(stacks\/[a-z0-9][a-z0-9_-]{0,62}\/\.env(-before)?|variables(-before)?\.env)$/;
+const envText = buf => { try { validEnv(buf.toString('utf8')); return true; } catch { return false; } };
+// The settings as they are now: { name: Buffer }. Sign-ins stay behind (they hold only with this password), the other
+// servers go in as they are read (the desktop app keeps them locked with a key that does not travel), and the passphrase's key is left out.
+function selfNow() {
+  const out = {}, add = (name, file = path.join(DATA, name)) => { try { out[name] = fs.readFileSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; } };
+  for (const name of Object.keys(SELF_JSON)) add(name);
+  const json = (name, f) => { if (out[name]) out[name] = Buffer.from(JSON.stringify(f(readObj(path.join(DATA, name), {})))); };
+  json('sign-in.json', ({ tokens, ...s }) => s);
+  json('servers.json', readServers);
+  json('self-backup.json', ({ on, time, keep }) => ({ on, time, keep }));
+  json('clean-up.json', ({ on, days }) => ({ on, days })); // when it last ran is this server's
+  add('wallpaper');
+  for (const f of ['variables.env', 'variables-before.env']) add(f);
+  let stacks = [];
+  try { stacks = fs.readdirSync(path.join(DATA, 'stacks')); } catch {}
+  for (const s of stacks) for (const f of ['compose.yaml', 'renamed.yaml', 'compose-before.yaml', '.env', '.env-before']) if (SELF_STACK.test(`stacks/${s}/${f}`) || SELF_ENV.test(`stacks/${s}/${f}`)) add(`stacks/${s}/${f}`);
+  return out;
+}
+function selfSeal(files, key, salt) {
+  const tar = Buffer.concat([...Object.entries(files).flatMap(([name, buf]) => tarEntry(name, buf)), TAR_END]);
+  const data = seal(zlib.gzipSync(tar).toString('base64'), key);
+  return JSON.stringify({ homeport: 'settings', salt: salt.toString('hex'), sum: hash(data), data });
+}
+// Whole and ours, as far as can be told without the passphrase.
+function selfRead(text) {
+  let f;
+  try { f = JSON.parse(text); } catch {}
+  if (!isObj(f) || f.homeport !== 'settings' || !/^[a-f0-9]{32}$/.test(f.salt) || !isStr(f.data) || hash(f.data) !== f.sum) throw httpError(400, 'This is not a backup of Homeport\'s settings, or it is damaged.');
+  return f;
+}
+function selfOpen(text, passphrase, key) {
+  const f = selfRead(text), salt = Buffer.from(f.salt, 'hex');
+  key ||= selfKey(passphrase, salt);
+  let gz;
+  try { gz = Buffer.from(unseal(f.data, key), 'base64'); } catch { throw httpError(400, 'Wrong passphrase'); }
+  try { return { files: untar(zlib.gunzipSync(gz, { maxOutputLength: SELF_MAX })), key, salt }; } catch { throw httpError(400, 'This is not a backup of Homeport\'s settings, or it is damaged.'); }
+}
+// What of a file's content is taken back, and the names of what is not: unknown here, or not as this Homeport writes it.
+function selfCheck(files) {
+  const take = {}, skipped = [];
+  for (const [name, buf] of Object.entries(files)) {
+    const rule = Object.hasOwn(SELF_JSON, name) && SELF_JSON[name];
+    let v;
+    if (rule) { try { v = JSON.parse(buf.toString('utf8')); } catch {} if (!rule[0](v)) v = undefined; }
+    else if (name === 'wallpaper') v = buf.length <= WALL_MAX && pictureType(buf) ? buf : undefined;
+    else if (SELF_STACK.test(name)) v = buf.length && buf.length <= 200000 ? buf : undefined;
+    else if (SELF_ENV.test(name)) v = envText(buf) ? buf : undefined; // may be empty: a file from before that had none
+    if (v === undefined) skipped.push(name); else take[name] = v;
+  }
+  if (take['backup-plans.json']) take['backup-plans.json'] = Object.fromEntries(Object.entries(take['backup-plans.json']).filter(([k, p]) => APPKEY.test(k) && validPlan(p)));
+  return { take, skipped };
+}
+// Two-step sign-in and the look password of the file only where this install has none: its own are the ones that can be
+// answered now, and those of the file may be of a phone that is gone.
+const signInTake = (mine, file) => ({ ...(!mine.two && file.two && { two: file.two, last: file.last }), ...(!mine.look && file.look && { look: file.look }) });
+// What a file's settings are taken over, so that what only this server knows stays. here: { renamed, plans, policies,
+// stacks: the names of those it has }. Where a restore or a move left an app's data is this server's to say: its notes
+// win, and the note beside a stack that is here is not written over (installed from the file's older one, the app would
+// be back on the data it was moved away from). A backup plan or an update rule the file does not name stays.
+function selfKeep(take, here) {
+  const out = { ...take }, merge = (name, f) => { if (out[name]) out[name] = f(out[name]); };
+  merge('renamed-folders.json', v => ({ ...v, ...here.renamed }));
+  merge('backup-plans.json', v => ({ ...here.plans, ...v }));
+  merge('update-policy.json', v => ({ ...here.policies, ...v }));
+  for (const name of Object.keys(out)) { const m = SELF_STACK.exec(name); if (m && m[2] === 'renamed' && here.stacks.includes(m[1])) delete out[name]; }
+  return out;
+}
+// Written one by one, each whole or not at all. Nothing is deleted: what the file does not hold stays as it is, and so
+// do this Homeport's sign-ins, or whoever restores would be signed out half way.
+function selfWrite(take, key, salt) {
+  for (const [name, v] of Object.entries(take)) {
+    const file = path.join(DATA, name), mode = (SELF_JSON[name] || [])[1];
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (name === 'sign-in.json') saveSignIn(signInTake(readSignIn(), v));
+    else if (name === 'servers.json') writeServers(v);
+    else if (name === 'self-backup.json') writeJson(file, { on: v.on, time: v.time, keep: v.keep, since: Date.now(), salt: salt.toString('hex'), key: key.toString('hex') }, mode);
+    else if (name === 'clean-up.json') writeJson(file, { on: v.on, days: v.days, last: Date.now() }); // its week starts now, as when it is turned on: not in the minute after a restore
+    else if (Buffer.isBuffer(v)) writeSafe(file, v, name === 'wallpaper' ? undefined : 0o600);
+    else writeJson(file, v, mode);
+  }
+}
+// Made, then read back and opened before it counts; the earlier ones over `keep` go only after that.
+function selfBackup(key, salt, keep) {
+  const dir = path.join(BACKUPS, SELFDIR), name = new Date().toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-') + '.homeport', file = path.join(dir, name);
+  if (fs.existsSync(file)) throw httpError(409, 'A backup of the settings was made this very second. Try again.'); // never written over
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    writeSafe(file, selfSeal(selfNow(), key, salt), 0o600);
+    selfOpen(fs.readFileSync(file, 'utf8'), null, key);
+  } catch (e) { for (const f of [file, file + '.tmp']) fs.rmSync(f, { force: true }); throw e; }
+  if (keep) selfPrune(SELFDIR, name, keep);
+  return name;
+}
+const selfPrune = (key, name, keep) => { for (const f of backupsOf(key, SFILE).filter(f => f.file !== name).slice(keep - 1)) fs.unlinkSync(path.join(BACKUPS, key, f.file)); };
+const readSelf = () => { const s = readObj(SELFSET, {}); return validSelf(s) ? s : { on: false, time: '03:30', keep: 7 }; };
+const selfReady = s => /^[a-f0-9]{64}$/.test(s.key) && /^[a-f0-9]{32}$/.test(s.salt);
+// As /api/backups answers, so that a copy travels the same way: this server's own first, then those kept for others.
+// ponytail: the copies of a server that is gone stay until deleted by hand; they are small.
+function selfView() {
+  const s = readSelf(), mine = backupsOf(SELFDIR, SFILE);
+  let dirs = [];
+  try { dirs = fs.readdirSync(BACKUPS); } catch {}
+  return { set: selfReady(s), on: s.on, time: s.time, keep: s.keep, now: clock(new Date()),
+    late: selfReady(s) && overdue({ ...s, copy: [], skip: [] }, (mine[0] || {}).t, Date.now(), STARTED),
+    apps: [{ key: SELFDIR, files: mine, plan: { keep: s.keep } }, ...dirs.filter(d => d !== SELFDIR && SELFKEY.test(d)).sort().map(key => ({ key, files: backupsOf(key, SFILE), plan: null }))] };
+}
+function selfSet(b) {
+  const was = readSelf(), s = b && { on: b.on, time: b.time, keep: b.keep };
+  if (!validSelf(s)) throw httpError(400, 'Invalid backup settings');
+  if (b.passphrase !== undefined && !validPass(b.passphrase)) throw httpError(400, 'The passphrase needs 8 characters or more');
+  if (b.passphrase !== undefined) { const salt = crypto.randomBytes(16); Object.assign(s, { salt: salt.toString('hex'), key: selfKey(b.passphrase, salt).toString('hex') }); }
+  else Object.assign(s, { salt: was.salt, key: was.key });
+  if (s.on && !selfReady(s)) throw httpError(400, 'Choose a passphrase first');
+  s.since = s.on && was.on && Number.isFinite(was.since) ? was.since : Date.now(); // a late one counts from when it was turned on
+  writeJson(SELFSET, s, 0o600);
+}
+function selfNowBackup() {
+  const s = readSelf();
+  if (!selfReady(s)) throw httpError(400, 'Choose a passphrase first');
+  return selfBackup(Buffer.from(s.key, 'hex'), Buffer.from(s.salt, 'hex'), s.keep);
+}
+// A file from the page, with its passphrase. What is here now is kept first, as a backup under the same passphrase.
+async function selfRestore(req) {
+  await undone;
+  let b;
+  try { b = JSON.parse((await readBytes(req, SELF_MAX * 3, '100 MB')).toString('utf8')); } catch (e) { throw e.status ? e : httpError(400, 'Invalid JSON'); }
+  if (!b || !isStr(b.file) || !validPass(b.passphrase)) throw httpError(400, 'Invalid request');
+  const { files, key, salt } = selfOpen(b.file, b.passphrase), { take, skipped } = selfCheck(files);
+  if (!Object.keys(take).length) throw httpError(400, 'This file holds no settings this Homeport can take.');
+  // asked only now, with the file read and nothing waited for from here on: a job that began during the upload would
+  // have its Compose file changed under it
+  if (jobsRunning || held.size || moving()) throw httpError(409, 'An install, an update or a backup is under way. Try again when it is done.');
+  const kept = Object.keys(selfNow()).length ? selfBackup(key, salt) : null;
+  let stacks = [];
+  try { stacks = fs.readdirSync(path.join(DATA, 'stacks')).filter(s => fs.existsSync(stackFile(s))); } catch {}
+  try { selfWrite(selfKeep(take, { renamed: readObj(RENAMED, {}), plans: readPlans(), policies: readPolicies(), stacks }), key, salt); }
+  catch (e) { throw httpError(500, `Not all of the settings were restored: ${e.message}.` + (kept ? ` The settings as they were before are in the backup ${kept}, under Homeport's own backups.` : '')); }
+  return { restored: Object.keys(take).length, skipped, kept };
+}
+// The side that keeps a copy for another server: read back whole before it has its name, and never over one that is there.
+async function takeSelfCopy(req, key, name, keep) {
+  if (!SELFKEY.test(key) || !key.includes('@') || !SFILE.test(name) || !(keep >= 1 && keep <= 365)) throw httpError(400, 'Invalid request');
+  const dir = path.join(BACKUPS, key), file = path.join(dir, name), text = (await readBytes(req, SELF_MAX * 3, '100 MB')).toString('utf8');
+  selfRead(text);
+  if (fs.existsSync(file)) return;
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeSafe(file, text, 0o600);
+  try { selfRead(fs.readFileSync(file, 'utf8')); } catch (e) { fs.rmSync(file, { force: true }); throw e; }
+  selfPrune(key, name, keep);
+}
+function selfFile(key, file) {
+  const at = path.join(BACKUPS, String(key), String(file));
+  if (!SELFKEY.test(key) || !SFILE.test(file) || !fs.existsSync(at)) throw httpError(404, 'This backup is no longer here');
+  return at;
+}
+// Whether an app has folders of its own, for the page's list of apps nobody backs up. Asking starts a helper container
+// (see look), so the answer is kept for as long as the app's containers are the same ones.
+// ponytail: in memory, so asked once more after a restart, and an entry stays for each container there ever was.
+const ownKept = new Map();
+async function ownFolders(q) {
+  const ref = appQuery(q), app = q.stack && ref[0] === 's' ? { stack: q.stack } : { id: q.id };
+  const ids = JSON.parse(await docker('GET', '/containers/json?all=1')).filter(c => app.stack ? (c.Labels || {})['com.docker.compose.project'] === app.stack : c.Id === app.id).map(c => c.Id).sort().join();
+  const was = ownKept.get(ref);
+  if (was && was.ids === ids) return was.folders;
+  const folders = (await moveSpec(app)).mounts.filter(m => !m.fixed && m.own).length;
+  ownKept.set(ref, { ids, folders });
+  return folders;
 }
 // After Homeport itself was stopped in the middle of something: what it had stopped or set aside is put back, and half copies go.
 let ready = Promise.resolve(), undone = ready; // nothing new begins before that: it would write over the notes these are done from
@@ -2568,19 +3886,30 @@ async function afterCut() {
   let all, told;
   while (!all) try { all = JSON.parse(await docker('GET', '/containers/json?all=1')); } catch (e) { if (!told) say(e); told = true; await new Promise(r => setTimeout(r, 5000)); } // Docker can start after Homeport
   // those that only stood in for a folder: whoever made them is gone
-  for (const c of all.filter(c => ['homeport.backup', 'homeport.move'].some(l => (c.Labels || {})[l]))) await again(() => docker('DELETE', `/containers/${c.Id}?force=1&v=1`));
+  for (const c of all.filter(c => ['homeport.backup', 'homeport.move', DRILL].some(l => (c.Labels || {})[l]))) await again(() => docker('DELETE', `/containers/${c.Id}?force=1&v=1`));
   for (const made of readObj(MOVES, [])) await undoMade(made);
   fs.rmSync(MOVES, { force: true });
+  // what a restore test made and could not take away before: only its own, by the label and the name it gives them
+  const drilled = encodeURIComponent(JSON.stringify({ label: [DRILL] })), mine = n => /^homeport-drill-[a-f0-9]{8}(-\d+)?$/.test(n);
+  for (const n of JSON.parse(await docker('GET', `/networks?filters=${drilled}`).catch(() => '[]'))) if (mine(n.Name)) await again(() => docker('DELETE', `/networks/${n.Name}`));
+  for (const v of JSON.parse(await docker('GET', `/volumes?filters=${drilled}`).catch(() => '{}')).Volumes || []) if (mine(v.Name)) await again(() => docker('DELETE', `/volumes/${v.Name}`));
+  const riders = [], gone = new Set(), woken = [];
   for (const { start = [], names = {} } of [readObj(STOPPED, [])].flat()) {
     // one with the name of a container set aside is the unfinished new one
-    for (const c of all) if (Object.values(names).some(n => c.Names.includes('/' + n)) && !names[c.Id]) await again(() => docker('DELETE', `/containers/${c.Id}?force=1`));
+    for (const c of all) if (Object.values(names).some(n => c.Names.includes('/' + n)) && !names[c.Id]) { riders.push(...behind(c, all)); gone.add(c.Id); await again(() => docker('DELETE', `/containers/${c.Id}?force=1`)); }
     for (const c of all) if (names[c.Id] && !c.Names.includes('/' + names[c.Id])) await again(() => docker('POST', `/containers/${c.Id}/rename?name=${encodeURIComponent(names[c.Id])}`));
     for (const id of start) await again(() => docker('POST', `/containers/${id}/start`));
+    woken.push(...start);
   }
+  // what is behind them: on a network that went when its container stopped, or on the unfinished new one, which is gone
+  if (woken.length) await wake(woken).catch(say);
+  const lost = await carry(riders.filter(r => !gone.has(r.id))).catch(e => [e.message]);
+  if (lost.length) { console.error(lost.join('\n')); note(null, 'failed', lost.join('\n')); }
   fs.rmSync(STOPPED, { force: true });
   let dirs = [];
   try { dirs = fs.readdirSync(BACKUPS); } catch {}
-  for (const f of dirs.flatMap(d => d.startsWith('.upload-') ? [d] : [d + '/.part', d + '/.part.gz'])) fs.rmSync(path.join(BACKUPS, f), { force: true });
+  const parts = d => { try { return fs.readdirSync(path.join(BACKUPS, d)).filter(n => n.endsWith(LIST + '.part') || n.endsWith('.homeport.tmp')).map(n => d + '/' + n); } catch { return []; } }; // lists of backups, and backups of the settings, that were being written
+  for (const f of dirs.flatMap(d => d.startsWith('.upload-') ? [d] : [d + '/.part', d + '/.part.gz', ...parts(d)])) fs.rmSync(path.join(BACKUPS, f), { force: true });
 }
 async function afterCutMove() {
   const m = readObj(MOVING, null);
@@ -2935,13 +4264,24 @@ async function tileStatus(req) {
   }
   return Object.fromEntries(urls.map((u, i) => [u, ms[i]]));
 }
-// Starts, stops or restarts a container; with no `what`, deletes it.
+// Containers started again have a new network each: the ones behind them that ran are restarted too, or they stay on the
+// one that is gone. ids: whole, or their start.
+async function wake(ids) {
+  const all = JSON.parse(await docker('GET', '/containers/json?all=1')), mine = x => ids.some(id => x.startsWith(id));
+  for (const r of all.filter(c => mine(c.Id)).flatMap(c => behind(c, all))) if (r.ran && !mine(r.id) && !held.has(r.id)) await restartHeld(r.id, true).catch(e => console.error(`${r.name}, behind ${r.on}, did not restart: ${e.message}`));
+}
+// Starts, stops or restarts a container; with no `what`, deletes it. full: it is given the time a database needs to stop.
 async function control(id, what, full) {
   if ([...held].some(h => h.startsWith(id))) hold([...held]);
-  if (what === 'stop') { const c = (latest || []).find(c => c.id.startsWith(id)); if (c) meant.add(c.name); }
+  const stopped = what === 'stop' && (latest || []).find(c => c.id.startsWith(id));
+  if (stopped) meant.set(stopped.name, Infinity);
   if (!what) await clearBenches(); // or a volume of the app's own would stay behind
-  if (what === 'stop' && full) await stop(id); // for a move
-  else await docker(what ? 'POST' : 'DELETE', what ? `/containers/${id}/${what}` : `/containers/${id}?force=1`);
+  try {
+    if (what === 'stop' && full) await stop(id); // for a move
+    else if (what === 'restart') await restartHeld(id, full);
+    else await docker(what ? 'POST' : 'DELETE', what ? `/containers/${id}/${what}` : `/containers/${id}?force=1`);
+  } finally { if (stopped) meant.set(stopped.name, Date.now()); }
+  if (what === 'start' || what === 'restart') await wake([id]);
   await resample();
 }
 
@@ -2955,13 +4295,18 @@ async function space() {
   const names = test => cts.filter(test).map(c => (c.Names[0] || c.Id.slice(0, 12)).replace(/^\//, ''));
   const sizes = new Map((df.Volumes || (df.VolumeUsage || {}).Items || []).map(v => [v.Name, (v.UsageData || {}).Size])); // Docker 29 has them in another place
   const saved = new Map(); // image -> the apps whose backups were made with it
-  for (const a of listBackups()) for (const b of a.files) {
+  // backups that could not be opened, or are not where they should be: the clean-up that runs by itself deletes nothing while there is one
+  const apps = listBackups();
+  let unread = lostBackups(apps, readObj(BEFORE, {}));
+  try { fs.readdirSync(BACKUPS); } catch (e) { if (e.code !== 'ENOENT') unread++; } // there, and it can't be listed
+  for (const a of apps) for (const b of a.files) {
     const o = await openBackup(path.join(BACKUPS, a.key, b.file)).catch(() => null); // a damaged one holds nothing back
-    if (!o) continue;
+    if (!o) { unread++; continue; }
     o.close();
     for (const c of (o.meta.spec || {}).containers || []) saved.set(c.imageId, (saved.get(c.imageId) || new Set()).add(a.name));
   }
   return {
+    unread,
     images: images.map(i => {
       const tags = (i.RepoTags || []).filter(t => t !== '<none>:<none>'), digests = (i.RepoDigests || []).filter(d => !d.startsWith('<none>'));
       const row = { id: i.Id, name: tags[0] || (digests[0] || '').split('@')[0] || i.Id.replace('sha256:', '').slice(0, 12), old: !tags.length, refs: [...tags, ...digests], size: i.Size, t: i.Created * 1000,
@@ -2975,9 +4320,11 @@ async function space() {
     }),
   };
 }
+// by its names: by its id Docker refuses one that has several. Never forced: Docker itself refuses one a container has.
+const dropImage = async x => { for (const ref of x.refs.length ? x.refs : [x.id]) await docker('DELETE', `/images/${ref}`).catch(e => { if (e.status !== 404) throw e; }); };
 // { images, networks } by id, as many as were shown, or one { volume }: that is where the apps' data is.
 async function freeSpace(b) {
-  if (jobsRunning || held.size || moves.size) throw httpError(409, 'An install, an update or a backup is under way. Try again when it is done.');
+  if (jobsRunning || held.size || moving()) throw httpError(409, 'An install, an update or a backup is under way. Try again when it is done.');
   const now = await space(), left = [], what = b || {};
   const each = async (kind, ids, run) => {
     for (const id of Array.isArray(ids) ? ids : []) {
@@ -2987,13 +4334,135 @@ async function freeSpace(b) {
       try { await run(x); } catch (e) { left.push(`${x.name}: ${e.message}`); }
     }
   };
-  await each('images', what.images, async x => {
-    // by its names: by its id Docker refuses one that has several
-    for (const ref of x.refs.length ? x.refs : [x.id]) await docker('DELETE', `/images/${ref}`).catch(e => { if (e.status !== 404) throw e; });
-  });
+  await each('images', what.images, dropImage);
   await each('networks', what.networks, x => docker('DELETE', `/networks/${x.id}`));
   if (typeof what.volume === 'string') await each('volumes', [what.volume], x => docker('DELETE', `/volumes/${encodeURIComponent(x.id)}`));
   return { left };
+}
+
+// Once a week, if turned on: the images space() calls spare (no container has them, no backup was made with them, none holds
+// what "go back" needs, none was made here) that were made more than `days` days ago. { on, days, last, freed: { n, size, unread } }.
+const CLEAN = path.join(DATA, 'clean-up.json'), DAY = 864e5, WEEK = 7 * DAY;
+const validClean = c => !!c && typeof c.on === 'boolean' && Number.isInteger(c.days) && c.days >= 1 && c.days <= 3650;
+const readClean = () => { const c = readObj(CLEAN, {}); return validClean(c) ? { on: c.on, days: c.days, last: Number(c.last) || 0, freed: c.freed } : { on: false, days: 30, last: 0 }; };
+const cleanDue = (c, now) => c.on && now - c.last >= WEEK;
+// An image with no date is not an old one.
+const oldSpare = (images, days, now) => images.filter(i => i.spare === true && i.t > 0 && i.t <= now - days * DAY);
+// Turning it on starts the week: the first clean-up is 7 days later, not in the minute after a tick in a box.
+function setClean(b) {
+  const was = readClean(), c = { on: (b || {}).on, days: (b || {}).days };
+  if (!validClean(c)) throw httpError(400, 'Invalid clean-up settings');
+  writeJson(CLEAN, { ...was, ...c, last: c.on && !was.on ? Date.now() : was.last });
+  return readClean();
+}
+let cleanNext = 0; // after one that could not be done (Docker not answering), the next try is an hour later
+async function cleanTick() {
+  const c = readClean(), now = Date.now();
+  if (!cleanDue(c, now) || now < cleanNext || jobsRunning || held.size || moving()) return; // as freeSpace(): not under an install, an update, a backup or a move
+  cleanNext = now + 3600e3;
+  jobsRunning = true; // and none starts meanwhile: a restore could need an image seen as spare a moment ago
+  try {
+    let n = 0, size = 0, cut = false;
+    const s = await space(); // nobody is there to read a warning: with a backup that can't be read, its image could be among the spare ones
+    for (const x of s.unread ? [] : oldSpare(s.images, c.days, now)) {
+      if (held.size || moving()) { cut = true; break; } // space() takes minutes on a slow disk, and a move or a change of settings doesn't wait in the queue: tried again in an hour
+      try { await dropImage(x); n++; size += x.size || 0; } catch (e) { console.error('clean-up:', x.name, e.message); } // 409: a container took it meanwhile
+    }
+    writeJson(CLEAN, { ...readClean(), last: cut ? c.last : now, freed: { n, size, unread: s.unread } }); // ponytail: a week from when it ran, so the hour drifts; a set time if someone asks
+    if (n) note(null, 'cleaned', String(n));
+  } finally { jobsRunning = false; runJobs(); }
+}
+
+/* live logs */
+// Cuts what Docker sends for a log into lines, as it arrives. Without a TTY it comes in frames with 8-byte headers, which
+// fall anywhere in what is read; with one it is the bytes as they are. Nothing is kept but the line being read.
+const LOG_LINE = 65536, LOG_STAMP = /^\d{4}-\d\d-\d\dT[\d:]{8}\.\d{9}Z/;
+function logLines(tty) {
+  let head = Buffer.alloc(0), left = 0, line = [], size = 0, lines;
+  const add = b => {
+    while (b.length) {
+      const nl = b.indexOf(10), n = Math.min(nl < 0 ? b.length : nl, LOG_LINE - size), ended = nl === n;
+      line.push(b.subarray(0, n)); size += n;
+      if (ended || size === LOG_LINE) { // one with no end is cut, or it would grow for as long as the app writes
+        const l = Buffer.concat(line);
+        lines.push(l[l.length - 1] === 13 ? l.subarray(0, -1) : l); line = []; size = 0;
+      }
+      b = b.subarray(n + (ended ? 1 : 0));
+    }
+  };
+  return chunk => {
+    lines = [];
+    if (tty) add(chunk);
+    else while (chunk.length) {
+      if (left) { const n = Math.min(left, chunk.length); add(chunk.subarray(0, n)); left -= n; chunk = chunk.subarray(n); continue; }
+      const n = Math.min(8 - head.length, chunk.length);
+      head = Buffer.concat([head, chunk.subarray(0, n)]); chunk = chunk.subarray(n);
+      if (head.length < 8) break;
+      if (head[0] > 2 || head[1] || head[2] || head[3]) { tty = true; add(head); add(chunk); break; } // no frames after all: shown as it is
+      left = head.readUInt32BE(4); head = Buffer.alloc(0);
+    }
+    return lines;
+  };
+}
+const logStamp = line => (LOG_STAMP.exec(line.toString('latin1', 0, 30)) || [''])[0];
+
+// One long answer, "name<Tab>line" as the lines are written: of one container, or of all those of its stack, so the page
+// keeps one connection open however many they are. A container that stops is asked again until it writes anew; when one
+// is gone the answer ends, and the page asks again for those that are there now.
+// Where Docker is asked again from: the second of the newest line sent, or the one the answer began in.
+const logSince = (last, began) => last ? Math.floor(Date.parse(last.slice(0, 19) + 'Z') / 1000) : began;
+async function followLogs(id, stack, res) {
+  const c = await inspect(id), of = (c.Config.Labels || {})['com.docker.compose.project'];
+  const list = stack && of ? await Promise.all(JSON.parse(await docker('GET', `/containers/json?all=1&filters=${encodeURIComponent(JSON.stringify({ label: ['com.docker.compose.project=' + of] }))}`)).map(x => inspect(x.Id))) : [c];
+  if (res.destroyed) return; // the page left while Docker was asked: nothing was begun
+  const reqs = new Set(), ins = new Set(), again = [], began = Math.floor(Date.now() / 1000);
+  let over = false;
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Accel-Buffering': 'no' });
+  const say = (name, line) => {
+    if (over) return;
+    if (res.write(Buffer.concat([Buffer.from(name + '\t'), line, Buffer.from('\n')]))) return;
+    for (const r of ins) r.pause(); // a page that reads slower than the app writes: Docker waits, this program's memory doesn't fill
+    if (!res.listenerCount('drain')) res.once('drain', () => { for (const r of ins) r.resume(); });
+  };
+  const alive = setInterval(() => res.write('\n'), 30e3); // the page passes over it; proxies cut an answer that stays silent
+  const retry = setInterval(() => { for (const f of again.splice(0)) f(); }, 3000);
+  const shut = () => { over = true; clearInterval(alive); clearInterval(retry); for (const r of reqs) r.destroy(); };
+  res.on('close', shut);
+  for (const c of list) {
+    const name = c.Name.slice(1);
+    let last = ''; // the time of the newest line sent: Docker is asked again from its second, and no line is sent twice
+    const attach = since => {
+      const cut = logLines(c.Config.Tty), from = last;
+      let done = false;
+      const end = more => {
+        if (done) return;
+        done = true; reqs.delete(req);
+        if (over) return;
+        if (more) again.push(() => attach(logSince(last, began)));
+        else { shut(); res.end(); }
+      };
+      const req = http.request({ socketPath: SOCK, path: `/containers/${c.Id}/logs?stdout=1&stderr=1&timestamps=1&follow=1&tail=500${since ? '&since=' + since : ''}` }, r => {
+        if (r.statusCode >= 400) { // deleted meanwhile (404), or its logs are kept somewhere Docker can't read them from: said once, and asked again
+          const said = [];
+          r.on('data', d => { if (said.length < 8) said.push(d); });
+          r.on('error', () => end(true));
+          return r.on('end', () => {
+            let msg = Buffer.concat(said).toString('utf8').slice(0, 500);
+            try { msg = JSON.parse(msg).message; } catch {}
+            if (!since && r.statusCode !== 404) say(name, Buffer.from(String(msg || `Docker error ${r.statusCode}`).replace(/\s+/g, ' ')));
+            end(r.statusCode !== 404);
+          });
+        }
+        ins.add(r);
+        r.on('data', d => { for (const l of cut(d)) { const t = logStamp(l); if (t && t <= from) continue; if (t > last) last = t; say(name, l); } });
+        r.on('error', () => {}); // 'close' follows
+        r.on('close', () => { ins.delete(r); end(true); });
+      });
+      req.on('error', () => end(true)); // Docker itself is away: it is asked again
+      reqs.add(req); req.end();
+    };
+    attach();
+  }
 }
 
 /* terminal */
@@ -3050,7 +4519,9 @@ const shellOf = (id, token) => { const s = shells.get(token); if (!s || !s.id.st
 // for an app that doesn't start, or has no shell; reading is Docker's own.
 const LISTED = 2000, TEXT_MAX = 1024 ** 2, FILE_MAX = 8 * 1024 ** 3 - 1; // the last is what a tar's header can say
 // roots: [{ at, real, ro }], the folder's path in the app and where it is for this program. Gives what to answer, or { error, status }.
-function fileWork({ roots, path, put, was, size, max }) {
+// own: [mode, owner, group] for a file that is made, when it comes from a backup; else it is its folder's, as one made in the app would be.
+// keep: the file written over is kept beside it until the new one is whole (a file put back from a backup: nothing else has the present one).
+function fileWork({ roots, path, put, was, size, max, own, keep }) {
   const fs = require('node:fs'), no = (status, error) => Object.assign(new Error(error), { status });
   const row = (name, p, real) => {
     try {
@@ -3075,16 +4546,30 @@ function fileWork({ roots, path, put, was, size, max }) {
     if (old && !old.isFile()) throw no(409, 'A folder already has this name');
     if (old && was === '') throw no(409, 'A file with this name is already there');
     if (old && +was && Math.abs(old.mtimeMs - was) > 2) throw no(409, 'The file was changed by something else since you opened it. Copy your changes, then open it again.');
+    // One left by an attempt that was cut short is the file as it was, and stays the one kept. A link there may be the app's own, to anywhere.
+    const spare = keep && old ? at + '.before-put-back' : null, kept = spare ? fs.lstatSync(spare, { throwIfNoEntry: false }) : null, name = spare && spare.slice(spare.lastIndexOf('/') + 1);
+    if (kept && !kept.isFile()) throw no(409, `${name} is in the way: the file that is there now is kept under that name while this one is written. Move it first.`);
     const disk = fs.statfsSync(old ? at : dir);
-    if (size - (old ? old.size : 0) > disk.bavail * disk.bsize - 1e6) throw no(507, 'There is not enough free space for this file');
+    if ((spare && !kept ? Math.max(size, old.size) : size - (old ? old.size : 0)) > disk.bavail * disk.bsize - 1e6) throw no(507, 'There is not enough free space for this file');
     // written into the same file, so its owner and permissions stay, and an app that has it open or mounted alone sees the change
-    const from = fs.openSync(put, 'r'), to = fs.openSync(at, old ? 'r+' : 'wx', 0o644), b = Buffer.alloc(2 ** 20);
+    const from = fs.openSync(put, 'r'), to = fs.openSync(at, old ? 'r+' : 'wx', own ? 0o600 : 0o644), b = Buffer.alloc(2 ** 20);
     try {
+      if (spare && !kept) { // whole and on the disk under another name first: half a copy must never pass for the file as it was
+        const part = spare + '.part';
+        fs.rmSync(part, { force: true }); fs.copyFileSync(at, part, fs.constants.COPYFILE_EXCL);
+        const fd = fs.openSync(part, 'r+'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+        fs.renameSync(part, spare);
+      }
       for (let n; (n = fs.readSync(from, b, 0, b.length, null));) fs.writeFileSync(to, b.subarray(0, n));
       fs.ftruncateSync(to, size);
-      if (!old) { const d = fs.statSync(dir); fs.fchownSync(to, d.uid, d.gid); }
+      if (!old) { const d = fs.statSync(dir), [mode, uid, gid] = own || [null, d.uid, d.gid]; fs.fchownSync(to, uid, gid); if (own) fs.fchmodSync(to, mode); } // the mode last: a change of owner takes bits away
       fs.fsyncSync(to);
-    } catch (e) { if (!old) fs.rmSync(at, { force: true }); throw e; } finally { fs.closeSync(to); fs.closeSync(from); }
+    } catch (e) {
+      if (!old) fs.rmSync(at, { force: true });
+      if (spare) fs.rmSync(spare + '.part', { force: true });
+      throw spare && fs.existsSync(spare) ? no(e.status || (e.code === 'ENOSPC' ? 507 : 502), `${e.message}. The file may be half written now: as it was before, it is beside it, named ${name}.`) : e;
+    } finally { fs.closeSync(to); fs.closeSync(from); }
+    if (spare) fs.rmSync(spare, { force: true });
     return { t: Math.floor(fs.statSync(at).mtimeMs) };
   };
   try { return work(); } catch (e) { return { status: e.status || { ENOENT: 404, ENOTDIR: 404, ENOSPC: 507 }[e.code] || 502, error: e.status ? e.message : { ENOENT: 'It is no longer there', ENOTDIR: 'It is no longer there', ENOSPC: 'There is not enough free space for this file', EROFS: 'This folder can only be read' }[e.code] || e.message }; }
@@ -3171,6 +4656,8 @@ const statIn = (id, at) => new Promise((resolve, reject) => {
     resolve({ dir: s.mode >= 2 ** 31, file: !(s.mode & 0x8f280000), link: s.linkTarget, size: s.size, t: Date.parse(s.mtime) }); // Go's file modes
   }).on('error', () => reject(httpError(503, 'Docker is not reachable.'))).end();
 });
+// What a file says when it is a text, or null.
+const asText = buf => { try { const t = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buf); return t.includes('\0') ? null : t; } catch { return null; } };
 // A file as it is, a folder as a .tar; or, to be changed in the page, a text and when it was last changed.
 async function fileOut(id, at, text, res) {
   if (isSelf((await inspect(id)).Id)) throw httpError(400, 'Homeport\'s own files are not shown here');
@@ -3182,13 +4669,159 @@ async function fileOut(id, at, text, res) {
   if (text) {
     const got = [];
     for await (const b of out) got.push(b);
-    let t = null;
-    try { t = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(got)); } catch {}
-    if (t === null || t.includes('\0')) throw httpError(415, 'This is not a text file, so it can\'t be changed here. Save a copy of it instead.');
+    const t = asText(Buffer.concat(got));
+    if (t === null) throw httpError(415, 'This is not a text file, so it can\'t be changed here. Save a copy of it instead.');
     return { text: t, t: s.t };
   }
   res.writeHead(200, { 'Content-Type': s.dir ? 'application/x-tar' : 'application/octet-stream', 'Content-Disposition': 'attachment', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   await pipeline(out, res).catch(() => res.destroy()); // cut short, so the browser doesn't take it for whole
+}
+
+/* one file out of a backup */
+// A backup is looked through and one file of it saved or put back in the app, without restoring the rest. Its paths are
+// <n>/<path in that folder>: n counts the folders it holds, then the files that were given to the app alone.
+// A name in a backup's tar as such a path, or null for one that would lead out of its folder or isn't text.
+const tarPath = name => { const p = Buffer.from(name, 'latin1').toString('utf8'); return /^(0|[1-9]\d*)(\/|$)/.test(p) && Buffer.from(p).toString('latin1') === name && p.split('/').every(s => s && s !== '.' && s !== '..' && !s.includes('\0')) ? p : null; };
+const ownPath = meta => { const under = meta.homeport === 2 ? 'homeport-files/' : ''; return name => name.startsWith(under) ? tarPath(name.slice(under.length)) : null; };
+// What n stands for, in order, each with the containers that had it and where: what the backup itself says, so nothing of it is trusted.
+function backupRoots(meta) {
+  const into = u => u && typeof u.name === 'string' && typeof u.into === 'string' && u.into.startsWith('/') && { name: u.name, into: path.posix.normalize(u.into).replace(/(.)\/$/, '$1') };
+  const files = meta.files && typeof meta.files === 'object' ? meta.files : {};
+  return [...meta.dirs.map(key => ({ key, dir: true })), ...Object.keys(files).filter(k => typeof files[k] === 'string').map(key => ({ key, dir: false }))]
+    .map(r => ({ ...r, uses: ((meta.spec.mounts.find(m => m && m.key === r.key) || {}).uses || []).map(into).filter(Boolean) }));
+}
+// What a backup holds, written beside it the first time it is asked: to know, all of it is unpacked. One line for each
+// thing in it: [path, kind, size, time, what a hard link is the twin of, mode, owner, group]. Gives that file's name.
+const LIST = '.files.gz', listing = new Map();
+function backupList(arc) {
+  if (fs.existsSync(arc + LIST)) return arc + LIST;
+  if (!listing.has(arc)) listing.set(arc, makeList(arc).finally(() => listing.delete(arc)));
+  return listing.get(arc);
+}
+async function makeList(arc) {
+  const { meta, rest, close } = await openBackup(arc), at = arc + LIST, tmp = at + '.part', dir = path.dirname(arc);
+  try {
+    if (meta.homeport === 1) throw httpError(400, 'This backup was made by an older Homeport: it can only be restored whole.');
+    const own = ownPath(meta), KIND = { 0: 'F', 7: 'F', 1: 'H', 2: 'L', 5: 'D' }, line = row => JSON.stringify(row) + '\n';
+    await pipeline(async function* () {
+      for (const [i, r] of backupRoots(meta).entries()) if (!r.dir) { let n = 0; for await (const b of fileIn([Buffer.from(meta.files[r.key], 'base64')])) n += b.length; yield line([String(i), 'F', n, 0, '']); }
+      let out = '';
+      for await (const _ of tarBody(rest(), (name, type, size, t, link, mode, uid, gid) => { const p = own(name); if (p) out += line([p, KIND[type] || 'O', size, t, type === '1' ? own(link) : '', mode, uid, gid]); return null; })) if (out) { yield out; out = ''; }
+      yield out;
+    }, zlib.createGzip({ level: 1 }), fs.createWriteStream(tmp, { mode: 0o600 }));
+    fs.renameSync(tmp, at);
+  } catch (e) { fs.rmSync(tmp, { force: true }); throw e; } finally { close(); }
+  // a backup that was deleted leaves its list behind: those go now
+  for (const n of fs.readdirSync(dir)) if (n.endsWith(LIST) && !fs.existsSync(path.join(dir, n.slice(0, -LIST.length)))) fs.rmSync(path.join(dir, n), { force: true });
+  return at;
+}
+async function* listRows(at) {
+  const z = zlib.createGunzip();
+  pipeline(fs.createReadStream(at), z).catch(() => {}); // its error reaches whoever reads z
+  let buf = Buffer.alloc(0);
+  try {
+    for await (const c of z) {
+      buf = Buffer.concat([buf, c]);
+      for (let i; (i = buf.indexOf(10)) >= 0; buf = buf.subarray(i + 1)) {
+        let row; try { row = JSON.parse(buf.toString('utf8', 0, i)); } catch { row = null; }
+        if (!Array.isArray(row) || typeof row[0] !== 'string') throw new Error('not a list');
+        yield row;
+      }
+    }
+  } catch { fs.rmSync(at, { force: true }); throw httpError(502, 'The list of what this backup holds could not be read, so it was put aside. Try again.'); } // cut short by a full disk: made anew next time
+  finally { z.destroy(); }
+}
+// What is right under `at` among such rows ('' = what n stands for). A folder named only in the paths of its files is one too.
+async function listIn(rows, at, max) {
+  const pre = at && at + '/', got = new Map();
+  let more = false;
+  for await (const [p, kind, size, t] of rows) {
+    if (!p.startsWith(pre)) continue;
+    const rest = p.slice(pre.length), i = rest.indexOf('/'), name = i < 0 ? rest : rest.slice(0, i);
+    if (!name || i >= 0 && got.has(name)) continue;
+    if (!got.has(name) && got.size >= max) { more = true; continue; }
+    got.set(name, i < 0 ? { name, dir: kind === 'D', file: kind === 'F' || kind === 'H', size: kind === 'H' ? null : size, t: t * 1000 } : { name, dir: true, file: false, size: 0, t: 0 });
+  }
+  return { list: [...got.values()], more };
+}
+// The row of one path; for a hard link, that of the file it is the twin of, which has the bytes.
+async function backupRow(list, at) {
+  const find = async want => { for await (const r of listRows(list)) if (r[0] === want) return r; throw httpError(404, 'This is not in the backup'); };
+  const r = await find(at);
+  return r[1] === 'H' && r[4] ? find(r[4]) : r;
+}
+// From a tar going by: the bytes of the file `want`, read no further than its end; or, as a tar, the folder `want` and all in it.
+// `own(name)` gives a name in the tar as the path it is asked by.
+async function* tarPick(src, own, want, dir) {
+  let head = false, on = false, found = false, pad = 0, left = 0, pend = [];
+  for await (const c of tarBody(src, (name, type, size) => {
+    const p = own(name), data = type === '0' || type === '7';
+    on = p !== null && (dir ? p === want || p.startsWith(want + '/') : p === want && data);
+    head = true; pad = data ? Math.ceil(size / 512) * 512 : 0; left = size; found ||= on;
+    return null;
+  })) {
+    if (head) { head = false; if (on && dir) { yield* pend; yield c; } pend = []; }
+    else if (!pad) { if (dir) pend.push(c); } // a long name, said before the file it is for
+    else {
+      pad -= c.length;
+      if (on && dir) yield c;
+      else if (on && left) { const b = c.subarray(0, left); left -= b.length; yield b; }
+    }
+    if (on && !dir && !pad) return;
+  }
+  if (!found) throw httpError(404, 'This is not in the backup');
+  if (dir) yield TAR_END;
+}
+async function* backupOut(arc, at, dir) {
+  const { meta, rest, close } = await openBackup(arc);
+  try {
+    const root = backupRoots(meta)[at.split('/')[0]];
+    if (root && !root.dir) yield* fileIn([Buffer.from(meta.files[root.key], 'base64')]);
+    else yield* tarPick(rest(), ownPath(meta), at, dir);
+  } finally { close(); }
+}
+async function backupFiles(key, file, at) {
+  const arc = backupFile(key, file), r = await listIn(listRows(await backupList(arc)), at, LISTED);
+  if (at) return r;
+  const o = await openBackup(arc); o.close();
+  const roots = backupRoots(o.meta), several = o.meta.spec.containers.length > 1;
+  // named as the app has them; of a stack, with the container too
+  return { list: r.list.filter(x => roots[x.name]).map(x => { const u = roots[x.name].uses[0]; return { ...x, show: u ? u.into : roots[x.name].key, ...(u && several && { of: u.name }) }; }) };
+}
+// Where a file of a backup belongs in the app as it is now, and which running containers have that folder.
+// ponytail: a container given a folder above or below this one is not seen; compare the paths if that ever bites.
+const NOT_THERE = 'The app no longer has the folder this file was in, so the file can\'t be put back alone. Restore the whole backup instead.';
+function putTarget(uses, mine, all) {
+  const name = c => c.Names[0].slice(1), from = m => m.Name || m.Source;
+  for (const u of uses) {
+    const c = mine.find(c => name(c) === u.name), m = c && (c.Mounts || []).find(m => path.posix.normalize(m.Destination).replace(/(.)\/$/, '$1') === u.into);
+    if (m) return { id: c.Id, at: u.into, running: all.filter(x => ['running', 'paused', 'restarting'].includes(x.State) && !(x.Labels || {})['homeport.backup'] && (x.Mounts || []).some(y => from(y) === from(m))).map(name) }; // not Homeport's own helper, which the Files dialog or the last file put back leaves running for two minutes
+  }
+  throw httpError(404, NOT_THERE);
+}
+// A running app may have the file open, and a database written under it is lost: only a small text, a setting, goes in while it runs.
+const putBackNow = (size, text, running) => !running.length || size <= TEXT_MAX && text;
+// Writes one file of a backup where the app has it now, over the one that is there, which is kept beside it until the new one is whole
+// (see fileWork). Never a folder: nothing would say what was written over.
+async function putBack(key, file, at) {
+  const arc = backupFile(key, file), row = await backupRow(await backupList(arc), at);
+  if (row[1] !== 'F') throw httpError(400, 'Only a file can be put back alone. Save a copy of the folder, or restore the whole backup.');
+  const o = await openBackup(arc); o.close();
+  const [n, ...rest] = at.split('/'), root = backupRoots(o.meta)[n], all = JSON.parse(await docker('GET', '/containers/json?all=1')), app = key.slice(2), size = row[2];
+  if (!root) throw httpError(404, NOT_THERE);
+  const to = putTarget(root.uses, all.filter(c => key[0] === 's' ? (c.Labels || {})['com.docker.compose.project'] === app : c.Names.includes('/' + app)), all);
+  const stopFirst = () => httpError(409, `Stop ${to.running.join(', ')} first, then put the file back. A running app can have this file open, and only a small text file is put back while it runs.`);
+  if (!putBackNow(size, size <= TEXT_MAX, to.running)) throw stopFirst(); // before any of it is read
+  let from = backupOut(arc, row[0], false);
+  if (to.running.length) {
+    const got = [];
+    for await (const b of from) got.push(b);
+    from = [Buffer.concat(got)];
+    if (!putBackNow(size, asText(from[0]) !== null, to.running)) throw stopFirst();
+  }
+  const dest = filePath([to.at, ...rest].join('/')), own = row.slice(5, 8); // a list made before these were kept, or a file kept alone, has none
+  const r = await appFiles(to.id, { path: dest, was: 'any', size, keep: true, ...(own.length === 3 && own.every(n => Number.isInteger(n) && n >= 0 && n < 2 ** 32) && own[0] <= 0o7777 && { own }) }, from).catch(e => { throw e.status === 404 ? httpError(404, NOT_THERE) : e; });
+  return { ...r, id: to.id, path: dest };
 }
 
 /* AI apps, over MCP */
@@ -3354,6 +4987,7 @@ async function handle(req, res) {
     lastCheck = { t: Date.now(), images: { ...(lastCheck || {}).images, ...images } };
     return send(200, images);
   }
+  if (get && url === '/api/release-notes') { requireAdmin(req); return send(200, await releaseNotes(String(query().image || ''))); }
   if (get && url === '/api/history') {
     const { id, since } = query();
     // the graphs in the containers' rows: what is new since the page's last answer, half an hour at most
@@ -3399,11 +5033,24 @@ async function handle(req, res) {
   if (sg && req.method === 'PUT') {
     requireAdmin(req);
     const name = ctName(sg[1]);
-    await recreate(sg[1], await readJson(req)); did('settings', name);
+    const said = await recreate(sg[1], await readJson(req)); did('settings', name);
     await resample();
-    return send(200, { ok: true });
+    return send(200, { ok: true, ...(Array.isArray(said) && said.length && { note: said.join('\n') }) });
   }
-  if (get && url === '/api/auto') return send(200, { names: readAuto(), last: autoLast, schedule: readSched(), checked: lastCheck, now: clock(new Date()) });
+  if (get && url === '/api/auto') { const policies = readPolicies(); return send(200, { names: readAuto(), heal: readNames(HEAL), policies, versions: shownVersions(latest || [], policies), last: autoLast, schedule: readSched(), checked: lastCheck, now: clock(new Date()) }); }
+  const po = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/policy$/);
+  if (po && req.method === 'PUT') {
+    requireAdmin(req);
+    const b = await readJson(req), p = b && { policy: b.policy, delay: b.delay, skip: b.skip || undefined };
+    if (!validPolicy(p)) return send(400, { error: 'Invalid update policy' });
+    const c = JSON.parse(await docker('GET', `/containers/${po[1]}/json`)), name = c.Name.replace(/^\//, ''), stack = (c.Config.Labels || {})['com.docker.compose.project'];
+    // one that could never be carried out would fail every night, with a message each time
+    const no = ['patch', 'minor', 'all'].includes(p.policy) && stack && fixedTag(name, c.Config.Image, stack, stackText(stack));
+    if (no) return send(400, { error: no });
+    const policies = setPolicy(name, p);
+    did('policy', name);
+    return send(200, { policies, versions: shownVersions(latest || [], policies) });
+  }
   if (req.method === 'PUT' && url === '/api/auto/schedule') {
     requireAdmin(req);
     const b = await readJson(req), sch = b && { check: b.check, time: b.time, auto: b.auto, backup: b.backup ?? true };
@@ -3421,18 +5068,31 @@ async function handle(req, res) {
   if (req.method === 'POST' && url === '/api/https/port') { requireAdmin(req); return send(200, { port: await publishHttps() }); }
   if (url === '/api/notify') {
     requireAdmin(req);
-    if (get) return send(200, { url: readObj(NOTIFY, {}).url || '' });
-    const to = String((await readJson(req) || {}).url || '').trim();
+    const had = readObj(NOTIFY, {});
+    if (get) return send(200, { url: had.url || '', kinds: msgKinds(had) });
+    const body = await readJson(req) || {}, to = String(body.url || '').trim(), k = body.kinds;
     if (to && (!isUrl(to) || to.length > 1000)) return send(400, { error: 'Invalid address' });
+    if (k !== undefined && (!k || typeof k.updates !== 'boolean' || typeof k.weekly !== 'boolean')) return send(400, { error: 'Invalid request' });
+    const kinds = k ? { updates: k.updates, weekly: k.weekly } : msgKinds(had); // an older page, or Turn off, sends none: they stay
     if (to) await sendLetter(to, 'Homeport', 'Messages from Homeport will come here.'); // only one that works is kept
-    writeJson(NOTIFY, { url: to }, 0o600); did('messages');
-    return send(200, { url: to });
+    writeJson(NOTIFY, { url: to, kinds }, 0o600); did('messages');
+    return send(200, { url: to, kinds });
+  }
+  if (url === '/api/alerts') {
+    requireAdmin(req);
+    if (req.method === 'PUT') {
+      const a = await readJson(req);
+      if (!validAlerts(a)) return send(400, { error: 'Invalid settings' });
+      writeJson(ALERTS, onlyAlerts(a)); did('alerts');
+    } else if (!get) return send(405, { error: 'Method not allowed' });
+    return send(200, { ...readAlerts(), sensor: Number.isFinite(temperature()) });
   }
   if (req.method === 'POST' && url === '/api/restore') { requireAdmin(req); const j = await restoreUpload(req); did('restore', j.name); return send(200, jobView(j)); }
   if (get && url === '/api/backups') {
     const admin = requireReader(req);
-    return send(200, { apps: listBackups(), now: clock(new Date()), ...(admin && { keys: readKeys().map(k => ({ name: k.name, t: k.t })) }) });
+    return send(200, { apps: listBackups(), now: clock(new Date()), tests: true, ...(admin && { keys: readKeys().map(k => ({ name: k.name, t: k.t })) }) });
   }
+  if (get && url === '/api/backups/data') { requireAdmin(req); return send(200, { folders: await ownFolders(query()) }); }
   if (req.method === 'POST' && url === '/api/backups/key') { requireAdmin(req); const { name } = await readJson(req) || {}, key = addKey(name); did('key', name); return send(200, { key }); }
   if (req.method === 'DELETE' && url === '/api/backups/key') {
     requireAdmin(req);
@@ -3442,8 +5102,11 @@ async function handle(req, res) {
   const pl = url.match(/^\/api\/backups\/([^/]+)\/plan$/);
   if (pl && req.method === 'PUT') {
     requireAdmin(req);
-    const b = await readJson(req), plan = b && { on: b.on, time: b.time, keep: b.keep, copy: b.copy, skip: b.skip };
+    const b = await readJson(req), plan = b && { on: b.on, time: b.time, keep: b.keep, copy: b.copy, skip: b.skip, ...(b.drill === true && { drill: true }) };
     if (!APPKEY.test(pl[1]) || !validPlan(plan)) return send(400, { error: 'Invalid backup settings' });
+    const was = readPlans()[pl[1]];
+    // when it was turned on: a late backup is counted from here at the earliest. One that was on already keeps what it had.
+    if (plan.on && !(was && was.on)) plan.since = Date.now(); else if (plan.on && Number.isFinite(was.since)) plan.since = was.since;
     writeJson(PLANS, { ...readPlans(), [pl[1]]: plan }); did('plan', pl[1].slice(2));
     return send(200, plan);
   }
@@ -3452,7 +5115,7 @@ async function handle(req, res) {
   if (cp && req.method === 'PUT') {
     requireAdmin(req);
     const { to } = await readJson(req) || {}, from = cp[1] || '', key = cp[2], id = `${from}/${key}`, { [id]: was, ...rest } = readObj(COPIES, {});
-    if (!APPKEY.test(key) || key.includes('@') || to !== null && typeof to !== 'string' || to === from) return send(400, { error: 'Invalid request' });
+    if (!APPKEY.test(key) && key !== SELFDIR || key.includes('@') || to !== null && typeof to !== 'string' || to === from) return send(400, { error: 'Invalid request' });
     if (to === null) { writeJson(COPIES, rest); return send(200, rest); }
     endpoint(to);
     // with something of its own at the end: two servers of the same name must not share a folder, and clear out each other's copies
@@ -3461,31 +5124,67 @@ async function handle(req, res) {
     copyTick();
     return send(200, readObj(COPIES, {}));
   }
+  if (url === '/api/self-backup' || url === '/api/self-backup/restore') {
+    requireAdmin(req); // the admin alone: what is in it opens everything here
+    if (req.method === 'POST' && url.endsWith('/restore')) { const r = await selfRestore(req); did('self-restore'); return send(200, r); }
+    if (req.method === 'PUT') { selfSet(await readJson(req)); did('self-plan'); }
+    else if (req.method === 'POST') { const file = selfNowBackup(); did('self-backup'); return send(200, { ...selfView(), file }); }
+    else if (!get) return send(404, { error: 'Not found' });
+    return send(200, selfView());
+  }
+  const sf = url.match(/^\/api\/self-backup\/([^/]+)\/([^/]+)$/);
+  if (sf && req.method === 'PUT') { requireAdmin(req); await takeSelfCopy(req, sf[1], sf[2], +query().keep); return send(200, { ok: true }); }
+  if (sf && (get || req.method === 'DELETE')) {
+    requireAdmin(req);
+    const file = selfFile(sf[1], sf[2]);
+    if (!get) { fs.unlinkSync(file); did('self-gone', sf[2]); return send(200, { ok: true }); }
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': fs.statSync(file).size, 'Cache-Control': 'no-store' });
+    return pipeline(fs.createReadStream(file), res).catch(() => res.destroy());
+  }
   const bf = url.match(/^\/api\/backups\/([^/]+)\/([^/]+)$/);
   if (bf && req.method === 'PUT') { requireAdmin(req); await takeCopy(req, bf[1], bf[2], +query().keep); return send(200, { ok: true }); }
   if (bf && (get || req.method === 'DELETE')) {
     if (get) requireReader(req); else requireAdmin(req);
     const file = backupFile(bf[1], bf[2]);
-    if (!get) { fs.unlinkSync(file); did('backup-gone', `${bf[1].slice(2)} ${bf[2]}`); return send(200, { ok: true }); }
+    if (!get) {
+      fs.unlinkSync(file); fs.rmSync(file + LIST, { force: true });
+      const { [bf[1]]: before, ...others } = readObj(BEFORE, {});
+      if (before && before.file === bf[2]) writeJson(BEFORE, others); // or the one from before an update would be missed for good
+      did('backup-gone', `${bf[1].slice(2)} ${bf[2]}`); return send(200, { ok: true });
+    }
     res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': fs.statSync(file).size, 'Cache-Control': 'no-store' });
     return pipeline(fs.createReadStream(file), res).catch(() => res.destroy());
   }
-  const au = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/auto$/);
+  const bb = url.match(/^\/api\/backups\/([^/]+)\/([^/]+)\/(files|file)$/);
+  if (bb && (get || bb[3] === 'file' && req.method === 'POST')) {
+    requireAdmin(req);
+    const q = query(), at = bb[3] === 'files' && !q.path ? '' : filePath(q.path).slice(1);
+    if (bb[3] === 'files') return send(200, await backupFiles(bb[1], bb[2], at));
+    if (!get) { const { id, ...r } = await putBack(bb[1], bb[2], at); did('file', `${ctName(id)}: ${r.path}`); return send(200, r); }
+    const arc = backupFile(bb[1], bb[2]), row = await backupRow(await backupList(arc), at), dir = row[1] === 'D';
+    if (!dir && row[1] !== 'F') throw httpError(400, 'This is not a file that can be opened');
+    res.writeHead(200, { 'Content-Type': dir ? 'application/x-tar' : 'application/octet-stream', 'Content-Disposition': 'attachment', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(!dir && { 'Content-Length': row[2] }) });
+    return pipeline(backupOut(arc, row[0], dir), res).catch(() => res.destroy()); // cut short, so the browser doesn't take it for whole
+  }
+  const au = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/(auto|heal)$/);
   if (au && req.method === 'PUT') {
     requireAdmin(req);
-    const b = await readJson(req);
+    const b = await readJson(req), file = au[2] === 'heal' ? HEAL : AUTO;
     const name = JSON.parse(await docker('GET', `/containers/${au[1]}/json`)).Name.replace(/^\//, '');
-    const names = readAuto().filter(n => n !== name);
+    const names = readNames(file).filter(n => n !== name);
     if (b && b.on === true) names.push(name);
-    writeAuto(names);
+    writeJson(file, names);
     return send(200, { names });
   }
   const lg = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/logs$/);
   if (lg && get) {
     requireAdmin(req); // logs can contain secrets
+    const q = query();
+    if (q.follow === '1') return followLogs(lg[1], q.stack === '1', res);
     return send(200, { text: demux(await docker('GET', `/containers/${lg[1]}/logs?stdout=1&stderr=1&timestamps=1&tail=500`, null, true)) });
   }
-  if (url === '/api/space' && (get || req.method === 'POST')) { requireAdmin(req); if (get) return send(200, await space()); const r = await freeSpace(await readJson(req)); did('space'); return send(200, r); }
+  if (url === '/api/space' && (get || req.method === 'POST')) { requireAdmin(req); if (get) return send(200, { ...await space(), clean: readClean() }); const r = await freeSpace(await readJson(req)); did('space'); return send(200, r); }
+  if (req.method === 'PUT' && url === '/api/space/clean') { requireAdmin(req); const c = setClean(await readJson(req)); did('clean', c.on ? String(c.days) : ''); return send(200, c); }
   const sh = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/shell(?:\/([a-f0-9]{32}))?$/);
   if (sh && (req.method === 'POST' || sh[2] && req.method === 'PUT')) {
     requireAdmin(req);
@@ -3512,6 +5211,25 @@ async function handle(req, res) {
     did('file', `${ctName(fl[1])}: ${at}`);
     return send(200, r);
   }
+  if (get && url === '/api/stacks') { requireAdmin(req); return send(200, await foreignStacks()); }
+  const ad = url.match(/^\/api\/stacks\/([^/]+)\/adopt$/);
+  if (ad && req.method === 'POST') { // without "was" it only looks; the file can hold passwords
+    requireAdmin(req);
+    const b = await readJson(req);
+    if (!b || typeof b !== 'object' || b.was !== undefined && typeof b.was !== 'string') throw httpError(400, 'Invalid request');
+    if (b.was === undefined) return send(200, await adoptLook(ad[1]));
+    const r = await adoptStack(ad[1], b.was); did('adopt', ad[1]);
+    await resample();
+    return send(200, r);
+  }
+  const sd = url.match(/^\/api\/stacks\/([^/]+)\/(start|stop|restart)$/);
+  if (sd && req.method === 'POST') {
+    requireAdmin(req);
+    await stackDo(sd[1], sd[2]); did(sd[2], sd[1]);
+    return send(200, { ok: true });
+  }
+  const cc = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/compose$/);
+  if (cc && get) { requireAdmin(req); return send(200, await containerCompose(cc[1])); } // its variables can be passwords
   const st = url.match(/^\/api\/stacks\/([^/]+)$/);
   if (req.method === 'DELETE' && st) {
     requireAdmin(req);
@@ -3526,7 +5244,32 @@ async function handle(req, res) {
     requireAdmin(req);
     const text = STACK.test(st[1]) ? readText(stackFile(st[1])) : null;
     if (text === null) throw httpError(404, 'Homeport does not have the Compose file of this stack: it was installed by something else');
-    return send(200, { compose: text, before: readText(stackFile(st[1], 'compose-before.yaml')) });
+    const env = readText(stackFile(st[1], '.env')) || '', envBefore = readText(stackFile(st[1], '.env-before'));
+    return send(200, { compose: text, before: readText(stackFile(st[1], 'compose-before.yaml')), env: maskEnv(env), envBefore: envBefore === null ? null : maskEnv(envBefore, env), shared: [...envMap(readText(VARS)).keys()] });
+  }
+  // The hidden values, when they are asked for: the text of the box comes back with them written out, and `was` is the
+  // file as it is. It is noted in the activity.
+  const vs = url.match(/^\/api\/stacks\/([^/]+)\/variables$/);
+  if (req.method === 'POST' && (vs || url === '/api/variables/shown')) {
+    requireAdmin(req);
+    if (vs && (!STACK.test(vs[1]) || !fs.existsSync(stackFile(vs[1])))) throw httpError(404, 'Homeport does not have the Compose file of this stack: it was installed by something else');
+    const b = await readJson(req), was = readText(vs ? stackFile(vs[1], '.env') : VARS) || '';
+    const text = unmaskEnv(validEnv(b && b.text), was, vs ? readText(stackFile(vs[1], '.env-before')) : '');
+    did(vs ? 'env-seen' : 'variables-seen', vs ? vs[1] : '');
+    return send(200, { text, was });
+  }
+  if (url === '/api/variables' && (get || req.method === 'PUT')) { // the whole server's; passwords can be among them
+    requireAdmin(req);
+    if (get) { const was = readText(VARS) || ''; return send(200, { text: maskEnv(was), uses: varUses([...envMap(was).keys()], await liveStacks()) }); }
+    const b = await readJson(req);
+    if (!b || typeof b !== 'object' || typeof b.was !== 'string') throw httpError(400, 'Invalid request');
+    const was = readText(VARS) || '', text = unmaskEnv(validEnv(b.text), was);
+    if (b.was !== maskEnv(was)) throw httpError(409, 'The variables were changed meanwhile. Open them again');
+    // one thing at a time: a stack being installed would be made with half of the old values and half of the new
+    if (jobs.some(j => ['queued', 'running'].includes(j.state))) throw httpError(409, 'Something is being installed or changed right now. Save the variables when it is done');
+    const a = envMap(was), z = envMap(text), changed = [...new Set([...a.keys(), ...z.keys()])].filter(k => a.get(k) !== z.get(k));
+    if (text !== was) { writeSafe(VARS_WAS, was, 0o600); writeSafe(VARS, text, 0o600); did('variables'); } // the ones from before: editStack's way back
+    return send(200, { ok: true, stacks: [...new Set(Object.values(varUses(changed, await liveStacks())).flat())].sort() });
   }
   if (get && url === '/api/events') { requireAdmin(req); return send(200, readEvents().slice(-500).reverse()); }
   if (get && url === '/api/sign-in') { requireAdmin(req); return send(200, signInView()); }
@@ -3628,11 +5371,11 @@ if (require.main === module && helper) {
   tick(); setInterval(tick, EVERY);
   setInterval(copyTick, 600e3);
   if (!APP) { // each server looks after its own containers
-    setInterval(autoTick, 60e3); setInterval(backupTick, 60e3); setInterval(() => watchTick().catch(e => console.error('watch failed:', e.message)), 60e3);
+    setInterval(autoTick, 60e3); setInterval(backupTick, 60e3); setInterval(() => lateTick().catch(e => console.error('late backups:', e.message)), 600e3); setInterval(() => cleanTick().catch(e => console.error('clean-up failed:', e.message)), 60e3); setInterval(() => watchTick().catch(e => console.error('watch failed:', e.message)), 60e3);
     hostWay().then(openFront).catch(e => console.error('HTTPS:', e.message)); setInterval(() => lookElsewhere().then(checkDoor).catch(e => console.error('names:', e.message)), 60e3); setTimeout(() => renew(), 60e3); setInterval(() => renew(), 3600e3);
   }
   jobsRunning = true; // nothing from the queue until what was cut off is put back
   ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { totp, codeStep, base32, limits, limitsOf, listDevices, registryOf, LOOKS, OPEN, fileWork, fileIn, filePath, toVolumes, userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { halfMade, ownHelp, totp, codeStep, base32, limits, limitsOf, listDevices, registryOf, LOOKS, OPEN, fileWork, fileIn, filePath, toVolumes, userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, stackPlan, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, envLines, validEnv, maskEnv, unmaskEnv, usedVars, varUses, envFor, imagesOf, movedFiles, MASK_WAS, tarEntry, untar, adoptPlans, findPlans, managerMounts, adoptDiff, unsetVars, sharedOf, withShared, composeOf, yamlOf, hostPath, tagStays, fixedTag, ranOnce, refParts, version, newerOf, tokenUrl, nextPage, retag, autoStep, validPolicy, shownVersions, tagLists, sourceOf, notesLink, notesOf, msgKinds, waiting, weekly, behind, heal, signInTake, drillSpec, drillLeaks, drillVerdict, drillDue, drillRoom, tarPath, backupRoots, backupList, listRows, listIn, backupRow, tarPick, backupOut, putTarget, putBackNow, SELF_JSON, SELFKEY, SFILE, selfKey, selfSeal, selfRead, selfOpen, selfCheck, validSelf, selfKeep, stopTime, overdue, watchRule, lostBackups, logSince, validAlerts, alertChecks, downLetter, justUp, restarted, validClean, cleanDue, oldSpare, logLines, logStamp };
