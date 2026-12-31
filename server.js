@@ -816,7 +816,8 @@ function version(tag) {
 function newerOf(tag, tags, skip) {
   const me = version(tag), top = {}, best = { tag, patch: null, minor: null, major: null }, cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
   if (!me) return null;
-  const no = skip && version(skip), cut = no && no.shape === me.shape ? { major: true, minor: no.n[0] === me.n[0], patch: no.n[0] === me.n[0] && no.n[1] === me.n[1] } : {};
+  const no = skip && tags.includes(skip) && version(skip), // one that is no longer in the list hides nothing
+     cut = no && no.shape === me.shape ? { major: true, minor: no.n[0] === me.n[0], patch: no.n[0] === me.n[0] && no.n[1] === me.n[1] } : {};
   for (const t of tags) {
     const v = version(t);
     if (!v || v.shape !== me.shape || cmp(v.n, me.n) <= 0) continue;
@@ -846,15 +847,17 @@ function nextPage(link, url) {
 }
 // Docker does not pass on a registry's list of tags, so Homeport asks the registry itself, signed in as Docker would be.
 // ponytail: https only, so a registry Docker was told to reach without it gives "cannot tell".
-async function fetchTags({ at, host, repo }) {
-  const { auth } = readRegistries()[at] || {}, basic = auth ? { Authorization: 'Basic ' + auth } : {}, tags = [];
+function registry({ at, host, repo }) {
+  const { auth } = readRegistries()[at] || {}, basic = auth ? { Authorization: 'Basic ' + auth } : {};
   const get = (url, headers) => fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'homeport', ...headers }, signal: AbortSignal.timeout(10e3) });
   // what comes back is somebody else's: no more than 8 MB a page is read
   const json = async r => { const parts = []; let n = 0; for await (const c of r.body) { if ((n += c.length) > 8 << 20) throw new Error('the answer is too long'); parts.push(c); } return JSON.parse(Buffer.concat(parts).toString()); };
-  let headers = {};
-  for (let url = `https://${host}/v2/${repo}/tags/list?n=1000`, page = 0; url && page < 30 && tags.length < 30000; page++) {
-    let r = await get(url, headers);
-    if (r.status === 401 && !page) {
+  let headers;
+  // path: under this repository, or a whole address (a next page). null when the registry does not have it.
+  return async (what, accept) => {
+    const url = new URL(what, `https://${host}/v2/${repo}/`).href, more = accept && { Accept: accept };
+    let r = await get(url, { ...headers, ...more });
+    if (r.status === 401 && !headers) {
       const said = r.headers.get('www-authenticate') || '', ask = tokenUrl(said, repo);
       if (r.body) await r.body.cancel();
       if (ask) {
@@ -863,29 +866,81 @@ async function fetchTags({ at, host, repo }) {
         headers = { Authorization: 'Bearer ' + token };
       } else if (/^basic\s/i.test(said) && auth) headers = basic;
       else throw new Error('it wants a sign-in');
-      r = await get(url, headers);
+      r = await get(url, { ...headers, ...more });
     }
+    if (r.status === 404) { if (r.body) await r.body.cancel(); return null; }
     if (!r.ok) throw new Error(`${host} answered ${r.status}`);
-    const j = await json(r);
-    if (!j || !Array.isArray(j.tags)) throw new Error('no list of tags');
-    tags.push(...j.tags.filter(t => typeof t === 'string' && TAG.test(t)));
-    url = nextPage(r.headers.get('link'), url);
+    return { url, link: r.headers.get('link'), j: await json(r) };
+  };
+}
+async function fetchTags(ask) {
+  const tags = [];
+  for (let url = 'tags/list?n=1000', page = 0; url && page < 30 && tags.length < 30000; page++) {
+    const r = await ask(url);
+    if (!r || !r.j || !Array.isArray(r.j.tags)) throw new Error('no list of tags');
+    tags.push(...r.j.tags.filter(t => typeof t === 'string' && TAG.test(t)));
+    url = nextPage(r.link, r.url);
   }
   return tags;
 }
+// When a tag's image was built, in ms: 0 when the registry no longer has it, NaN when the image does not say (some are
+// built with the date left at 1970).
+async function builtAt(ask, tag) {
+  const KINDS = 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json';
+  const isId = d => typeof d === 'string' && /^sha256:[a-f0-9]{64}$/.test(d);
+  let m = await ask('manifests/' + tag, KINDS);
+  if (m && m.j && Array.isArray(m.j.manifests)) {
+    const one = m.j.manifests.find(x => x && x.platform && x.platform.os === 'linux') || m.j.manifests[0];
+    if (!one || !isId(one.digest)) return NaN;
+    m = await ask('manifests/' + one.digest, KINDS);
+  }
+  if (!m || m.j && m.j.schemaVersion === 1) return 0; // the oldest kind of image, which Docker no longer pulls
+  const id = m.j && m.j.config && m.j.config.digest, c = isId(id) && await ask('blobs/' + id), t = c && c.j ? Date.parse(c.j.created) : NaN;
+  return t > Date.UTC(2013) ? t : NaN; // Docker is from 2013
+}
+// The list without the versions that are only a bigger number: a project that numbered its images another way before, or
+// pushed one under a wrong name, still has those tags (qbittorrent 20.04.1 is from 2021, and older than 5.3.2). So a new
+// first number is believed only when its newest image is not over a year older than `latest`, or than the tag that runs.
+// From a plain number to a year (Heimdall's 2021.11.28, from before it was 2.8.6) it must be as new as `latest`, give or take a
+// month: that is how it looks when a project does go over to years, as SonarQube did.
+// built(tag): builtAt. Asked only when there is such a new first number. A stray with the same first number is not seen.
+const above = (t, tag) => { const v = version(t), me = version(tag); return !!v && v.shape === me.shape && v.n[0] > me.n[0]; };
+async function noStrays(tag, tags, built) {
+  const me = version(tag);
+  for (let i = 0; i < 10; i++) {
+    const top = newerOf(tag, tags).major, v = top && version(top);
+    if (!v || !above(top, tag)) return tags;
+    const year = v.n[0] >= 1900 && me.n[0] < 1900, [t, ...now] = await Promise.all([top, tag, ...tags.includes('latest') ? ['latest'] : []].map(built));
+    if (!(Math.max(...now.filter(x => x)) - t > (year ? 30 : 365) * 86400e3) && !(year && isNaN(t))) return tags;
+    tags = tags.filter(x => !above(x, tag) || version(x).n[0] !== v.n[0]);
+  }
+  return tags.filter(x => !above(x, tag));
+}
 // Asked at most once an hour for each repository (ten minutes when it did not answer). ponytail: in memory, lost at a restart.
-const tagLists = new Map(); // host/repo -> { t, tags, or null when the registry did not give them }
+const tagLists = new Map(), tagKey = p => `${p.host}/${p.repo}:${p.tag}`; // for each tag, as noStrays() looks from it -> { t, tags, or null when the registry did not give them }
+const builtDates = new Map(); // host/repo:tag -> { t, at }, kept a day: a pull is counted by Docker Hub for each one asked
 async function tagsOf(image) {
-  const p = refParts(image), key = p && `${p.host}/${p.repo}`, kept = tagLists.get(key);
+  const p = refParts(image), key = p && tagKey(p), kept = tagLists.get(key);
   if (!p || !version(p.tag) || kept && Date.now() - kept.t < (kept.tags ? 36e5 : 6e5)) return;
-  tagLists.set(key, { t: Date.now(), tags: await fetchTags(p).catch(e => { console.error(`versions of ${key}: ${(e.cause || e).message}`); return null; }) });
+  const ask = registry(p), built = async tag => {
+    const k = tagKey({ ...p, tag }), had = builtDates.get(k);
+    if (had && Date.now() - had.t < 864e5) return had.at;
+    const at = await builtAt(ask, tag);
+    builtDates.set(k, { t: Date.now(), at });
+    return at;
+  };
+  const said = e => console.error(`versions of ${key}: ${(e.cause || e).message}`);
+  let tags = await fetchTags(ask).catch(said) || null, t = Date.now();
+  // without the dates the fixes still come, only a new first number waits, and is asked for again in ten minutes
+  if (tags) tags = await noStrays(p.tag, tags, built).catch(e => { said(e); t -= 30e5; return tags.filter(x => !above(x, p.tag)); });
+  tagLists.set(key, { t, tags });
 }
 // What is known of an image's versions without asking anyone: newerOf() from the last list, { why: 'tag' } when its tag
 // is not a version, { why: 'registry' } when the registry did not give its list, nothing when it was not asked yet.
 function versionOf(image, skip) {
   const p = refParts(image);
   if (!p || !version(p.tag)) return null;
-  const kept = tagLists.get(`${p.host}/${p.repo}`);
+  const kept = tagLists.get(tagKey(p));
   return kept && kept.tags ? newerOf(p.tag, kept.tags, skip) : null;
 }
 // For the page, by container: { tag, to, big } (to: the newest version not skipped, null when it runs it; big: a new major one),
@@ -893,7 +948,7 @@ function versionOf(image, skip) {
 function shownVersions(list, pol) {
   const out = {};
   for (const c of list) {
-    const p = !c.self && refParts(c.image), kept = p && tagLists.get(`${p.host}/${p.repo}`);
+    const p = !c.self && refParts(c.image), kept = p && tagLists.get(tagKey(p));
     if (!p) continue;
     if (!version(p.tag)) out[c.name] = { why: 'tag', tag: p.tag };
     else if (kept && !kept.tags) out[c.name] = { why: 'registry', tag: p.tag };
@@ -5378,4 +5433,4 @@ if (require.main === module && helper) {
   ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { halfMade, ownHelp, totp, codeStep, base32, limits, limitsOf, listDevices, registryOf, LOOKS, OPEN, fileWork, fileIn, filePath, toVolumes, userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, stackPlan, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, envLines, validEnv, maskEnv, unmaskEnv, usedVars, varUses, envFor, imagesOf, movedFiles, MASK_WAS, tarEntry, untar, adoptPlans, findPlans, managerMounts, adoptDiff, unsetVars, sharedOf, withShared, composeOf, yamlOf, hostPath, tagStays, fixedTag, ranOnce, refParts, version, newerOf, tokenUrl, nextPage, retag, autoStep, validPolicy, shownVersions, tagLists, sourceOf, notesLink, notesOf, msgKinds, waiting, weekly, behind, heal, signInTake, drillSpec, drillLeaks, drillVerdict, drillDue, drillRoom, tarPath, backupRoots, backupList, listRows, listIn, backupRow, tarPick, backupOut, putTarget, putBackNow, SELF_JSON, SELFKEY, SFILE, selfKey, selfSeal, selfRead, selfOpen, selfCheck, validSelf, selfKeep, stopTime, overdue, watchRule, lostBackups, logSince, validAlerts, alertChecks, downLetter, justUp, restarted, validClean, cleanDue, oldSpare, logLines, logStamp };
+module.exports = { tagsOf, registry, fetchTags, builtAt, noStrays, halfMade, ownHelp, totp, codeStep, base32, limits, limitsOf, listDevices, registryOf, LOOKS, OPEN, fileWork, fileIn, filePath, toVolumes, userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, stackPlan, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, envLines, validEnv, maskEnv, unmaskEnv, usedVars, varUses, envFor, imagesOf, movedFiles, MASK_WAS, tarEntry, untar, adoptPlans, findPlans, managerMounts, adoptDiff, unsetVars, sharedOf, withShared, composeOf, yamlOf, hostPath, tagStays, fixedTag, ranOnce, refParts, version, newerOf, tokenUrl, nextPage, retag, autoStep, validPolicy, shownVersions, tagLists, sourceOf, notesLink, notesOf, msgKinds, waiting, weekly, behind, heal, signInTake, drillSpec, drillLeaks, drillVerdict, drillDue, drillRoom, tarPath, backupRoots, backupList, listRows, listIn, backupRow, tarPick, backupOut, putTarget, putBackNow, SELF_JSON, SELFKEY, SFILE, selfKey, selfSeal, selfRead, selfOpen, selfCheck, validSelf, selfKeep, stopTime, overdue, watchRule, lostBackups, logSince, validAlerts, alertChecks, downLetter, justUp, restarted, validClean, cleanDue, oldSpare, logLines, logStamp };

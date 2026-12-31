@@ -233,8 +233,8 @@ for (const code of Object.keys(FORMS)) {
   for (const bad of [null, {}, { policy: 'major', delay: 0 }, { policy: 'all' }, { policy: 'all', delay: -1 }, { policy: 'all', delay: 1.5 }, { policy: 'all', delay: '3' }, { policy: 'all', delay: 91 }, { policy: 'all', delay: 0, skip: '../x' }, { policy: 'all', delay: 0, skip: 7 }]) assert(!validPolicy(bad), JSON.stringify(bad));
 
   // what the page is given: from the lists already asked for, nobody is asked here
-  tagLists.set('registry-1.docker.io/library/nginx', { t: Date.now(), tags });
-  tagLists.set('ghcr.io/o/down', { t: Date.now(), tags: null });
+  for (const t of ['1.2.3', '2.0.0']) tagLists.set('registry-1.docker.io/library/nginx:' + t, { t: Date.now(), tags });
+  tagLists.set('ghcr.io/o/down:1.0.0', { t: Date.now(), tags: null });
   const list = [{ name: 'web', image: 'nginx:1.2.3' }, { name: 'held', image: 'nginx:1.2.3' }, { name: 'top', image: 'nginx:2.0.0' }, { name: 'ls', image: 'lscr.io/linuxserver/sonarr:latest' }, { name: 'down', image: 'ghcr.io/o/down:1.0.0' },
     { name: 'new', image: 'ghcr.io/o/unasked:1.0.0' }, { name: 'id', image: 'sha256:' + 'a'.repeat(64) }, { name: 'homeport', image: 'nginx:1.2.3', self: true }];
   assert.deepEqual(shownVersions(list, { held: { policy: 'tell', delay: 0, skip: '2.0.0' } }), {
@@ -1142,5 +1142,35 @@ volumes:
   // what a failed Compose edit leaves: the copy of a container that was here, never started, from before the failure
   const was = [{ Id: 'fbaadc8402ed' + '0'.repeat(52), Name: '/regstack-web-1' }], copy = { Name: '/fbaadc8402ed_regstack-web-1', Created: '2026-12-31T18:11:07.5Z', State: { Status: 'created' } }, then = Date.parse('2026-12-31T18:11:08Z');
   assert.ok(halfMade(copy, was, then) && !halfMade(copy, was, then - 1000) && !halfMade({ ...copy, State: { Status: 'running' } }, was, then) && !halfMade({ ...copy, Name: '/regstack-web-1' }, was, then) && !halfMade({ ...copy, Name: '/aaaaaaaaaaaa_regstack-web-1' }, was, then));
+  // a new first number is believed only when its image is not far older than what there is now
+  (async () => {
+    const { noStrays, newerOf } = require('./server.js'), Y = 365 * 864e5, now = Date.now(), asked = [];
+    const ages = { latest: 0, '5.3.2': 0, '4.3.9': 5, '20.04.1': 5.1, '14.3.9': 5, '6.0.0': 0.1, '9.0.0': NaN }, built = async t => { asked.push(t); return now - ages[t] * Y; };
+    const real = ['4.3.9', '5.3.2', '14.3.9', '20.04.1', 'latest'], to = async (tag, tags, b = built) => newerOf(tag, await noStrays(tag, tags, b)).major;
+    assert.equal(await to('5.3.2', real), null);
+    assert.equal(await to('4.3.9', real), '5.3.2'); // as old as the strays itself: `latest` tells
+    assert.equal(await to('5.3.2', [...real, '6.0.0']), '6.0.0');
+    assert.equal(await to('5.3.2', real.filter(t => t !== 'latest')), null);
+    assert.equal(await to('5.3.2', ['5.3.2', '9.0.0', 'latest']), '9.0.0'); // an image that does not say when
+    assert.equal(await to('5.3.2', real, async t => t === '20.04.1' || t === '14.3.9' ? 0 : now), null); // gone from the registry
+    // a year after plain numbers: from before them, or a project that went over to years
+    const age = o => async t => now - o[t] * Y;
+    assert.equal(await to('2.8.6', ['2.8.6', '2.8.10', '2021.11.28', '2020.1.1', 'latest'], age({ '2.8.6': 0, latest: 0, '2021.11.28': 5, '2020.1.1': 6 })), '2.8.10');
+    assert.equal(await to('2.8.6', ['2.8.6', '2021.11.28', 'latest'], age({ '2.8.6': 0.4, latest: 0, '2021.11.28': 0.5 })), null);
+    assert.equal(await to('2.8.6', ['2.8.6', '2021.11.28', 'latest'], age({ '2.8.6': 0, latest: 0, '2021.11.28': NaN })), null);
+    assert.equal(await to('10.8.1', ['10.8.1', '2026.6.0', 'latest'], age({ '10.8.1': 2, latest: 0, '2026.6.0': 0.02 })), '2026.6.0');
+    assert.equal(newerOf('5.3.2', ['5.3.2', '6.0.0'], '20.04.1').major, '6.0.0'); // a stray that was skipped hides nothing
+    // the registry gives its list but no dates: the fixes stay, a new first number does not come
+    {
+      const { tagsOf, tagLists } = require('./server.js'), real = globalThis.fetch;
+      globalThis.fetch = async u => String(u).includes('/tags/list') ? new Response('{"tags":["5.3.2","5.3.3","14.4.0","latest"]}') : new Response('', { status: 429 });
+      try { await tagsOf('r.example/o/app:5.3.2'); } finally { globalThis.fetch = real; }
+      assert.deepEqual([...tagLists.values()].map(k => k.tags), [['5.3.2', '5.3.3', 'latest']]);
+      assert.ok(Date.now() - [...tagLists.values()][0].t >= 30e5);
+      tagLists.clear();
+    }
+    asked.length = 0; await noStrays('5.3.2', ['5.3.2', '5.4.0', 'latest'], built); assert.deepEqual(asked, []); // nobody is asked for nothing
+    await assert.rejects(noStrays('5.3.2', real, async () => { throw new Error('429'); }));
+  })();
   console.log('ok');
 }
