@@ -392,17 +392,26 @@ dialog { max-height: calc(100vh - 32px); overflow: auto; }
 .chart .axis { display: flex; justify-content: space-between; margin-top: 5px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 4px; }
 
 /* dialogs */
-#askText { margin: 0 0 20px; line-height: 1.5; }
+#askText { margin: 0 0 20px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
 .yamlrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
 .yamlrow .btn { height: 32px; font-size: 13px; }
 textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .updset { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
 .updrow { grid-template-columns: 160px 1fr; }
-#srvList, #bkList, #bkKeys, #webList, #aiList { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
-#srvList li, #bkList li, #bkKeys li, #aiList li { display: flex; align-items: center; gap: 12px; }
-#srvList li div, #bkList li div, #bkKeys li div, #aiList li div { flex: 1; min-width: 0; display: grid; }
+#srvList, #bkList, #bkKeys, #webList, #aiList, #spList, #flList, #rgList, #inList, #evList { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+#srvList li, #bkList li, #bkKeys li, #aiList li, #spList li, #flList li, #rgList li, #inList li, #evList li { display: flex; align-items: center; gap: 12px; }
+#srvList li div, #bkList li div, #bkKeys li div, #aiList li div, #spList li div, #flList li div, #rgList li div, #inList li div, #evList li div { flex: 1; min-width: 0; display: grid; }
 #bkList { max-height: 38vh; overflow: auto; }
-#bkList small, #bkKeys small, #aiList small { color: var(--muted); }
+#bkList small, #bkKeys small, #aiList small, #spList small, #flList small, #rgList small, #inList small, #evList small { color: var(--muted); }
+#spList, #flList { height: min(52vh, 460px); overflow: auto; align-content: start; }
+#spList li, #flList li { min-height: 44px; padding-right: 8px; overflow-wrap: anywhere; }
+#flList svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linejoin: round; }
+#flList .link { text-align: left; text-decoration: none; justify-self: start; }
+#flList .link:hover { text-decoration: underline; }
+#flWay { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 14px; font-size: 14px; overflow-wrap: anywhere; }
+#flWay [aria-current] { color: var(--muted); text-decoration: none; cursor: default; }
+#flText { height: min(58vh, 560px); white-space: pre; overflow: auto; }
+#shBox { height: min(64vh, 640px); padding: 10px; border-radius: 12px; background: #0b0e1a; overflow: hidden; }
 @media (max-width: 520px) { #bkList li { flex-wrap: wrap; } #bkList li div { flex-basis: 100%; } }
 #webList { max-height: 30vh; overflow: auto; }
 #srvList a, #webList a { overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
@@ -416,6 +425,21 @@ textarea.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .updset > b { display: block; margin-bottom: 12px; font-size: 14px; }
 .wallrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 14px; }
 .wallrow .hint { flex: 1 1 200px; }
+#ymText { height: max(240px, calc(100vh - 330px)); white-space: pre; overflow: auto; }
+#ymDiff { max-height: calc(100vh - 330px); min-height: 120px; margin: 0; padding: 10px 0; overflow: auto; border-radius: 12px; background: rgba(0,0,0,.35); font: 13px/1.5 ui-monospace, Consolas, monospace; white-space: pre; }
+#ymDiff > * { display: block; width: max-content; min-width: 100%; padding: 0 12px; text-decoration: none; }
+#ymDiff ins { background: rgba(34,197,94,.22); }
+#ymDiff del { background: rgba(248,113,113,.22); }
+#ymDiff span { color: var(--muted); }
+#instLim { margin: 4px 0 14px; padding: 12px 0; border-block: 1px solid var(--line); }
+#instLim summary { cursor: pointer; }
+#instLim[open] summary { margin-bottom: 12px; }
+#limFound { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+#limFound .btn { max-width: 100%; overflow-wrap: anywhere; white-space: normal; text-align: left; height: auto; min-height: 36px; }
+#twoQr { width: 190px; height: 190px; padding: 14px; border-radius: 12px; background: #fff; fill: #000; stroke: none; }
+#twoKey { overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, Consolas, monospace; color: var(--text); }
+#evList { max-height: 60vh; overflow: auto; }
+#evList:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 dialog.wide { width: min(920px, calc(100vw - 32px)); }
 dialog.mid { width: min(640px, calc(100vw - 32px)); }
 /* the Compose editor takes most of the screen's height, lines unwrapped as YAML needs them */
@@ -447,7 +471,7 @@ dialog input[type=color] { padding: 4px; cursor: pointer; }
 dialog footer { display: flex; gap: 8px; margin-top: 18px; }
 dialog footer .spacer { flex: 1; }
 
-.toast { position: fixed; left: 50%; bottom: 24px; translate: -50% 0; padding: 12px 18px; border-radius: 14px; background: rgba(127,29,29,.92); border: 1px solid rgba(255,255,255,.15); opacity: 0; pointer-events: none; transition: opacity .2s; }
+.toast { position: fixed; inset: auto auto 24px 50%; margin: 0; max-width: calc(100vw - 32px); color: var(--text); translate: -50% 0; padding: 12px 18px; border-radius: 14px; background: rgba(127,29,29,.92); border: 1px solid rgba(255,255,255,.15); opacity: 0; pointer-events: none; transition: opacity .2s; }
 .toast.show { opacity: 1; }
 /* the desktop app: a new version that is ready to install; after "Later" only its button stays */
 #updBar { position: fixed; right: 20px; bottom: 20px; z-index: 6; width: min(400px, calc(100vw - 40px)); padding: 16px; border-radius: var(--r); background: rgba(20,24,42,.94); }
@@ -547,6 +571,7 @@ dialog footer .spacer { flex: 1; }
         <button class="btn ready" id="updAll" hidden></button>
         <button class="btn" id="updBtn">Check for updates</button>
         <button class="btn" id="bkBtn">Backups…</button>
+        <button class="btn" id="spBtn">Space…</button>
         <input type="file" id="restoreFile" accept=".tar,.gz,application/x-tar,application/gzip" hidden>
         <button class="btn primary" id="instBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Install container</button>
       </div>
@@ -605,7 +630,7 @@ dialog footer .spacer { flex: 1; }
   <p class="hint" id="updNote"></p>
   <div><button type="button" class="btn" id="updLater">Later</button><button type="button" class="btn ready" id="updGo"></button></div>
 </div>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" popover="manual"></div>
 
 <dialog id="appDlg" aria-labelledby="appDlgT">
   <form id="appForm">
@@ -698,6 +723,19 @@ dialog footer .spacer { flex: 1; }
       <option value="on-failure">Only after a crash</option>
       <option value="no">Never</option>
     </select></label>
+    <details id="instLim">
+      <summary>Limits and devices</summary>
+      <p class="hint" id="limNote" role="status"></p>
+      <fieldset disabled>
+        <div class="row">
+          <label>Processors, at most<input name="cpus" type="number" min="0" max="1024" step="0.01" placeholder="No limit" autocomplete="off"></label>
+          <label>Memory, at most (MB)<input name="memory" type="number" min="0" step="1" placeholder="No limit" autocomplete="off"></label>
+        </div>
+        <label>Devices<textarea name="devices" rows="2" spellcheck="false"></textarea></label>
+        <div id="limFound"></div>
+        <label class="check" id="limGpu" hidden><input type="checkbox" name="gpu">Use the server's NVIDIA graphics card</label>
+      </fieldset>
+    </details>
     <label class="check" id="autoLabel" hidden><input type="checkbox" name="auto">Keep it up to date by itself (at the update time set in Settings)</label>
     <label class="check" id="tileLabel"><input type="checkbox" name="tile" checked>Add a tile for the first port to the dashboard</label>
     </fieldset>
@@ -749,11 +787,56 @@ dialog footer .spacer { flex: 1; }
   </footer>
 </dialog>
 
+<dialog id="spDlg" class="mid" aria-labelledby="spT">
+  <h2 id="spT">Space</h2>
+  <label id="spSrvL" hidden>Server<select id="spSrv"></select></label>
+  <div class="seg" id="spKind" role="group" aria-label="Show">
+    <button type="button" data-kind="images">Images</button><button type="button" data-kind="volumes">Volumes</button><button type="button" data-kind="networks">Networks</button>
+  </div>
+  <p class="err" id="spErr" role="alert" hidden></p>
+  <p class="hint" id="spNote" role="status" style="margin-top:0"></p>
+  <ul id="spList"></ul>
+  <footer>
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-close>Close</button>
+    <button type="button" class="btn danger" id="spAll" hidden></button>
+  </footer>
+</dialog>
+
+<dialog id="shDlg" class="wide" aria-labelledby="shT" closedby="none">
+  <h2 id="shT"></h2>
+  <div id="shBox"></div>
+  <footer>
+    <small class="hint" style="margin:0">Commands run inside the container. What they change outside the app's folders is lost at its next update.</small>
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-close>Close</button>
+  </footer>
+</dialog>
+
+<dialog id="flDlg" class="wide" aria-labelledby="flT">
+  <h2 id="flT"></h2>
+  <nav id="flWay" aria-label="Folder"></nav>
+  <p class="err" id="flErr" role="alert" hidden></p>
+  <ul id="flList"></ul>
+  <textarea id="flText" aria-label="Text of the file" spellcheck="false" autocomplete="off" hidden></textarea>
+  <p class="hint" id="flNote" role="status" style="margin:10px 0 0"></p>
+  <footer>
+    <button type="button" class="btn" id="flUp">Upload files…</button>
+    <input type="file" id="flFile" multiple hidden>
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-close>Close</button>
+    <button type="button" class="btn" id="flBack" hidden>Back</button>
+    <button type="button" class="btn primary" id="flSave" hidden>Save</button>
+  </footer>
+</dialog>
+
 <dialog id="pwDlg" aria-labelledby="pwDlgT">
   <form id="pwForm" method="dialog">
     <h2 id="pwDlgT">Admin password</h2>
     <p class="err" id="pwErr" role="alert" hidden>Wrong password.</p>
-    <label>Password (ADMIN_PASSWORD on the server)<input name="pw" type="password" required autocomplete="current-password"></label>
+    <p class="hint" id="pwNote" style="margin:0 0 14px" hidden></p>
+    <label><span id="pwL"></span><input name="pw" type="password" required autocomplete="current-password"></label>
+    <label id="pwCode" hidden>Code from your authenticator app<input name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" title="Six digits" autocomplete="one-time-code"></label>
     <footer>
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Cancel</button>
@@ -819,7 +902,7 @@ dialog footer .spacer { flex: 1; }
     </div>
     <div class="updset apponly">
       <b>On each server's own page</b>
-      <small class="hint">HTTPS and names, messages and AI access belong to one server. Open its page in the browser to set them:</small>
+      <small class="hint">HTTPS and names, messages, sign-in and AI access belong to one server. Open its page in the browser to set them:</small>
       <p class="links" id="srvPages"></p>
     </div>
     <div class="updset apponly" id="appUpd" hidden>
@@ -836,6 +919,21 @@ dialog footer .spacer { flex: 1; }
       <b>HTTPS and names</b>
       <small class="hint">Every app at a name of its own, like https://vaultwarden.myhome.duckdns.org, with a certificate browsers accept.</small>
       <div><button type="button" class="btn" id="webBtn">HTTPS and names…</button></div>
+    </div>
+    <div class="updset">
+      <b>Private registries</b>
+      <small class="hint">Sign in to a registry for images that aren't public, or to Docker Hub for more downloads.</small>
+      <div><button type="button" class="btn" id="rgBtn">Registries…</button></div>
+    </div>
+    <div class="updset webonly">
+      <b>Sign-in</b>
+      <small class="hint">A code from your phone beside the password, and a password for those who may only look.</small>
+      <div><button type="button" class="btn" id="inBtn">Sign-in…</button> <button type="button" class="btn" id="outBtn" hidden>Sign out</button></div>
+    </div>
+    <div class="updset">
+      <b>Activity</b>
+      <small class="hint">What was installed, changed or removed, when, and by whom.</small>
+      <div><button type="button" class="btn" id="evBtn">Activity…</button></div>
     </div>
     <div class="updset webonly">
       <b>AI access</b>
@@ -912,6 +1010,7 @@ dialog footer .spacer { flex: 1; }
       <label>Its Homeport's address<input name="url" required maxlength="300" placeholder="http://192.168.1.11:3000" autocomplete="off" spellcheck="false"></label>
     </div>
     <label>Its admin password<input name="password" type="password" required maxlength="500" autocomplete="off"></label>
+    <label id="srvCode" hidden>Code from your authenticator app<input name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" title="Six digits" autocomplete="one-time-code"></label>
     <small class="hint" data-inapp="The password is kept on this computer, encrypted.">The password is kept on this server, in Homeport's data folder. Whoever knows this Homeport's password can manage the servers added here.</small>
     <footer>
       <button type="button" class="btn apponly" id="sshBtn">Install on a Linux server…</button>
@@ -957,6 +1056,82 @@ dialog footer .spacer { flex: 1; }
       <button class="btn primary" id="sshGo">Install</button>
     </footer>
   </form>
+</dialog>
+
+<dialog id="ymDlg" class="wide" aria-labelledby="ymT">
+  <h2 id="ymT"></h2>
+  <p class="err" id="ymErr" role="alert" hidden></p>
+  <textarea id="ymText" aria-label="Compose file" wrap="off" spellcheck="false" autocomplete="off"></textarea>
+  <pre id="ymDiff" tabindex="0" aria-label="Changes" hidden></pre>
+  <p class="hint" id="ymNote" role="status" style="margin:10px 0 0"></p>
+  <footer>
+    <button type="button" class="btn" id="ymWas">Bring back the file from before</button>
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-close>Cancel</button>
+    <button type="button" class="btn" id="ymBack" hidden>Back</button>
+    <button type="button" class="btn primary" id="ymGo">Show the changes</button>
+  </footer>
+</dialog>
+
+<dialog id="rgDlg" class="mid" aria-labelledby="rgT">
+  <form id="rgForm">
+    <h2 id="rgT">Private registries</h2>
+    <ul id="rgList"></ul>
+    <label>Registry<input name="at" required maxlength="200" placeholder="ghcr.io" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <small class="hint">The part of the image name before the first slash. For Docker Hub, docker.io.</small>
+    <div class="row">
+      <label>User name<input name="user" required maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>Password or token<input name="password" type="password" required maxlength="5000" autocomplete="off"></label>
+    </div>
+    <small class="hint">A token that may only read is best. It is kept on the server, in Homeport's data folder, and is not shown again.</small>
+    <p class="err" id="rgErr" role="alert" hidden></p>
+    <footer>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+      <button class="btn primary" id="rgGo">Sign in</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="inDlg" class="mid" aria-labelledby="inT">
+  <h2 id="inT">Sign-in</h2>
+  <p class="err" id="inErr" role="alert" hidden></p>
+  <div class="updset" style="border:0;padding:0">
+    <b>Code from your phone</b>
+    <p class="hint" id="twoState"></p>
+    <button type="button" class="btn" id="twoBtn"></button>
+    <form id="twoForm" hidden>
+      <p class="hint">Scan this with an authenticator app (Aegis, 2FAS, Google Authenticator and others), or type the key into it. Then enter the code it shows.</p>
+      <svg id="twoQr" role="img" aria-label="QR code with the key below"></svg>
+      <p id="twoKey"></p>
+      <p class="hint">Homeports and Homeport apps that manage this server have to be removed there and added again, with a code. In Backup Labs, type the code right after the password. If you lose the phone, delete sign-in.json from Homeport's data folder on the server.</p>
+      <div class="keyrow"><label>Code<input name="code" required inputmode="numeric" pattern="\d{3} ?\d{3}" maxlength="7" title="Six digits" autocomplete="one-time-code"></label><button class="btn primary">Turn on</button></div>
+    </form>
+  </div>
+  <form class="updset" id="lookForm" style="margin-top:18px">
+    <b>Password for looking</b>
+    <p class="hint" id="lookState"></p>
+    <div class="keyrow"><label>New password<input name="password" type="password" required minlength="6" maxlength="200" autocomplete="new-password"></label><button class="btn">Save</button></div>
+    <button type="button" class="btn danger" id="lookOff" hidden>Turn off</button>
+  </form>
+  <div class="updset" id="inSrv" style="margin-top:18px" hidden>
+    <b>Homeports that manage this one</b>
+    <ul id="inList"></ul>
+  </div>
+  <footer>
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-close>Close</button>
+  </footer>
+</dialog>
+
+<dialog id="evDlg" class="mid" aria-labelledby="evT">
+  <h2 id="evT"></h2>
+  <ul id="evList" tabindex="0"></ul>
+  <p class="hint" id="evNone">Nothing yet. What is done from now on is listed here.</p>
+  <footer>
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-close>Close</button>
+  </footer>
 </dialog>
 
 <dialog id="msgDlg" class="mid" aria-labelledby="msgT">
@@ -1091,6 +1266,7 @@ const size = b => b < 1024 ? Math.round(b) + ' B' : b < 1024 ** 2 ? Math.round(b
 
 function toast(msg, ok) {
   const t = $('#toast');
+  t.hidePopover?.(); t.showPopover?.(); // above any window that is open
   t.textContent = msg; t.classList.add('show'); t.classList.toggle('ok', !!ok);
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 4000);
 }
@@ -1255,6 +1431,7 @@ $('#setBtn').onclick = async () => {
   setForm.elements.title.value = cfg.title; setForm.elements.wallpaper.value = cfg.wallpaper;
   setForm.elements.res.value = ctGraph ? 'graph' : 'bars'; setForm.elements.span.value = ctSpan; setForm.elements.span.disabled = !ctGraph;
   await loadAuto(true);
+  $('#outBtn').hidden = !pw.startsWith('hps_') && !(await fetch('api/sign-in/out').then(r => r.json(), () => ({}))).locked;
   $('#wallNote').textContent = T(APP ? 'JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on this computer.' : 'JPEG, PNG, WebP, GIF or AVIF, up to 20 MB. It is kept on the server.');
   $('#setDlg').showModal();
 };
@@ -1349,21 +1526,39 @@ const ICON = {
   open: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5v.01M7 16.5v.01"/>',
+  terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>', folder: '<path d="M3 19V5h6l2 3h10v11z"/>', file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
   backup: '<path d="M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6h8v6"/>',
   move: '<path d="M3 7h13M12 3l4 4-4 4M21 17H8M12 13l-4 4 4 4"/>',
   restart: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', stack:'<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/>', remove: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
 };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
-let view = 'apps', pw = '', ctBusy = false;
+let view = 'apps', pw = sessionStorage.signIn || '', ctBusy = false;
 
-function askPassword(wrong) {
+// two: that Homeport also wants the code of an authenticator app; look: a password that only looks will do.
+function askPassword(wrong, two, look) {
   return new Promise(resolve => {
-    const d = $('#pwDlg'), f = $('#pwForm');
-    f.reset(); $('#pwErr').hidden = !wrong; d.returnValue = '';
-    d.addEventListener('close', () => resolve(d.returnValue === 'ok' ? f.elements.pw.value : null), { once: true });
+    const d = $('#pwDlg'), f = $('#pwForm'), code = f.elements.code;
+    f.reset(); $('#pwErr').textContent = wrong; $('#pwErr').hidden = !wrong; d.returnValue = '';
+    $('#pwDlgT').textContent = T(look ? 'Sign in' : 'Admin password'); $('#pwL').textContent = T(look ? 'Password' : 'Password (ADMIN_PASSWORD on the server)');
+    $('#pwNote').hidden = !look || !two; $('#pwNote').textContent = T('The password that only looks needs no code.');
+    $('#pwCode').hidden = !two; code.required = !!two && !look;
+    d.addEventListener('close', () => resolve(d.returnValue === 'ok' ? f.elements.pw.value + (two ? code.value : '') : null), { once: true });
     d.showModal();
   });
 }
+// Asks for the password. With two-step sign-in, or to see a page that is locked, it is traded for a sign-in that lasts
+// twelve hours in this tab, reloads included. False when the question was closed.
+async function signIn(two, look) {
+  for (let wrong = pw && !pw.startsWith('hps_') ? T('Wrong password.') : ''; ;) {
+    const p = await askPassword(wrong, two, look);
+    if (p === null) return false;
+    if (!two && !look) { pw = p; return true; }
+    const r = await fetch('api/sign-in', { method: 'POST', headers: { Authorization: 'Bearer ' + encodeURIComponent(p) }, body: '{}' }), j = await r.json().catch(() => ({}));
+    if (r.ok) { if (j.token) keepSignIn(j.token); return true; }
+    wrong = T(j.error || 'Wrong password.');
+  }
+}
+const keepSignIn = token => { pw = sessionStorage.signIn = token; };
 
 // The server the page works with: '' is this one, else the id of another Homeport added in Settings. Requests about
 // containers, the store and updates go to it, through this one; tiles, wallpaper and title are always this one's.
@@ -1389,7 +1584,7 @@ function byName(url) {
   try { const u = new URL(url), to = web.at[`${u.hostname}:${u.port || (u.protocol === 'https:' ? 443 : 80)}`]; return to ? to + u.pathname + u.search + u.hash : url; } catch { return url; }
 }
 const srvHost = (id = srv) => id ? new URL(srvOf(id).url).hostname : myHost();
-const at = (path, id = srv) => id && !/^api\/(on|servers|config|status|wallpaper)\b/.test(path) ? path.replace(/^api/, `api/on/${id}/api`) : path;
+const at = (path, id = srv) => id && !/^api\/(on|servers|config|status|wallpaper|sign-in)\b/.test(path) ? path.replace(/^api/, `api/on/${id}/api`) : path;
 // Without an id it asks the server of the open window; an answer that arrives after another was picked there is dropped.
 async function api(path, opts, id) {
   const was = srv, r = await fetch(at(path, id), opts), b = await r.blob();
@@ -1399,18 +1594,20 @@ async function api(path, opts, id) {
 
 // Container changes need the admin password; it is asked once and kept until the page is reloaded.
 async function dockerApi(method, path, body, id) {
+  const r = await adminFetch(method, path, body, id), j = await r.json();
+  if (!r.ok) throw Object.assign(new Error(j.error), { two: j.two });
+  return j;
+}
+async function adminFetch(method, path, body, id, signal) {
   path = at(path, id); // the server picked when it was asked for, whatever happens while the password is typed
   for (;;) {
     const raw = body instanceof Blob; // a file goes as it is
-    const r = await fetch(path, { method, headers: { 'Content-Type': raw ? body.type || 'application/octet-stream' : 'application/json', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: raw ? body : body && JSON.stringify(body) });
+    const r = await fetch(path, { method, signal, headers: { 'Content-Type': raw ? body.type || 'application/octet-stream' : 'application/json', Authorization: 'Bearer ' + encodeURIComponent(pw) }, body: raw ? body : body && JSON.stringify(body) });
     if (r.status === 401) {
-      const p = await askPassword(pw !== '');
-      if (p === null) throw new Error('Cancelled');
-      pw = p; continue;
+      if (!await signIn((await r.json()).two)) throw new Error('Cancelled');
+      continue;
     }
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error);
-    return j;
+    return r;
   }
 }
 
@@ -1822,6 +2019,197 @@ function openLogs(c) {
 $('#logQ').addEventListener('input', showLog);
 $('#logDlg').addEventListener('close', () => clearInterval(logTimer));
 
+const sayWhy = err => err.message === 'Not found' ? T('The Homeport on this server is too old for this. Update it first.') : err.message;
+
+/* space: images, volumes and networks */
+let sp = null; // { srv, kind, data }
+const spSize = list => list.reduce((n, x) => n + Math.max(0, x.size), 0);
+async function loadSpace() {
+  const me = sp;
+  try { const data = await dockerApi('GET', 'api/space', undefined, me.srv); if (sp !== me) return; me.data = data; showSpace(); }
+  catch (err) { if (sp !== me) return; if (err.message === 'Cancelled') return $('#spDlg').close(); $('#spNote').textContent = ''; spFail(sayWhy(err)); }
+}
+const spFail = text => { $('#spErr').textContent = text; $('#spErr').hidden = !text; };
+function openSpace(id) {
+  const kind = sp ? sp.kind : 'images';
+  sp = { srv: id, kind, data: null };
+  $('#spSrvL').hidden = !several();
+  $('#spSrv').replaceChildren(...everyone().map(s => new Option(srvName(s), s, false, s === id)));
+  spFail(''); showSpace(); if (!$('#spDlg').open) $('#spDlg').showModal();
+  loadSpace();
+}
+function showSpace() {
+  const { kind, data, srv } = sp;
+  $('#spKind').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.kind === kind));
+  $('#spAll').hidden = true;
+  if (!data) { $('#spList').replaceChildren(); $('#spNote').textContent = T('Loading…'); return; }
+  const list = data[kind].slice().sort((a, b) => !!a.used.length - !!b.used.length || (b.size || 0) - (a.size || 0) || a.name.localeCompare(b.name)), n = list.length;
+  $('#spNote').textContent = kind === 'images' ? TN(n, '{n} image, up to {size}.', '{n} images, up to {size} together: they share some of their parts.', { size: size(spSize(list)) })
+    : kind === 'volumes' ? TN(n, '{n} volume, {size}.', '{n} volumes, {size} together.', { size: size(spSize(list)) }) + ' ' + T('They hold the data of your apps and stay when an app is removed, so they are deleted only one at a time.')
+    : TN(n, '{n} network.', '{n} networks.') + ' ' + T('Docker\'s own are not listed.');
+  const day = t => new Date(t).toLocaleDateString(LOCALE, { dateStyle: 'medium' });
+  const about = x => [x.size >= 0 && size(x.size), x.driver, x.used.length ? T('used by {names}', { names: x.used.join(', ') })
+    : x.kept ? T('holds files an app kept inside its container') : x.saved && x.saved.length ? T('the backups of {names} were made with it', { names: x.saved.join(', ') }) : x.made ? T('made on this server') : T('unused'),
+    x.old && !x.used.length && T('an older version'), !x.used.length && x.stack && T('stack {stack}', { stack: x.stack }), !x.used.length && x.t > 0 && T('from {date}', { date: day(x.t) })].filter(Boolean).join(' · ');
+  const drop = async (body, text) => {
+    if (!await ask(text, T('Delete'), true)) return;
+    const { left } = await dockerApi('POST', 'api/space', body, srv);
+    spFail(left.join('\n')); if (!left.length) toast(T('Deleted.'), true);
+    await loadSpace();
+  };
+  const why = x => kind === 'volumes' ? T('Delete the volume {name}? The files in it are gone for good; Homeport makes no copy of them first.', x)
+    : kind === 'networks' ? T('Delete the network {name}?', x)
+    : x.kept ? T('Delete the image {name}? The files an app kept inside its container are in it, and are gone for good.', x)
+    : x.saved.length ? T('Delete the image {name}? The backups of {names} were made with it. Restoring one downloads it again, which fails if it is no longer published.', { name: x.name, names: x.saved.join(', ') })
+    : x.made ? T('Delete the image {name}? It was made on this server, so it can\'t be downloaded again.', x)
+    : T('Delete the image {name}? An app that needs it later downloads it again.', x);
+  const row = listRow(e => { if (e.message !== 'Cancelled') spFail(e.message); });
+  $('#spList').replaceChildren(...list.map(x => row(x.name, about(x), ...x.used.length ? [] : [[T('Delete'), () => drop(kind === 'volumes' ? { volume: x.id } : { [kind]: [x.id] }, why(x)), 'danger']])));
+  const spare = kind === 'volumes' ? [] : list.filter(x => x.spare), all = $('#spAll');
+  all.hidden = !spare.length; all.textContent = T('Delete all unused ({n})', { n: spare.length });
+  all.onclick = async () => {
+    const names = [...new Set(spare.map(x => x.name))].join('\n');
+    all.disabled = true;
+    try { await drop({ [kind]: spare.map(x => x.id) }, (kind === 'images' ? T('Delete these images? That frees up to {size}. An app that needs one later downloads it again.', { size: size(spSize(spare)) }) : T('Delete these networks? No container is on them.')) + '\n\n' + names); }
+    catch (e) { if (e.message !== 'Cancelled') spFail(e.message); }
+    all.disabled = false;
+  };
+}
+$('#spKind').onclick = e => { const b = e.target.closest('button'); if (b) { sp.kind = b.dataset.kind; spFail(''); showSpace(); } };
+$('#spSrv').onchange = e => openSpace(e.target.value);
+$('#spBtn').onclick = () => openSpace(sids()[0]);
+
+/* terminal */
+async function openShell(c) {
+  const dlg = $('#shDlg'), box = $('#shBox'), stop = new AbortController(), path = `api/containers/${c.id}/shell`;
+  let term, eye;
+  $('#shT').textContent = T('Terminal · {name}', { name: c.name }); box.replaceChildren(); dlg.showModal();
+  dlg.addEventListener('close', () => { stop.abort(); if (eye) eye.disconnect(); if (term) term.dispose(); }, { once: true });
+  try {
+    if (!$('#xtermCss')) document.head.append(Object.assign(document.createElement('link'), { id: 'xtermCss', rel: 'stylesheet', href: 'xterm/xterm.css' }));
+    const [{ Terminal }, { FitAddon }] = await Promise.all([import('./xterm/xterm.mjs'), import('./xterm/addon-fit.mjs')]);
+    const r = await adminFetch('POST', path, undefined, c.srv, stop.signal);
+    if (!r.ok) throw new Error((await r.json()).error);
+    if (stop.signal.aborted) return;
+    const from = r.body.getReader();
+    let got = new Uint8Array(0);
+    while (!got.includes(10)) { const { value, done } = await from.read(); if (done) throw new Error(T('The terminal has ended.')); got = new Uint8Array([...got, ...value]); }
+    const nl = got.indexOf(10), mine = path + '/' + new TextDecoder().decode(got.subarray(0, nl)), lost = err => { if (!stop.signal.aborted) toast(err.message); };
+    term = new Terminal({ fontFamily: 'Consolas, "DejaVu Sans Mono", Menlo, monospace', fontSize: 14, cursorBlink: true, theme: { background: '#0b0e1a' } });
+    const fit = new FitAddon();
+    term.loadAddon(fit); term.open(box);
+    // one request at a time, so what is typed arrives in its order
+    let typed = '', busy = false;
+    term.onData(async d => {
+      typed += d;
+      if (busy) return;
+      busy = true;
+      try { while (typed) { const part = typed.slice(0, 2e5); typed = typed.slice(2e5); await dockerApi('POST', mine, new Blob([part]), c.srv); } } catch (err) { typed = ''; lost(err); }
+      busy = false;
+    });
+    // Ctrl+V pastes, and Ctrl+C copies when something is selected
+    term.attachCustomKeyEventHandler(e => !(e.ctrlKey && !e.altKey && !e.shiftKey && (e.code === 'KeyV' || e.code === 'KeyC' && term.hasSelection())));
+    term.onResize(({ cols, rows }) => dockerApi('PUT', `${mine}?cols=${cols}&rows=${rows}`, undefined, c.srv).catch(lost));
+    eye = new ResizeObserver(() => fit.fit()); eye.observe(box);
+    term.write(got.subarray(nl + 1)); term.focus();
+    for (;;) { const { value, done } = await from.read(); if (done) break; term.write(value); }
+    term.write('\r\n' + T('The terminal has ended.')); term.options.disableStdin = true; dlg.querySelector('[data-close]').focus();
+  } catch (err) {
+    if (stop.signal.aborted) return;
+    dlg.close();
+    if (err.message !== 'Cancelled') toast(sayWhy(err));
+  }
+}
+
+/* an app's files */
+let fl = null; // { c, path, list, ro, edit: { path, text, t, crlf } }
+const flUrl = (kind, q = {}, me = fl) => `api/containers/${me.c.id}/${kind}?` + new URLSearchParams(q);
+const flFail = err => { if (err && err.message === 'Cancelled') return; $('#flErr').textContent = err ? sayWhy(err) : ''; $('#flErr').hidden = !err; };
+const flDirty = () => !!fl.edit && $('#flText').value !== fl.edit.text;
+const flLeave = async () => !flDirty() || await ask(T('Close the file without saving your changes?'), T('Don\'t save'), true);
+function openFiles(c) {
+  fl = { c, path: '', list: [], edit: null };
+  $('#flT').textContent = T('Files · {name}', { name: c.name });
+  $('#flDlg').showModal(); goFolder('');
+}
+async function goFolder(path) {
+  const me = fl;
+  me.want = path; me.edit = null; flFail(); $('#flNote').textContent = T('Loading…');
+  try {
+    const r = await dockerApi('GET', flUrl('files', path && { path }), undefined, me.c.srv);
+    if (fl === me && me.want === path && !me.edit) { Object.assign(me, r, { path, ro: !path || r.ro, more: r.more }); showFiles(); }
+  } catch (err) { if (fl !== me) return; if (err.message === 'Cancelled' && !me.path) return $('#flDlg').close(); showFiles(); flFail(err); }
+}
+function showFiles() {
+  const { c, path, list, ro, more, edit } = fl, open = edit ? edit.path : path;
+  const step = (text, to) => { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: text }); b.onclick = async () => { if (await flLeave()) goFolder(to); }; return b; };
+  // the folder the app was given is one step, however deep it is
+  const root = (fl.roots ||= path ? [] : list.map(x => x.name)).filter(r => open === r || open.startsWith(r + '/')).sort((a, b) => b.length - a.length)[0] || '';
+  const way = [step(T('Folders of the app'), '')];
+  if (open) { way.push(step(root, root)); open.slice(root.length + 1).split('/').filter(Boolean).reduce((up, name) => { way.push(step(name, up + '/' + name)); return up + '/' + name; }, root); }
+  way.at(-1).disabled = true; way.at(-1).setAttribute('aria-current', 'page');
+  $('#flWay').replaceChildren(...way.flatMap((b, i) => i ? ['›', b] : [b]));
+  $('#flList').hidden = !!edit; $('#flText').hidden = !edit; $('#flBack').hidden = !edit; $('#flSave').hidden = !edit || edit.ro;
+  $('#flUp').hidden = !!edit || ro;
+  $('#flNote').textContent = edit ? (edit.ro ? T('The app can only read this folder, so it can\'t be changed here.') : T('Most apps read their settings when they start: restart {name} after a change.', { name: c.name }))
+    : !path ? (list.length ? T('What is elsewhere in the container comes with the app and is replaced at its next update.') : T('This app was given no folders, so everything in it is replaced at its next update.'))
+    : !list.length ? T('This folder is empty.') : more ? T('Only the first {n} are shown.', { n: list.length }) : '';
+  if (edit) return;
+  const row = listRow(flFail), full = x => path ? path + '/' + x.name : x.name;
+  $('#flList').replaceChildren(...list.slice().sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name, undefined, { numeric: true })).map(x => {
+    const small = [!x.dir && size(x.size), x.t > 0 && new Date(x.t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · ');
+    const li = row(x.name, x.dir || x.file ? small : T('Not a file that can be opened'), ...x.dir || x.file ? [[T('Save a copy'), () => takeFile(full(x), x.dir)]] : []);
+    li.insertAdjacentHTML('afterbegin', svg(x.dir ? 'folder' : 'file'));
+    if (x.dir || x.file) { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: x.name }); b.onclick = () => x.dir ? goFolder(full(x)) : editFile(full(x)); li.querySelector('b').replaceChildren(b); }
+    return li;
+  }));
+  $('#flList').scrollTop = 0;
+}
+async function editFile(path) {
+  const me = fl;
+  me.want = path; flFail(); $('#flNote').textContent = T('Loading…');
+  try {
+    const { text, t } = await dockerApi('GET', flUrl('file', { path, text: 1 }), undefined, me.c.srv);
+    if (fl !== me || me.want !== path) return;
+    $('#flText').value = text; $('#flText').readOnly = !!(me.path ? me.ro : me.list.find(x => x.name === path).ro);
+    me.edit = { path, t, text: $('#flText').value, crlf: text.includes('\r\n'), ro: $('#flText').readOnly }; // a text box keeps only \n
+    showFiles(); $('#flText').focus(); $('#flText').setSelectionRange(0, 0); $('#flText').scrollTop = 0;
+  } catch (err) { if (fl === me && me.want === path) { showFiles(); flFail(err); } }
+}
+// ponytail: the browser holds the whole file until it is saved, as with the backups
+async function takeFile(path, dir) {
+  flFail();
+  const r = await adminFetch('GET', flUrl('file', { path }), undefined, fl.c.srv);
+  if (!r.ok) throw new Error((await r.json()).error);
+  saveAs(await r.blob(), path.split('/').pop() + (dir ? '.tar' : ''));
+}
+$('#flSave').onclick = async e => {
+  const me = fl, { path, t, crlf } = me.edit, text = $('#flText').value;
+  e.target.disabled = true; flFail();
+  try {
+    const r = await dockerApi('PUT', flUrl('file', { path, was: t }), new Blob([crlf ? text.replace(/\n/g, '\r\n') : text]), me.c.srv);
+    if (fl === me && me.edit) Object.assign(me.edit, { t: r.t, text });
+    $('#flNote').textContent = T('Saved.') + ' ' + T('Most apps read their settings when they start: restart {name} after a change.', { name: me.c.name });
+  } catch (err) { flFail(err); }
+  e.target.disabled = false;
+};
+$('#flUp').onclick = () => $('#flFile').click();
+$('#flFile').onchange = async e => {
+  const me = fl, dir = me.path, files = [...e.target.files], have = new Set(me.list.map(x => x.name));
+  e.target.value = ''; $('#flUp').disabled = true; flFail();
+  let bad;
+  for (const f of files) {
+    if (have.has(f.name) && !await ask(T('{name} is already in this folder. Replace it?', { name: f.name }), T('Replace'), true)) continue;
+    $('#flNote').textContent = T('Uploading {name}…', { name: f.name });
+    try { await dockerApi('PUT', flUrl('file', { path: dir + '/' + f.name, was: have.has(f.name) ? 'any' : '' }, me), f, me.c.srv); } catch (err) { bad = err; break; }
+  }
+  $('#flUp').disabled = false;
+  if (fl === me && me.path === dir && !me.edit) { await goFolder(dir); if (bad) flFail(bad); } else if (bad) toast(bad.message);
+};
+$('#flBack').onclick = async () => { if (await flLeave()) goFolder(fl.path); };
+$('#flDlg [data-close]').onclick = async () => { if (await flLeave()) $('#flDlg').close(); };
+$('#flDlg').addEventListener('cancel', async e => { if (e.target !== $('#flDlg') || !flDirty()) return; e.preventDefault(); if (await flLeave()) $('#flDlg').close(); });
+
 // Each server is asked on its own, and shown as soon as it answers: a slow one doesn't hold back the rest.
 function pollContainers() {
   if (view !== 'containers' && view !== 'topo') return;
@@ -1862,17 +2250,19 @@ ctList.addEventListener('click', async e => {
   }
   if (act === 'logs') return openLogs(c);
   if (act === 'backup') return openBackups(c);
+  if (act === 'shell') return openShell(c);
+  if (act === 'files') return openFiles(c);
   if (act === 'charts') {
     if (row.panel) { row.panel[0].parentNode.remove(); row.panel = null; }
     else {
       row.panel = [chartEl('CPU', '#8b9cff'), chartEl('Memory', '#f472b6'), chartEl('Download', '#34d399'), chartEl('Upload', '#22d3ee')];
       const box = document.createElement('div'); box.className = 'charts';
       const tech = document.createElement('p'); tech.className = 'tech';
-      const bk = document.createElement('button'); bk.type = 'button'; bk.className = 'btn'; bk.dataset.act = 'backup';
       const c = cts.get(row.dataset.id);
-      bk.textContent = T('Backups…'); bk.hidden = c.self;
+      const more = document.createElement('div'); more.className = 'links'; more.hidden = c.self;
+      more.append(...[['shell', T('Terminal…')], ['files', T('Files…')], ['backup', T('Backups…')]].map(([act, textContent]) => { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent }); b.dataset.act = act; return b; }));
       tech.textContent = T('Image {image}', { image: c.image }) + ` · ${c.status}` + (c.stack ? ' · ' + T('stack {stack}', { stack: c.stack }) : '') + ` · id ${c.id.slice(0, 12)}`;
-      box.append(tech, bk, ...row.panel); row.append(box);
+      box.append(tech, more, ...row.panel); row.append(box);
       pollHistory();
     }
     btn.setAttribute('aria-expanded', !!row.panel);
@@ -2006,6 +2396,7 @@ const PAIRS = [
   { name: 'ports', sep: ':', last: true, num: true, title: 'Ports: how you open it', help: 'Type the port the app uses (its page says which); you open it at this server\'s address and the port on the left.', l: 'On the server', r: 'In the app', pl: '8080', pr: '80', add: 'Add a port' },
   { name: 'volumes', sep: ':', title: 'Folders: where it keeps its files', help: 'A folder on the server, and where the app sees it. Files kept here stay when the app is updated or reinstalled.', l: 'Folder on the server', r: 'Folder in the app', pl: '/srv/myapp', pr: '/config', add: 'Add a folder' },
   { name: 'env', sep: '=', keepEmpty: true, title: 'Options', help: 'Settings the app reads when it starts, as its documentation names them.', l: 'Name', r: 'Value', pl: 'TZ', pr: 'Europe/Bucharest', add: 'Add an option' },
+  { name: 'devices', sep: ':', title: 'Devices', help: 'Something plugged into the server that the app works with, like a Zigbee stick or a graphics chip.', l: 'On the server', r: 'In the app', pl: '/dev/ttyUSB0', pr: '/dev/ttyUSB0', add: 'Add a device' },
 ];
 for (const p of PAIRS) {
   const ta = instForm.elements[p.name], box = document.createElement('div');
@@ -2037,6 +2428,7 @@ for (const p of PAIRS) {
   };
   rows.addEventListener('input', sync);
   addBtn.onclick = () => add().querySelector('input').focus();
+  p.add = (a, b) => { const last = rows.lastElementChild; if (last && ![...last.querySelectorAll('input')].some(i => i.value)) last.remove(); add(a, b); sync(); };
   p.load = () => {
     rows.replaceChildren();
     for (const line of ta.value.split('\n').map(v => v.trim()).filter(Boolean)) {
@@ -2047,11 +2439,33 @@ for (const p of PAIRS) {
   };
 }
 
+// What the app may use of the server, asked about only when this part is opened: the server looks at what is plugged in.
+const lim = $('#instLim'), limSet = lim.querySelector('fieldset');
+lim.addEventListener('toggle', async () => {
+  if (!lim.open || !limSet.disabled) return;
+  const box = $('#limFound'), note = $('#limNote'), f = instForm.elements;
+  box.replaceChildren(); note.textContent = T('Looking at what the server has…');
+  let d = { list: [] };
+  try { d = await dockerApi('GET', 'api/devices'); note.textContent = ''; }
+  catch (e) {
+    if (e.message === 'Cancelled') { lim.open = false; return; }
+    if (e.message === 'Not found') { note.textContent = T('The Homeport on this server is too old for this. Update it first.'); return; }
+    note.textContent = e.message; // the limits can be set all the same
+  }
+  limSet.disabled = false;
+  $('#limGpu').hidden = !d.nvidia && !f.gpu.checked;
+  box.replaceChildren(...d.list.map(x => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: '+ ' + (x.kind === 'gpu' ? T('Graphics chip (Intel or AMD)') : x.kind === 'usb' ? T('Everything on USB') : x.name) });
+    b.onclick = () => { if (!f.devices.value.split('\n').some(l => l.startsWith(x.at + ':'))) PAIRS.find(p => p.name === 'devices').add(x.at, x.to); };
+    return b;
+  }));
+});
+
 // One form for both installing (no id) and changing an existing container (id + its current settings).
 async function openInstall(s, id = null, on = home()) {
   const f = instForm.elements;
   editId = id; storeApp = null;
-  instForm.reset(); filled = ''; pickServer(instForm, on, !!id); setMode('one');
+  instForm.reset(); filled = ''; lim.open = false; limSet.disabled = true; pickServer(instForm, on, !!id); setMode('one');
   instForm.querySelector('.modes').hidden = !!id; $('#tileLabel').hidden = !!id; f.cname.disabled = !!id;
   $('#instDlgT').textContent = id ? T('Settings · {name}', { name: s.name }) : T('Install container');
   $('#instGo').textContent = T(id ? 'Save and restart' : 'Install');
@@ -2062,13 +2476,15 @@ async function openInstall(s, id = null, on = home()) {
   if (s) {
     f.image.value = s.image; f.cname.value = s.name; f.restart.value = s.restart;
     f.ports.value = s.ports.join('\n'); f.volumes.value = s.volumes.join('\n'); f.env.value = s.env.join('\n');
-  }
+    f.cpus.value = s.cpus || ''; f.memory.value = s.memory || ''; f.devices.value = (s.devices || []).join('\n'); f.gpu.checked = !!s.gpu;
+  } else f.devices.value = '';
   for (const p of PAIRS) p.load();
   $('#imgHint').hidden = !!id;
   $('#autoLabel').hidden = !id;
   if (id) f.auto.checked = of(on).names.includes(s.name);
   $('#imgHint').textContent = T('Type it and leave the box: Homeport downloads the app and fills in its ports and folders.');
   $('#instDlg').showModal();
+  if (s && (s.cpus || s.memory || s.gpu || (s.devices || []).length)) lim.open = true;
   await loadNetworks(s ? s.network : 'bridge');
   f.ip.value = s ? s.ip : '';
 }
@@ -2091,7 +2507,7 @@ async function freeOn(form, id) {
 for (const d of ['#instDlg', '#appDlgS']) $(d).addEventListener('close', () => { if (!$('#instDlg').open && !$('#appDlgS').open) srv = home(); });
 instForm.querySelector('.srvpick select').addEventListener('change', async e => {
   const f = instForm.elements;
-  srv = e.target.value; freeOn(instForm, srv);
+  srv = e.target.value; freeOn(instForm, srv); lim.open = false; limSet.disabled = true; // the other one has its own devices
   // ports and folders filled in for the other server: its busy ports and its data folder are its own
   if (filled && filled === f.ports.value + '\n' + f.volumes.value) { f.ports.value = f.volumes.value = ''; for (const p of PAIRS) p.load(); f.image.dispatchEvent(new Event('change')); }
   await loadNetworks('bridge');
@@ -2574,9 +2990,9 @@ function renderJobs(list) {
       jobEls.set(j.key, li);
     }
     if (box.children[i] !== li) box.insertBefore(li, box.children[i] || null);
-    const pre = j.kind === 'update' && j.step === 'backup', up = j.kind === 'update', mv = j.kind === 'move', bk = j.kind === 'backup', rs = j.kind === 'restore';
+    const pre = j.kind === 'update' && j.step === 'backup', up = j.kind === 'update', ed = j.kind === 'edit', mv = j.kind === 'move', bk = j.kind === 'backup', rs = j.kind === 'restore';
     li.querySelector('b').textContent = j.name + (several() && !mv ? ' · ' + srvName(j.srv) : '');
-    li.querySelector('small').textContent = pre && j.copied ? T('Backing it up before the update: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'running' ? T(j.step === 'pack' ? 'Compressing the backup; the app runs again' : j.step === 'read' ? 'Checking the backup file…' : bk ? 'Backing up: {size}' : 'Restoring: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'done' ? [T(bk ? 'Backed up' : 'Restored'), j.ports && j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ')
+    li.querySelector('small').textContent = up && j.state === 'running' && j.step === 'check' ? T('Checking that it works…') : up && j.state === 'running' && j.step === 'back' ? T('It does not work. Going back to the version from before…') : ed && j.state === 'done' ? T('Changed') : ed && j.state === 'running' && !j.total ? T('Saving…') : pre && j.copied ? T('Backing it up before the update: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'running' ? T(j.step === 'pack' ? 'Compressing the backup; the app runs again' : j.step === 'read' ? 'Checking the backup file…' : bk ? 'Backing up: {size}' : 'Restoring: {size}', { size: size(j.copied) }) : (bk || rs) && j.state === 'done' ? [T(bk ? 'Backed up' : 'Restored'), j.ports && j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ')
       : mv && j.state === 'running' ? T({ copy: 'Copying its files: {size}', start: 'Starting it there…', undo: 'Putting it back…' }[j.step] || 'Getting the other server ready…', { size: size(j.copied) })
       : mv && j.state === 'done' ? [T('Moved'), j.ports.length && T('new ports: {ports}', { ports: j.ports.join(', ') }), j.note].filter(Boolean).join(' · ') : j.state === 'queued' ? T('Waiting') : j.state === 'done' ? T(up ? 'Updated' : 'Installed') : j.state === 'failed' ? T('Failed')
       : j.total ? T('Downloading {pct}% ({done} of {total})', { pct: Math.floor(j.done / j.total * 100), done: size(j.done), total: size(j.total) }) : T(up ? 'Updating…' : 'Installing…');
@@ -2604,13 +3020,14 @@ function renderJobs(list) {
       load(); stale(); pollContainers();
     }
     else if (was && was !== j.state && j.state === 'done' && up) { const c = of(j.srv).list.find(c => c.name === j.name); if (c) of(j.srv).upd[c.image] = false; toast(T('{name} updated.', { name: j.name }), true); stale(); pollContainers(); }
+    else if (was && was !== j.state && ed && j.state !== 'running') { toast(j.state === 'done' ? T('{name} runs with the new file.', { name: j.name }) : T('{name} was not changed: {error}', { name: j.name, error: j.error.split('\n')[0] }), j.state === 'done'); stale(); pollContainers(); }
     else if (was && was !== j.state && j.state === 'done') {
       toast(T('{name} is installed.', { name: j.name }) + (j.url ? ' ' + T('Its tile is on the Apps page; it opens at {url}', { url: j.url }) : '') + (j.moved ? ' ' + T('(a port it wanted was busy, so it got a free one).') : ''), true);
       load(); stale(); pollContainers();
       if (j.srv) setTimeout(load, 3000); // this Homeport hears of the other server's address a moment later
       if (view === 'store') refreshHave();
     }
-    if (was && was !== j.state && j.state === 'failed' && !mv) toast(T(up ? '{name} could not be updated: {error}' : '{name} could not be installed: {error}', { name: j.name, error: j.error.split('\n')[0] }));
+    if (was && was !== j.state && j.state === 'failed' && !mv && !ed) toast(T(up ? '{name} could not be updated: {error}' : '{name} could not be installed: {error}', { name: j.name, error: j.error.split('\n')[0] }));
   });
 }
 $('#jobsClear').onclick = async () => { try { await Promise.all(queues().filter(id => ((jobsOf[id] || {}).list || []).length).map(id => dockerApi('DELETE', 'api/jobs', undefined, id))); } catch (err) { if (err.message !== 'Cancelled') toast(err.message); } pollJobs(); };
@@ -2652,6 +3069,7 @@ instForm.addEventListener('submit', async e => {
   const stack = !$('#instStack').disabled;
   const body = stack ? { name: f.stack.value.trim(), compose: f.compose.value, network: f.network.value, ...(storeApp && { store: storeApp.text }), ...(storeApp && storeApp.main ? { main: storeApp.main } : {}) }
     : { image: f.image.value.trim(), ports: rows(f.ports.value), volumes: rows(f.volumes.value), env: rows(f.env.value), network: f.network.value, restart: f.restart.value };
+  if (!stack && !limSet.disabled) Object.assign(body, { cpus: +f.cpus.value, memory: +f.memory.value, devices: rows(f.devices.value), gpu: f.gpu.checked });
   if (!f.ip.disabled && f.ip.value.trim()) body.ip = f.ip.value.trim();
   if (!stack && !editId && f.cname.value.trim()) body.name = f.cname.value.trim();
   const go = $('#instGo'), err = $('#instErr'), label = go.textContent;
@@ -2737,6 +3155,9 @@ const ctItems = c => {
     { label: T(on ? 'Stop' : 'Start'), icon: on ? 'stop' : 'start', run: () => ctDo(c, on ? 'stop' : 'start') },
     on && { label: T('Restart'), icon: 'restart', run: () => ctDo(c, 'restart') },
     { label: T('Logs'), icon: 'logs', run: () => openLogs(c) },
+    on && !c.self && { label: T('Terminal…'), icon: 'terminal', run: () => openShell(c) },
+    !c.self && { label: T('Files…'), icon: 'folder', run: () => openFiles(c) },
+    c.file && { label: T('Edit the Compose file…'), icon: 'edit', run: () => openCompose(c) },
     c.before && { label: T('Go back to before the update…'), icon: 'restart', run: () => goBack(c) },
     !c.self && { label: T('Backups…'), icon: 'backup', run: () => openBackups(c) },
     several() && !c.self && { label: T('Move to another server…'), icon: 'move', run: () => openMove(c) },
@@ -3093,8 +3514,11 @@ async function restoreBackup(b) {
 async function saveBackup(b) {
   const r = await api(`api/backups/${b.key}/${b.file}`, { headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } }, b.srv);
   if (!r.ok) throw new Error((await r.json()).error);
+  saveAs(await r.blob(), `${b.name}-${b.file}`);
+}
+function saveAs(blob, name) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(await r.blob()); a.download = `${b.name}-${b.file}`;
+  a.href = URL.createObjectURL(blob); a.download = name;
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
 }
 const bkPlan = () => {
@@ -3155,6 +3579,149 @@ const msgSave = async url => {
 };
 msgForm.addEventListener('submit', e => { e.preventDefault(); msgSave(msgUrl.value.trim()); });
 $('#msgOff').onclick = () => msgSave('');
+
+/* a stack's Compose file, its changes shown before they are made */
+let ym = null; // { c, was, before }
+// The lines of two texts, in order: [' ', line], ['-', line], ['+', line].
+function diff(a, b) {
+  const x = a.split('\n'), y = b.split('\n'), head = [], tail = [];
+  while (x.length && y.length && x[0] === y[0]) { head.push([' ', x.shift()]); y.shift(); }
+  while (x.length && y.length && x.at(-1) === y.at(-1)) { tail.unshift([' ', x.pop()]); y.pop(); }
+  const n = y.length + 1, len = new Uint32Array((x.length + 1) * n), out = [];
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) len[i * n + j] = x[i] === y[j] ? len[(i + 1) * n + j + 1] + 1 : Math.max(len[(i + 1) * n + j], len[i * n + j + 1]);
+  for (let i = 0, j = 0; i < x.length || j < y.length;) {
+    if (i < x.length && j < y.length && x[i] === y[j]) { out.push([' ', x[i++]]); j++; }
+    else if (j >= y.length || i < x.length && len[(i + 1) * n + j] >= len[i * n + j + 1]) out.push(['-', x[i++]]);
+    else out.push(['+', y[j++]]);
+  }
+  return [...head, ...out, ...tail];
+}
+const ymSay = e => { $('#ymErr').textContent = e || ''; $('#ymErr').hidden = !e; };
+function ymShow(changes) {
+  $('#ymText').hidden = $('#ymWas').hidden = changes; $('#ymDiff').hidden = $('#ymBack').hidden = !changes;
+  if (!ym.before) $('#ymWas').hidden = true;
+  $('#ymGo').textContent = T(changes ? 'Apply' : 'Show the changes');
+  $('#ymNote').textContent = changes ? T('Containers whose part of the file changed are made again; a service taken out is removed. Volumes and folders stay. If the new file fails, the one from before is used again.')
+    : T('Changes made in a container\'s own Settings are not in this file, and are lost if that container is made again. The app\'s data is not part of it either: before changing to another version of an image, make a backup.');
+}
+async function openCompose(c) {
+  let r;
+  try { r = await dockerApi('GET', 'api/stacks/' + encodeURIComponent(c.stack), undefined, c.srv); } catch (e) { if (e.message !== 'Cancelled') toast(e.message); return; }
+  ym = { c, was: r.compose, before: r.before };
+  $('#ymT').textContent = T('Compose file · {name}', { name: c.stack }); $('#ymText').value = r.compose;
+  ymSay(); ymShow(false); $('#ymDlg').showModal(); $('#ymText').setSelectionRange(0, 0); $('#ymText').scrollTop = 0;
+}
+$('#ymWas').onclick = () => { $('#ymText').value = ym.before; $('#ymGo').click(); };
+$('#ymBack').onclick = () => { ymSay(); ymShow(false); $('#ymText').focus(); };
+$('#ymGo').onclick = async () => {
+  const text = $('#ymText').value, go = $('#ymGo'), was = ym.was.replace(/\r\n/g, '\n'); // the box has only \n
+  ymSay();
+  if (!$('#ymText').hidden) {
+    if (text === was) return ymSay(T('Nothing was changed yet.'));
+    const all = diff(was, text), near = all.map((_, i) => all.slice(Math.max(0, i - 3), i + 4).some(([k]) => k !== ' '));
+    $('#ymDiff').replaceChildren(...all.flatMap(([k, line], i) => near[i] ? [Object.assign(document.createElement(k === '+' ? 'ins' : k === '-' ? 'del' : 'span'), { textContent: k + ' ' + line })] : near[i - 1] ? [Object.assign(document.createElement('span'), { textContent: '…' })] : []));
+    ymShow(true); return go.focus();
+  }
+  go.disabled = true;
+  try { await dockerApi('POST', 'api/jobs', { kind: 'edit', body: { name: ym.c.stack, compose: text, was: ym.was } }, ym.c.srv); $('#ymDlg').close(); pollJobs(); }
+  catch (e) { if (e.message !== 'Cancelled') ymSay(e.message); }
+  go.disabled = false;
+};
+
+/* private registries, of the server picked at the top */
+const rgForm = $('#rgForm'), rgSay = e => { $('#rgErr').textContent = e || ''; $('#rgErr').hidden = !e; }, rgFail = e => { if (e.message !== 'Cancelled') rgSay(e.message); };
+const onSrv = title => T(title) + (several() ? ' · ' + srvName(home()) : '');
+const tooOld = e => e.message === 'Not found' ? T('The Homeport on this server is too old for this. Update it first.') : e.message;
+const rgShow = list => $('#rgList').replaceChildren(...list.map(x => listRow(rgFail)(x.at, x.user, [T('Remove'), async () => rgShow(await dockerApi('DELETE', 'api/registries?' + new URLSearchParams({ at: x.at }), undefined, home())), 'danger'])));
+$('#rgBtn').onclick = async () => {
+  try { rgShow(await dockerApi('GET', 'api/registries', undefined, home())); } catch (e) { if (e.message !== 'Cancelled') toast(tooOld(e)); return; }
+  rgForm.reset(); rgSay(); $('#rgT').textContent = onSrv('Private registries'); $('#rgDlg').showModal();
+};
+rgForm.addEventListener('submit', async e => {
+  e.preventDefault(); rgSay(); $('#rgGo').disabled = true;
+  try { rgShow(await dockerApi('POST', 'api/registries', Object.fromEntries(new FormData(rgForm)), home())); rgForm.reset(); } catch (x) { rgFail(x); }
+  $('#rgGo').disabled = false;
+});
+
+/* activity */
+const EVENT = { install: '{name} installed', container: '{name} installed', stack: '{name} installed', edit: 'Compose file of {name} changed', update: 'Update of {name} started', updated: '{name} updated by itself', failed: 'Failed: {name}', move: '{name} moved to another server', backup: 'Backup of {name} started', restore: '{name} restored from a backup',
+  start: '{name} started', stop: '{name} stopped', restart: '{name} restarted', uninstall: '{name} uninstalled', settings: 'Settings of {name} changed', shell: 'Terminal opened in {name}', file: 'File saved in {name}', space: 'Unused images, volumes or networks deleted', lan: 'Home network made for containers',
+  schedule: 'Update times changed', plan: 'Backup times of {name} changed', 'backup-gone': 'Backup deleted: {name}', tiles: 'Tiles, title or wallpaper changed', messages: 'Messages changed', https: 'HTTPS and names changed', 'https-off': 'HTTPS turned off', server: 'Server added: {name}', 'server-gone': 'Server removed: {name}',
+  key: 'Key made for {name}', 'key-gone': 'Key of {name} removed', registry: 'Signed in to the registry {name}', 'registry-gone': 'Signed out of the registry {name}', two: 'Codes from the phone turned on', 'two-off': 'Codes from the phone turned off', look: 'Password for looking changed', 'look-off': 'Password for looking turned off', signin: 'Signed in', refused: 'Wrong password', ai: '{name}' };
+$('#evBtn').onclick = async () => {
+  let list;
+  try { list = await dockerApi('GET', 'api/events', undefined, home()); } catch (e) { if (e.message !== 'Cancelled') toast(tooOld(e)); return; }
+  const by = e => e.by === null ? T('Homeport itself') : e.by.startsWith('ai ') ? T('AI access: {name}', { name: e.by.slice(3) }) : e.by.startsWith('server ') ? T('Through {name}', { name: e.by.slice(7) }) : e.what === 'refused' ? '' : e.what === 'signin' && e.name === 'look' ? T('Password for looking') : T('Admin password');
+  $('#evList').replaceChildren(...list.map(e => listRow()(T(EVENT[e.what] || e.what, { name: e.name }), [new Date(e.t).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }), by(e), e.ip].filter(Boolean).join(' · '))));
+  $('#evT').textContent = onSrv('Activity'); $('#evNone').hidden = !!list.length; $('#evDlg').showModal(); $('#evList').scrollTop = 0;
+};
+
+/* sign-in */
+const inSay = e => { $('#inErr').textContent = e ? T(e) : ''; $('#inErr').hidden = !e; }, inFail = e => { if (e.message !== 'Cancelled') inSay(e.message); };
+let inNow = {};
+function inShow(s) {
+  inNow = s; inSay(); $('#twoForm').hidden = true;
+  $('#twoState').textContent = T(s.two ? 'On. The admin password works only together with the code from your phone.' : 'Off. The admin password is enough.');
+  $('#twoBtn').hidden = false; $('#twoBtn').textContent = T(s.two ? 'Turn off' : 'Turn on…'); $('#twoBtn').classList.toggle('danger', s.two);
+  $('#lookState').textContent = T(s.look ? 'On. The page asks for this password, or the admin one, before it shows anything. A Homeport that manages this server shows its apps too, so lock that one as well.' : 'Off. Everyone on your network can see this page, without changing anything. Set a password here and the page asks for it first: whoever has it sees the page, and changes still need the admin password.');
+  $('#lookOff').hidden = !s.look; $('#lookForm').reset();
+  $('#inSrv').hidden = !s.servers.length;
+  $('#inList').replaceChildren(...s.servers.map(x => listRow(inFail)(x.name, T('since {date}', { date: new Date(x.t).toLocaleDateString(LOCALE, { dateStyle: 'medium' }) }), [T('Remove'), async () => inShow(await dockerApi('DELETE', 'api/sign-in/server?' + new URLSearchParams({ id: x.id }), undefined, '')), 'danger'])));
+}
+$('#inBtn').onclick = async () => { try { inShow(await dockerApi('GET', 'api/sign-in', undefined, '')); $('#inDlg').showModal(); } catch (e) { if (e.message !== 'Cancelled') toast(e.message); } };
+$('#twoBtn').onclick = async () => {
+  try {
+    if (inNow.two) { if (await ask(T('Turn off the codes? The admin password alone is enough again.'), T('Turn off'), true)) inShow(await dockerApi('DELETE', 'api/sign-in/two', undefined, '')); return; }
+    const { secret } = await dockerApi('POST', 'api/sign-in/two', {}, '');
+    inSay(); drawQr($('#twoQr'), `otpauth://totp/Homeport:${location.hostname.slice(0, 26)}?secret=${secret}&issuer=Homeport`);
+    $('#twoKey').textContent = secret.match(/.{4}/g).join(' ');
+    $('#twoBtn').hidden = true; $('#twoForm').reset(); $('#twoForm').hidden = false; $('#twoForm').elements.code.focus();
+  } catch (e) { inFail(e); }
+};
+$('#twoForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  try { const r = await dockerApi('PUT', 'api/sign-in/two', { code: e.target.elements.code.value }, ''); keepSignIn(r.token); inShow(r); toast(T('From now on the admin password needs the code too.'), true); } catch (x) { inFail(x); }
+});
+$('#lookForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  try { inShow(await dockerApi('PUT', 'api/sign-in/look', { password: e.target.elements.password.value }, '')); toast(T('Saved.'), true); } catch (x) { inFail(x); }
+});
+$('#lookOff').onclick = async () => { try { inShow(await dockerApi('PUT', 'api/sign-in/look', { password: '' }, '')); } catch (e) { inFail(e); } };
+$('#outBtn').onclick = async () => {
+  await fetch('api/sign-in', { method: 'DELETE', headers: { Authorization: 'Bearer ' + encodeURIComponent(pw) } }).catch(() => {});
+  delete sessionStorage.signIn; location.reload();
+};
+// A QR code of one size, version 5 with the lowest correction: up to 106 bytes, 37 squares a side.
+function drawQr(svgEl, text) {
+  const N = 37, DATA = 108, EC = 26, bytes = [...new TextEncoder().encode(text)], bin = (n, w) => [...n.toString(2).padStart(w, '0')].map(Number);
+  let bits = [0, 1, 0, 0, ...bin(bytes.length, 8), ...bytes.flatMap(b => bin(b, 8)), 0, 0, 0, 0];
+  const words = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) words.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+  for (let i = 0; words.length < DATA; i++) words.push(i % 2 ? 17 : 236);
+  // Reed-Solomon over GF(256)
+  const mul = (a, b) => { let r = 0; for (; b; b >>= 1) { if (b & 1) r ^= a; a = a << 1 ^ (a & 128 ? 285 : 0); } return r; };
+  let gen = [1], root = 1;
+  for (let i = 0; i < EC; i++, root = mul(root, 2)) gen = [...gen, 0].map((g, k) => g ^ (k ? mul(gen[k - 1], root) : 0));
+  const rest = [...words, ...Array(EC).fill(0)];
+  for (let i = 0; i < DATA; i++) { const lead = rest[i]; gen.forEach((g, k) => { rest[i + k] ^= mul(g, lead); }); }
+  bits = [...words, ...rest.slice(DATA)].flatMap(w => bin(w, 8));
+  const at = Array.from({ length: N }, () => Array(N).fill(null)), set = (x, y, v) => { if (at[y] && x >= 0 && x < N) at[y][x] = +v; };
+  const square = (cx, cy, r, dark) => { for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) set(cx + x, cy + y, dark(Math.max(Math.abs(x), Math.abs(y)))); };
+  for (let i = 0; i < N; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+  for (const [x, y] of [[3, 3], [N - 4, 3], [3, N - 4]]) square(x, y, 4, d => d !== 2 && d !== 4);
+  square(30, 30, 2, d => d !== 1);
+  const form = [...'111011111000100'].map(Number).reverse(); // lowest correction, mask 0
+  form.forEach((v, i) => { set(...(i < 6 ? [8, i] : i < 8 ? [8, i + 1] : i < 9 ? [7, 8] : [14 - i, 8]), v); set(...(i < 8 ? [N - 1 - i, 8] : [8, N - 15 + i]), v); });
+  set(8, N - 8, 1);
+  let n = 0;
+  for (let right = N - 1; right > 0; right -= 2) {
+    if (right === 6) right = 5;
+    const up = (right + 1 & 2) === 0;
+    for (let v = 0; v < N; v++) for (const x of [right, right - 1]) { const y = up ? N - 1 - v : v; if (at[y][x] === null) at[y][x] = (bits[n++] || 0) ^ ((x + y) % 2 === 0 ? 1 : 0); }
+  }
+  svgEl.setAttribute('viewBox', `0 0 ${N} ${N}`); svgEl.setAttribute('shape-rendering', 'crispEdges');
+  svgEl.innerHTML = `<path d="${at.flatMap((row, y) => row.map((v, x) => v ? `M${x} ${y}h1v1h-1z` : '')).join('')}"/>`;
+}
 
 /* AI access */
 const aiForm = $('#aiForm'), aiSay = e => { $('#aiErr').textContent = e || ''; $('#aiErr').hidden = !e; };
@@ -3263,17 +3830,19 @@ function setServer(id) {
   if (view === 'store') refreshHave();
 }
 $('#srvSel').onchange = e => setServer(e.target.value);
-$('#srvBtn').onclick = () => { $('#srvForm').reset(); $('#srvErr').hidden = true; $('#srvDlg').showModal(); };
+$('#srvBtn').onclick = () => { $('#srvForm').reset(); askCode(false); $('#srvErr').hidden = true; $('#srvDlg').showModal(); };
 $('#srvForm').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target.elements, go = $('#srvAdd'), err = $('#srvErr');
   go.disabled = true; err.hidden = true;
   try {
-    showServers(await dockerApi('POST', 'api/servers', { name: f.name.value.trim(), url: f.url.value.trim(), password: f.password.value }));
+    showServers(await dockerApi('POST', 'api/servers', { name: f.name.value.trim(), url: f.url.value.trim(), password: f.password.value, code: f.code.value || undefined }));
     e.target.reset(); added();
-  } catch (x) { if (x.message !== 'Cancelled') { err.textContent = x.message; err.hidden = false; } }
+    askCode(false);
+  } catch (x) { if (x.message !== 'Cancelled') { err.textContent = T(x.message); err.hidden = false; if (x.two) { askCode(true); f.code.value = ''; f.code.focus(); } } }
   go.disabled = false;
 });
+const askCode = on => { $('#srvCode').hidden = !on; $('#srvForm').elements.code.required = on; };
 const added = () => { toast(T('Added. Its containers are now on the page too.'), true); if (APP) load().then(pollStatus); }; // its tiles came along
 
 /* Homeport on a new server, over SSH: only in the desktop app, which does the work (desktop/ssh.js) */
@@ -3359,6 +3928,7 @@ if (APP) {
     busy(false); if ($('#sshGo').hidden) f.admin.select();
   });
 }
+if (!APP) for (let r; (r = await fetch('api/stats').catch(() => ({}))).status === 401;) await signIn((await r.json()).two, true); // a locked page
 fetch('api/servers').then(r => r.json()).then(showServers).catch(() => showServers([]));
 
 tick(); setInterval(tick, 1000);

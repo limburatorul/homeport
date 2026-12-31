@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { toVolumes, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
+const { fileWork, fileIn, filePath, toVolumes, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar } = require('./server.js');
 
 const app = { name: 'Jellyfin', url: 'http://10.0.0.2:8096' };
 assert(valid({ title: 'x', wallpaper: '', apps: [app] }));
@@ -334,4 +334,95 @@ assert.ok(validPlan({ on: true, time: '03:00', keep: 7, copy: [], skip: [] }) &&
   assert.match(likeKey('SomeRandomStringOf32CharsExactly'), /^[a-z][A-Za-z0-9]{31}$/); assert.notEqual(likeKey('super-secret-key'), likeKey('super-secret-key'));
   assert.match(likeKey('0123456789abcdef0123456789abcdef'), /^[abcdf][0-9a-f]{31}$/);
   const b64 = likeKey('GeRUoEkw3zbzaWSp/sWpq+joeNPGa6Sg2oi2le+OKCc='); assert.equal(Buffer.from(b64, 'base64').toString('base64'), b64);
+}
+
+// The path of an app's file comes from the page: whole, and going nowhere but down.
+for (const p of ['/config', '/config/a b/ț.json', '/a/..b']) assert.equal(filePath(p), p);
+for (const p of ['', 'config', '/', '/config/', '/config/../etc', '/config//a', '/config/./a', '/a\0b', undefined, ['/a']]) assert.throws(() => filePath(p), /Invalid path/);
+
+// The one file in a tar, whatever comes before it and however it arrives.
+(async () => {
+  const body = Buffer.from('x'.repeat(700) + 'end'), long = tarEntry('longlink', Buffer.from('a'.repeat(150) + '\0'));
+  long[0][156] = 'L'.charCodeAt(0);
+  const whole = Buffer.concat([...long, ...tarEntry('f', body), Buffer.alloc(1024)]);
+  for (const step of [1, 511, 512, 700, 1e5]) {
+    const got = [];
+    for await (const c of fileIn((function* () { for (let i = 0; i < whole.length; i += step) yield whole.subarray(i, i + step); })())) got.push(c);
+    assert(Buffer.concat(got).equals(body), `fileIn, ${step} at a time`);
+  }
+  await assert.rejects(async () => { for await (const _ of fileIn([whole.subarray(0, 1800)])); }, /stopped/);
+  for await (const _ of fileIn([Buffer.concat([...tarEntry('empty', Buffer.alloc(0)), Buffer.alloc(1024)])])) assert.fail('an empty file has no bytes');
+})();
+
+// Two-step sign-in: the codes of RFC 6238 (its last six digits), each good once, a phone's clock half a minute off.
+{
+  const { totp, codeStep, base32, limits, limitsOf, listDevices, registryOf, LOOKS, OPEN } = require('./server.js');
+  const key = Buffer.from('12345678901234567890').toString('hex');
+  for (const [t, code] of [[59, '287082'], [1111111109, '081804'], [1234567890, '005924'], [2000000000, '279037'], [20000000000, '353130']]) assert.equal(totp(key, Math.floor(t / 30)), code);
+  assert.deepEqual([-2, -1, 0, 1, 2].map(d => codeStep(key, totp(key, 1000 + d), 0, 1000)), [undefined, 999, 1000, 1001, undefined]);
+  assert.equal(codeStep(key, totp(key, 1000), 1000, 1000), undefined);
+  assert.equal(base32(key), 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+
+  // what stays open on a locked page, and what a password for looking may see
+  for (const u of ['/', '/index.html', '/lang/de.json', '/api/sign-in', '/api/backups', '/api/backups/x']) assert(OPEN.test(u), u);
+  for (const u of ['/api/config', '/api/containers', '/api/sign-in/two', '/api/backupsx', '/mcpx', '/api/on/12345678/api/stats']) assert(!OPEN.test(u), u);
+  for (const u of ['/api/containers', '/api/stats', '/api/updates?image=x']) assert(LOOKS.test(u), u);
+  for (const u of ['/api/containers/a/logs', '/api/containers/a/settings', '/api/stacks/x', '/api/events', '/api/registries', '/api/space', '/api/devices', '/api/backups']) assert(!LOOKS.test(u), u);
+
+  // limits: only what is different changes, by whatever means it was set before
+  const h = { NanoCpus: 0, CpuQuota: 150000, CpuPeriod: 100000, Memory: 512 * 2 ** 20, Devices: [{ PathOnHost: '/dev/dri', PathInContainer: '/dev/dri', CgroupPermissions: 'rwm' }], DeviceRequests: null };
+  assert.deepEqual(limitsOf(h), { cpus: 1.5, memory: 512, devices: ['/dev/dri:/dev/dri'], gpu: false });
+  assert.deepEqual(limits(limitsOf(h), h), {}); assert.deepEqual(limits({}, h), {});
+  assert.deepEqual(limits({ cpus: 0.5 }, h), { NanoCpus: 5e8, CpuQuota: 0, CpuPeriod: 0 });
+  assert.deepEqual(limits({ memory: 0, devices: ['/dev/ttyUSB0'] }, h), { Memory: 0, MemorySwap: 0, Devices: [{ PathOnHost: '/dev/ttyUSB0', PathInContainer: '/dev/ttyUSB0', CgroupPermissions: 'rwm' }] });
+  assert.equal(limits({ gpu: true }, h).DeviceRequests.length, 1); assert.deepEqual(limits({ gpu: false }, { DeviceRequests: limits({ gpu: true }).DeviceRequests }).DeviceRequests, []);
+  for (const b of [{ cpus: -1 }, { cpus: '1' }, { cpus: NaN }, { memory: 5 }, { memory: 64.5 }, { devices: ['/etc/passwd:/x'] }, { devices: 'x' }]) assert.throws(() => limits(b, h), /Invalid/);
+
+  const hub = 'https://index.docker.io/v1/';
+  assert.deepEqual(['nginx', 'nginx:1.2', 'me/app', 'docker.io/me/app', 'ghcr.io/me/app', 'localhost/app', 'nas:5000/app:1'].map(registryOf), [hub, hub, hub, hub, 'ghcr.io', 'localhost', 'nas:5000']);
+  assert.deepEqual(listDevices('/no-such-folder'), { list: [], nvidia: false });
+}
+
+// The page: the changes of a file, line by line.
+{
+  const page = fs.readFileSync(__dirname + '/public/index.html', 'utf8'), diff = eval(`(${page.match(/^function diff\([^]*?^}/m)[0]})`);
+  const of = (a, b) => diff(a, b).map(l => l.join('')).join('|');
+  assert.equal(of('a\nb\nc', 'a\nx\nc'), ' a|-b|+x| c'); assert.equal(of('a', 'a'), ' a'); assert.equal(of('a\nb', 'a\nb\nb'), ' a| b|+b');
+  for (const [a, b] of [['a\nb\nc\nd', 'b\nd\ne'], ['', 'x\ny'], ['1\n2\n3\n1', '3\n1\n2']]) {
+    const d = diff(a, b); assert.equal(d.filter(l => l[0] !== '+').map(l => l[1]).join('\n'), a); assert.equal(d.filter(l => l[0] !== '-').map(l => l[1]).join('\n'), b);
+  }
+}
+
+// The program that lists and writes an app's files. Its paths are a server's, so not on Windows.
+if (process.platform !== 'win32') {
+  const os = require('node:os'), base = fs.realpathSync(fs.mkdtempSync(os.tmpdir() + '/hp-files-'));
+  const app = base + '/app', media = base + '/media', put = base + '/new';
+  fs.mkdirSync(app + '/sub', { recursive: true }); fs.mkdirSync(media); fs.mkdirSync(base + '/app2');
+  fs.writeFileSync(app + '/conf', 'one two three', { mode: 0o600 }); fs.writeFileSync(base + '/secret', 'no'); fs.writeFileSync(base + '/app2/x', 'no');
+  fs.symlinkSync(base + '/secret', app + '/out'); fs.symlinkSync(base, app + '/up'); fs.symlinkSync(base + '/app2', app + '/twin'); fs.symlinkSync('conf', app + '/in'); fs.symlinkSync(base + '/made', app + '/none');
+  const roots = [{ at: '/config', real: app, ro: false }, { at: '/config/media', real: media, ro: true }];
+  const list = path => fileWork({ roots, path, max: 100 }), write = (path, text, was) => { fs.writeFileSync(put, text); return fileWork({ roots, path, put, was, size: Buffer.byteLength(text) }); };
+  assert.deepEqual(list('').list.map(x => [x.name, x.dir, x.ro]), [['/config', true, false], ['/config/media', true, true]]);
+  assert.deepEqual(list('/config').list.filter(x => x.dir || x.file).map(x => x.name), ['conf', 'in', 'sub']);
+  assert.equal(fileWork({ roots, path: '/config', max: 2 }).more, true);
+  for (const p of ['/config/up', '/config/twin', '/config/up/app2']) assert.equal(list(p).status, 403, p); // out of its folder
+  for (const p of ['/etc', '/configs', '/config/nothing']) assert.equal(list(p).status, 404, p);
+  assert.equal(write('/config/out', 'x', 'any').status, 403);
+  assert.equal(write('/config/up/new', 'x', '').status, 403);
+  assert(write('/config/none', 'x', '').error && !fs.existsSync(base + '/made')); // nor made through a link to nowhere
+  assert.equal(fs.readFileSync(base + '/secret', 'utf8'), 'no');
+  assert.equal(write('/config/media/x', 'x', '').status, 403); // read-only for the app
+  // changed in place: the same file, with its permissions; and only the one that was opened
+  const was = fs.statSync(app + '/conf');
+  assert.equal(write('/config/conf', 'x', '').status, 409);
+  assert.equal(write('/config/conf', 'x', String(Math.floor(was.mtimeMs) - 5000)).status, 409);
+  const { t } = write('/config/conf', 'four', String(Math.floor(was.mtimeMs))), now = fs.statSync(app + '/conf');
+  assert.equal(fs.readFileSync(app + '/conf', 'utf8'), 'four');
+  assert.deepEqual([now.ino, now.mode], [was.ino, was.mode]);
+  assert(write('/config/in', 'five', String(t)).t && fs.lstatSync(app + '/in').isSymbolicLink() && fs.readFileSync(app + '/conf', 'utf8') === 'five');
+  assert(write('/config/sub/new', '', '').t); assert.equal(fs.statSync(app + '/sub/new').uid, fs.statSync(app + '/sub').uid);
+  assert.equal(write('/config/sub', 'x', 'any').status, 409);
+  assert.equal(fileWork({ roots, path: '/config/big', put, was: '', size: 2 ** 60 }).status, 507);
+  assert(!fs.existsSync(app + '/big'));
+  fs.rmSync(base, { recursive: true });
 }

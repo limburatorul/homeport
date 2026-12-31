@@ -81,11 +81,13 @@ async function autoUpdate() {
   jobsRunning = true; // and none starts meanwhile
   try {
     // Homeport last: its helper stops it, which would cut off whatever came after.
+    const back = new Set(); // stacks put back whole: their containers are other ones now
     for (const c of (await containers()).sort((a, b) => isSelf(a.id) - isSelf(b.id))) {
+      if (back.has(c.stack)) continue;
       if (s.auto === 'chosen' && !names.includes(c.name) || up[c.image] !== true) continue;
       if ((readObj(STAY, {})[c.name] || []).some(d => d.endsWith('@' + newest.get(c.image)))) continue; // the user went back from this very version
-      try { await updateApp(c.id); out.push({ name: c.name, ok: true, t: Date.now() }); }
-      catch (e) { out.push({ name: c.name, ok: false, message: e.message, t: Date.now() }); notify(`${c.name} was not updated`, e.message); }
+      try { await updateApp(c.id); out.push({ name: c.name, ok: true, t: Date.now() }); note(null, 'updated', c.name); }
+      catch (e) { if (e.ran && c.stack) back.add(c.stack); out.push({ name: c.name, ok: false, message: e.message, t: Date.now() }); note(null, 'failed', `${c.name}: ${e.message}`); notify(`${c.name} was not updated`, e.message); }
     }
   } finally { jobsRunning = false; runJobs(); }
   autoLast = out;
@@ -239,20 +241,86 @@ async function readJson(req) {
 // Wrong passwords per address: after 10 within 15 minutes, that address waits 15 minutes. An empty one (the page
 // asking before it has a password) doesn't count. ponytail: in memory, so a restart forgets; fine for a home network.
 const GUESSES = 10, WINDOW = 15 * 60e3, guesses = new Map();
-function requireAdmin(req) {
-  if (!PASSWORD) throw httpError(403, 'Set ADMIN_PASSWORD on the server to manage containers');
-  const who = req.socket.remoteAddress, now = Date.now();
-  const g = (guesses.get(who) || []).filter(t => now - t < WINDOW);
-  if (g.length >= GUESSES) throw httpError(429, `Too many wrong passwords. Try again in ${Math.ceil((g[0] + WINDOW - now) / 60e3)} minutes.`);
-  let got = '';
-  try { got = decodeURIComponent((req.headers.authorization || '').replace(/^Bearer /, '')); } catch {}
-  const a = Buffer.from(got), b = Buffer.from(PASSWORD);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    if (got) { g.push(now); guesses.set(who, g); }
-    throw httpError(401, 'Wrong password');
-  }
-  guesses.delete(who);
+// What Settings adds to the admin password: { two, last, look, tokens }. two is the secret of the authenticator app, and last the
+// code used last, which is not taken twice; look is the password that only looks (its hash), and once there is one, nothing is
+// shown to who has not signed in; tokens are the sign-ins: { hash, admin, t, name }, name being that of another Homeport.
+// Two-step sign-in is turned off without the phone by deleting this file on the server.
+const SIGNIN = path.join(DATA, 'sign-in.json'), readSignIn = () => ({ tokens: [], ...readObj(SIGNIN, {}) }), saveSignIn = v => writeJson(SIGNIN, { ...readSignIn(), ...v }, 0o600);
+const HALFDAY = 12 * 3600e3, LOOKING = 30 * 864e5, alive = t => t.name || Date.now() - t.t < (t.admin ? HALFDAY : LOOKING);
+const equal = (a, b) => { const [x, y] = [a, b].map(v => crypto.createHash('sha256').update(v).digest()); return crypto.timingSafeEqual(x, y); };
+const tokenHash = t => crypto.createHmac('sha256', PASSWORD).update(t).digest('hex'); // another admin password ends every sign-in
+const slow = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
+function newToken(admin, name) {
+  const token = 'hps_' + crypto.randomBytes(32).toString('hex');
+  saveSignIn({ tokens: [...readSignIn().tokens.filter(alive), { hash: tokenHash(token), admin, t: Date.now(), ...(name && { name }) }] });
+  return token;
 }
+const tokenOf = (text, admin) => /^hps_[a-f0-9]{64}$/.test(text) && readSignIn().tokens.find(t => t.admin === admin && alive(t) && t.hash === tokenHash(text));
+// The code an authenticator app shows (RFC 6238) at a step of 30 seconds.
+function totp(secret, step) {
+  const at = Buffer.alloc(8); at.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', Buffer.from(secret, 'hex')).update(at).digest(), i = h[19] & 15;
+  return String((h.readUInt32BE(i) & 0x7fffffff) % 1e6).padStart(6, '0');
+}
+// The step a code belongs to, a phone's clock being off by half a minute at most; none for one used already.
+const codeStep = (secret, code, last = 0, now = Math.floor(Date.now() / 30e3)) => [now, now - 1, now + 1].find(n => n > last && equal(totp(secret, n), code));
+const typed = req => { try { return decodeURIComponent((req.headers.authorization || '').replace(/^Bearer ?/, '')); } catch { return ''; } };
+const from = req => (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+// Who signs a request: 'admin', or 'look' where that is enough. With two-step sign-in on, the code goes right after the password,
+// good for one request: the page and other Homeports trade it for a token at once (/api/sign-in).
+function whoIs(req, look) {
+  if (!PASSWORD) throw httpError(403, 'Set ADMIN_PASSWORD on the server to manage containers');
+  const got = typed(req), t = tokenOf(got, true), s = readSignIn();
+  if (t) { req.by = t.name || ''; return 'admin'; }
+  const who = req.socket.remoteAddress, now = Date.now(), g = (guesses.get(who) || []).filter(t => now - t < WINDOW);
+  if (g.length >= GUESSES) throw httpError(429, `Too many wrong passwords. Try again in ${Math.ceil((g[0] + WINDOW - now) / 60e3)} minutes.`);
+  const no = text => Object.assign(httpError(401, text), { two: !!s.two });
+  if (s.two && equal(got, PASSWORD)) throw no('Enter the code from your authenticator app too');
+  if (s.two && equal(got.slice(0, -6), PASSWORD)) {
+    const step = codeStep(s.two, got.slice(-6), s.last);
+    if (step) { saveSignIn({ last: step }); guesses.delete(who); return 'admin'; }
+  } else if (!s.two && equal(got, PASSWORD)) { guesses.delete(who); return 'admin'; }
+  else if (look && s.look && got && equal(slow(got, s.look.salt), s.look.hash)) { guesses.delete(who); return 'look'; }
+  if (got && !got.startsWith('hps_')) { g.push(now); guesses.set(who, g); note(req, 'refused'); }
+  throw no(s.two ? 'Wrong password or code' : 'Wrong password');
+}
+const requireAdmin = req => { whoIs(req); };
+// With a password for looking set, everything but the bare page and the ways in with a key of their own asks for a sign-in.
+const OPEN = /^\/($|index\.html$|lang\/|manifest\.webmanifest$|icon\.png$|xterm\/|mcp$|api\/(sign-in$|backups(\/|$)))/;
+const LOOKER = 'homeport_look'; // the cookie: browsers send it to every port of the server, other apps' too, so it never does more than look
+const lookToken = req => ((req.headers.cookie || '').split(/; */).find(c => c.startsWith(LOOKER + '=')) || '').slice(LOOKER.length + 1);
+function requireLook(req) {
+  if (typed(req)) return whoIs(req, true);
+  if (!tokenOf(lookToken(req), false)) throw Object.assign(httpError(401, 'Sign in to see this page'), { two: !!readSignIn().two });
+}
+async function signIn(req, res, send) {
+  const b = await readJson(req).catch(() => ({})) || {}, role = whoIs(req, true), name = role === 'admin' && typeof b.name === 'string' ? b.name.trim().slice(0, 60) : '';
+  if (!name) res.setHeader('Set-Cookie', `${LOOKER}=${newToken(false)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${LOOKING / 1000}`);
+  note(req, 'signin', name || (role === 'look' ? 'look' : ''));
+  return send(200, { role, ...(role === 'admin' && { token: newToken(true, name) }) });
+}
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const base32 = hex => [...hex].map(c => parseInt(c, 16).toString(2).padStart(4, '0')).join('').match(/.{5}/g).map(b => BASE32[parseInt(b, 2)]).join('');
+let twoNew = null; // the secret shown, until a code proves that the phone has it
+const signInView = () => { const s = readSignIn(); return { two: !!s.two, look: !!s.look, servers: s.tokens.filter(t => t.name).map(t => ({ id: t.hash.slice(0, 12), name: t.name, t: t.t })) }; };
+
+// What was done, by whom and from where, one line of JSON each: { t, by, ip, what, name }. by: '' the admin password, 'ai …' an AI
+// key, 'server …' another Homeport, null Homeport itself.
+const EVENTS = path.join(DATA, 'events.jsonl'), EVENTS_MAX = 1024 ** 2;
+let lastEvent = {};
+const readEvents = () => (readText(EVENTS) || '').split('\n').flatMap(l => { try { return l ? [JSON.parse(l)] : []; } catch { return []; } });
+function note(req, what, name = '') {
+  const e = { t: Date.now(), by: !req ? null : req.ai ? 'ai ' + req.ai : req.by ? 'server ' + req.by : '', ip: req ? from(req) : undefined, what, name: String(name).split('\n')[0].slice(0, 300) };
+  // tiles dragged about, a file saved again and again: once in ten minutes is enough
+  if (['tiles', 'file', 'refused', 'signin'].includes(what) && ['by', 'ip', 'what', 'name'].every(k => e[k] === lastEvent[k]) && e.t - lastEvent.t < 600e3) return;
+  lastEvent = e;
+  try {
+    fs.mkdirSync(DATA, { recursive: true });
+    fs.appendFileSync(EVENTS, JSON.stringify(e) + '\n', { mode: 0o600 });
+    if (fs.statSync(EVENTS).size > EVENTS_MAX) { const all = readText(EVENTS); writeSafe(EVENTS, all.slice(all.indexOf('\n', EVENTS_MAX / 2) + 1), 0o600); }
+  } catch (x) { console.error('the activity log:', x.message); } // a full disk must not stop what was asked
+}
+const ctName = id => ((latest || []).find(c => c.id.startsWith(id)) || {}).name || id.slice(0, 12);
 
 // Other servers with a Homeport of their own, managed from this one: { id, name, url, password }, the password being
 // that Homeport's. The page talks only to this server, which passes its requests on (forward) and never shows a password.
@@ -314,7 +382,16 @@ async function addServer(b) {
   const list = readServers(), name = String(b.name || '').trim().slice(0, 60) || new URL(url).hostname;
   if (list.some(s => s.url === url)) throw httpError(409, 'This server is already in the list');
   const s = { id: crypto.randomBytes(4).toString('hex'), name, url, password: b.password };
+  // with two-step sign-in there, the password and a code are traded for a key of this Homeport's own
+  const first = await askServer(s, 'GET', '/api/containers/000000000000/logs');
+  if (first.status === 401 && (first.json || {}).two) {
+    if (!/^\d{6}$/.test(b.code || '')) throw Object.assign(httpError(400, 'That Homeport asks for a code from the authenticator app too'), { two: true });
+    const t = await askServer({ ...s, password: s.password + b.code }, 'POST', '/api/sign-in', JSON.stringify({ name: (APP ? `${os.hostname()} (app)` : readConfig().title || 'Homeport') }));
+    if (t.status !== 200) throw Object.assign(httpError(400, `${name}: ${(t.json || {}).error}`), { two: true });
+    s.password = t.json.token;
+  }
   const hi = await askServer(s, 'GET', '/api/auto');
+  if (hi.status === 401) throw httpError(400, 'That Homeport does not accept this password');
   if (hi.status !== 200 || !hi.json || !Array.isArray(hi.json.names) || !hi.json.schedule) throw httpError(400, 'No Homeport answers at this address, or it is too old: update it first');
   // a container that can't exist: "not found" comes only after the password was accepted
   const pw = await askServer(s, 'GET', '/api/containers/000000000000/logs');
@@ -330,14 +407,16 @@ async function addServer(b) {
 
 // Passes one of the page's requests to another server. Its password goes along only when the request carries this
 // Homeport's own; without it, that server answers as it would to anyone (and asks for a password where it needs one).
-const FORWARD = /^\/api\/on\/([a-f0-9]{8})(\/api\/(?:containers|updates|history|jobs|pulls|image-info|networks|lan-guess|auto|backups|restore|stacks|stats|found)(?:[/?].*)?)$/;
+const FORWARD = /^\/api\/on\/([a-f0-9]{8})(\/api\/(?:containers|updates|history|jobs|pulls|image-info|networks|lan-guess|auto|backups|restore|stacks|stats|found|space|devices|registries|events)(?:[/?].*)?)$/;
+const LOOKS = /^\/api\/(containers|updates|history|jobs|pulls|networks|auto|stats|found)(\?|$)/;
 async function forward(req, res, id, path) {
   const s = readServers().find(x => x.id === id);
   if (!s) throw httpError(404, 'This server is no longer in the list');
   if (/\.\.|%2e/i.test(path.split('?')[0])) throw httpError(400, 'Invalid address'); // or it would leave the allowed routes
   const signed = /^Bearer ./.test(req.headers.authorization || '');
   if (signed) requireAdmin(req);
-  const headers = signed ? { Authorization: bearer(s) } : {};
+  // what anyone may see there is asked for with the password too: that Homeport may show nothing without one
+  const headers = signed || req.method === 'GET' && LOOKS.test(path) ? { Authorization: bearer(s) } : {};
   for (const h of ['content-type', 'content-length']) if (req.headers[h]) headers[h] = req.headers[h];
   if (signed && req.method === 'POST' && path === '/api/jobs') { // an install: its tile is wanted on this page too
     const b = await readJson(req), r = await askServer(s, 'POST', path, JSON.stringify(b));
@@ -349,9 +428,9 @@ async function forward(req, res, id, path) {
     const out = toServer(s, req.method, path, headers);
     out.on('error', e => { if (res.headersSent) { res.destroy(); resolve(); } else reject(noAnswer(s, e)); });
     out.on('response', r => {
-      if (signed && r.statusCode === 401) { r.resume(); return reject(httpError(502, changed(s))); }
-      const file = ['application/x-tar', 'application/gzip'].find(t => t === r.headers['content-type']);
-      res.writeHead(r.statusCode, { 'Content-Type': file || 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(r.headers['content-length'] && { 'Content-Length': r.headers['content-length'] }) });
+      if (headers.Authorization && r.statusCode === 401) { r.resume(); return reject(httpError(502, changed(s))); }
+      const file = ['application/x-tar', 'application/gzip', 'application/octet-stream'].find(t => t === r.headers['content-type']);
+      res.writeHead(r.statusCode, { 'Content-Type': file || 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Accel-Buffering': 'no', ...(r.headers['content-length'] && { 'Content-Length': r.headers['content-length'] }) });
       r.on('error', () => res.destroy());
       r.pipe(res);
       r.on('end', resolve);
@@ -377,10 +456,10 @@ async function tileFrom(s, tile, id) {
 }
 
 // Docker Engine API over the local socket.
-function docker(method, path, body, raw) {
+function docker(method, path, body, raw, more) {
   return new Promise((resolve, reject) => {
     const data = body && JSON.stringify(body);
-    const req = http.request({ socketPath: SOCK, method, path, headers: data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {} }, res => {
+    const req = http.request({ socketPath: SOCK, method, path, headers: { ...more, ...(data && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) }) } }, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
       res.on('end', () => {
@@ -415,7 +494,7 @@ async function takeSample() {
   const t = Date.now();
   push(hist.host, [t, cpuLoad * 100, os.totalmem() - os.freemem(), temperature()]);
   let list;
-  try { list = JSON.parse(await docker('GET', '/containers/json?all=1')).filter(c => !(c.Labels || {})['homeport.door']); latestErr = null; } // its door (see openDoor) comes and goes with it
+  try { list = JSON.parse(await docker('GET', '/containers/json?all=1')).filter(c => !['homeport.door', 'homeport.backup', 'homeport.move'].some(l => (c.Labels || {})[l])); latestErr = null; } // its own helpers come and go
   catch (e) { latest = null; latestErr = e; return; }
   const way = await hostWay();
   const lanNets = new Set(await docker('GET', '/networks').then(JSON.parse).then(ns => ns.filter(n => LAN_DRIVERS.includes(n.Driver)).map(n => n.Name)).catch(() => []));
@@ -434,7 +513,7 @@ async function takeSample() {
       delete web.alt;
     }
     const o = { id: c.Id, self: isSelf(c.Id), name: (c.Names[0] || '').replace(/^\//, ''), image: c.Image, state: c.State, status: c.Status, stack: stackOf, web,
-      service: (c.Labels || {})['com.docker.compose.service'], before: before[stackOf ? 's-' + stackOf : 'c-' + (c.Names[0] || '').slice(1)] ? true : undefined, // can go back to before its update
+      service: (c.Labels || {})['com.docker.compose.service'], file: !!stackOf && STACK.test(stackOf) && fs.existsSync(stackFile(stackOf)) || undefined, before: before[stackOf ? 's-' + stackOf : 'c-' + (c.Names[0] || '').slice(1)] ? true : undefined, // can go back to before its update
       ports: [...new Set((c.Ports || []).filter(p => p.PublicPort).map(p => p.PublicPort))], // the page matches tiles to containers by these
       inside: Object.fromEntries((c.Ports || []).filter(p => p.PublicPort && p.Type === 'tcp').map(p => [p.PublicPort, p.PrivatePort])) };
     if (c.State !== 'running') return o;
@@ -535,6 +614,31 @@ function demux(buf) {
 const IMAGE = /^[a-z0-9][a-z0-9._/:@-]{0,254}$/i;
 const withTag = image => /[:@][^/]*$/.test(image) ? image : image + ':latest'; // without a tag Docker would pull every tag
 
+// Sign-ins to registries, for images that aren't public. Kept the way docker login keeps them, so docker compose reads the same file.
+const REGISTRIES = path.join(DATA, 'registries', 'config.json'), readRegistries = () => readObj(REGISTRIES, {}).auths || {};
+const HUB = 'https://index.docker.io/v1/', registryName = at => at === HUB ? 'docker.io' : at;
+function registryOf(ref) {
+  const first = ref.split('/')[0];
+  return !ref.includes('/') || first === 'docker.io' || !/[.:]/.test(first) && first !== 'localhost' ? HUB : first;
+}
+function registryAuth(ref) {
+  const at = registryOf(ref), { auth } = readRegistries()[at] || {};
+  if (!auth) return {};
+  const [, username, password] = Buffer.from(auth, 'base64').toString().match(/^([^:]*):([^]*)$/);
+  return { 'X-Registry-Auth': Buffer.from(JSON.stringify({ username, password, serveraddress: at })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_') };
+}
+async function addRegistry(b) {
+  const at = String((b || {}).at || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''), { user, password } = b || {};
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/.test(at) || !/[.:]/.test(at) && at !== 'localhost') throw httpError(400, 'Invalid address. It is the part of the image name before the first slash, like ghcr.io');
+  if (typeof user !== 'string' || !user.trim() || user.length > 200 || /[:\r\n]/.test(user) || typeof password !== 'string' || !password || password.length > 5000) throw httpError(400, 'Enter the user name and the password or token');
+  const key = /^(index\.|registry-1\.|hub\.)?docker\.io$|^hub\.docker\.com$/.test(at) ? HUB : at;
+  await docker('POST', '/auth', { username: user.trim(), password, serveraddress: key }).catch(e => { throw e.status === 503 ? e : httpError(400, `${registryName(key)} did not accept them: ${e.message}`); });
+  fs.mkdirSync(path.dirname(REGISTRIES), { recursive: true, mode: 0o700 });
+  writeJson(REGISTRIES, { auths: { ...readRegistries(), [key]: { auth: Buffer.from(`${user.trim()}:${password}`).toString('base64') } } }, 0o600);
+  return registryName(key);
+}
+const shownRegistries = () => Object.entries(readRegistries()).map(([at, { auth }]) => ({ at: registryName(at), user: Buffer.from(auth, 'base64').toString().split(':')[0] }));
+
 // Pulls in progress, image -> { done, total } bytes over the layers seen so far; the page polls it to show a percentage.
 const pulls = new Map();
 
@@ -544,7 +648,7 @@ function pull(ref) {
     const layers = new Map(), p = { done: 0, total: 0 };
     pulls.set(ref, p);
     const finish = err => { pulls.delete(ref); err ? reject(err) : resolve(); };
-    const req = http.request({ socketPath: SOCK, method: 'POST', path: `/images/create?fromImage=${encodeURIComponent(ref)}` }, res => {
+    const req = http.request({ socketPath: SOCK, method: 'POST', path: `/images/create?fromImage=${encodeURIComponent(ref)}`, headers: registryAuth(ref) }, res => {
       let buf = '', failed = null;
       res.setEncoding('utf8');
       res.on('data', chunk => {
@@ -611,7 +715,7 @@ async function updates(only = []) {
   const res = await Promise.all(images.map(async image => {
     try {
       const [remote, local] = await Promise.all([
-        docker('GET', `/distribution/${withTag(image)}/json`).then(JSON.parse),
+        docker('GET', `/distribution/${withTag(image)}/json`, null, false, registryAuth(image)).then(JSON.parse),
         docker('GET', `/images/${withTag(image)}/json`).then(JSON.parse),
       ]);
       newest.set(image, remote.Descriptor.digest);
@@ -668,7 +772,7 @@ function portable(c, old) {
 
 // Recreate a container: with no `edit` it only moves to the newer image, with `edit` (install-form shape) it also takes
 // the new settings. The old container is kept until the new one starts.
-async function recreate(id, edit) {
+async function recreate(id, edit, check = helper && !edit && {}) {
   await ready;
   const c = JSON.parse(await docker('GET', `/containers/${id}/json`));
   if (isSelf(c.Id) && !helper) {
@@ -688,12 +792,13 @@ async function recreate(id, edit) {
     cfg.Image = spec.ref; cfg.Env = spec.body.Env;
     cfg.ExposedPorts = { ...cfg.ExposedPorts, ...spec.body.ExposedPorts };
     const h = spec.body.HostConfig;
-    Object.assign(host, { PortBindings: h.PortBindings, Binds: h.Binds, RestartPolicy: h.RestartPolicy });
+    Object.assign(host, { PortBindings: h.PortBindings, Binds: h.Binds, RestartPolicy: h.RestartPolicy }, limits(edit, host));
     // Networks are only replaced when the choice changed, so untouched containers keep extra networks and aliases.
     if (spec.network !== netOf(c) || spec.ip !== ipOf(c)) { host.NetworkMode = spec.network; nets = spec.body.NetworkingConfig.EndpointsConfig; }
   }
 
   const name = c.Name.replace(/^\//, ''), q = encodeURIComponent(name), parked = `${name}-old-${Date.now().toString(36)}`;
+  let ran;
   // Homeport's own helper has no data folder to note it in
   const release = helper ? () => {} : hold([c.Id]), undo = helper ? () => {} : mark({ start: c.State.Running ? [c.Id] : [], names: { [c.Id]: name } });
   try {
@@ -704,16 +809,23 @@ async function recreate(id, edit) {
     const created = JSON.parse(await docker('POST', `/containers/create?name=${q}`, { ...cfg, HostConfig: host, NetworkingConfig: { EndpointsConfig: Object.fromEntries(ends.slice(0, 1)) } }));
     for (const [n, e] of ends.slice(1)) await docker('POST', `/networks/${encodeURIComponent(n)}/connect`, { Container: created.Id, EndpointConfig: e });
     if (c.State.Running) await docker('POST', `/containers/${created.Id}/start`);
+    if (c.State.Running && check) {
+      ran = helper ? () => {} : hold([created.Id]);
+      if (check.began) check.began();
+      const odd = await works(created.Id, { ...check, health: (c.State.Health || {}).Status === 'healthy' });
+      if (odd) notify(`${name} may need a look`, `Since its update, ${odd}. It was not put back, because there is no backup from before the update.`);
+    }
   } catch (e) {
     // Put the old container back exactly as it was. The one with its name now is the new one, or itself if it never got to be renamed.
     await insist(async () => {
       const now = await inspect(q).catch(x => { if (x.status === 404) return null; throw x; });
-      if (now && now.Id !== c.Id) await docker('DELETE', `/containers/${now.Id}?force=1`);
+      if (now && now.Id !== c.Id) { if (ran) await stop(now.Id).catch(() => {}); await docker('DELETE', `/containers/${now.Id}?force=1`); }
       if (!now || now.Id !== c.Id) await docker('POST', `/containers/${id}/rename?name=${q}`);
       if (c.State.Running) await docker('POST', `/containers/${id}/start`);
     });
+    if (ran) throw Object.assign(httpError(502, `The new version did not work: ${e.message}. The version from before runs again.`), { ran: true });
     throw httpError(502, `It failed and the old container was restored: ${e.message}`);
-  } finally { undo(); release(); }
+  } finally { undo(); release(); if (ran) ran(); }
   // the new one runs: that the old one can't be removed is no failure, and must not cost the backup from before
   await docker('DELETE', `/containers/${id}?force=1`).catch(e => console.error(`${parked} is still here, stopped: ${e.message}`));
 }
@@ -722,22 +834,72 @@ async function recreate(id, edit) {
 // Before an app moves to a newer version it is backed up whole, so it can go back with the data it had then.
 // { key: { file, t, names: { container: digests of the version it was given } } }: one such backup an app, the last.
 const BEFORE = path.join(DATA, 'before-update.json'), STAY = path.join(DATA, 'went-back.json'); // STAY: container -> digests it went back from
+// Where a container's page answers now, to be asked again after its update; null when it doesn't, or its address may change.
+async function pageOf(c) {
+  const w = ((await containers()).find(x => x.id === c.Id) || {}).web, way = await hostWay();
+  if (!w || !w.port || !(w.ip ? ipOf(c) : c.HostConfig.NetworkMode === 'host' || Object.values(c.HostConfig.PortBindings || {}).flat().some(b => b && +b.HostPort === w.port))) return null;
+  const at = w.ip || w.addr || way.bridge || '127.0.0.1', url = `${w.https ? 'https' : 'http'}://${at.includes(':') ? `[${at}]` : at}:${w.port}/`;
+  return await ping(url, way) === null ? null : url;
+}
+// Whether an updated app does what it did before: it keeps running, its health check agrees, and its page answers.
+// One that keeps falling is refused. One that runs without a word may still be converting its files, so it gets a quarter
+// of an hour, and is then refused only if a backup can undo what it began (sure); otherwise what is odd is returned.
+async function works(id, { page, health, sure }) {
+  const from = Date.now();
+  for (let at, since; ;) {
+    await new Promise(r => setTimeout(r, 3000));
+    const { State: s, RestartCount: n } = await inspect(id), t = Date.now();
+    if (!s.Running && !s.Restarting) throw httpError(502, `it stopped (code ${s.ExitCode})`);
+    if (s.StartedAt !== at) { at = s.StartedAt; since = t; }
+    const steady = !s.Restarting && t - since >= (n ? 30e3 : 15e3), well = !health || !s.Health || s.Health.Status === 'healthy';
+    if (steady && well && (!page || await ping(page, await hostWay()) !== null)) return;
+    if (!steady && n > 2 && t - from > 90e3) throw httpError(502, 'it keeps crashing');
+    if (t - from < 900e3) continue;
+    const odd = well ? 'its page does not answer' : 'its own health check fails';
+    if (sure) throw httpError(502, odd);
+    return odd;
+  }
+}
 async function updateApp(id, j = {}) {
   const c = await inspect(id), name = c.Name.slice(1), ref = withTag(c.Config.Image), stack = (c.Config.Labels || {})['com.docker.compose.project'], key = stack ? 's-' + stack : 'c-' + name;
-  let file, was = readObj(BEFORE, {})[key], next;
-  if (!isSelf(c.Id) && readSched().backup) {
+  const self = isSelf(c.Id), digests = async () => (JSON.parse(await docker('GET', `/images/${ref}/json`))).RepoDigests || [];
+  let file, was = readObj(BEFORE, {})[key], next, fresh;
+  // Homeport's own helper can't note that it went back: noted here first, so the same version isn't tried again every night
+  if (self) { await pull(ref); writeJson(STAY, { ...readObj(STAY, {}), [name]: await digests() }); }
+  if (!self && readSched().backup) {
     await pull(ref);
     next = JSON.parse(await docker('GET', `/images/${ref}/json`));
     // the other containers of a stack updated in the same hour go back together, to before the first
-    const fresh = was && Date.now() - was.t < 3600e3 && fs.existsSync(path.join(BACKUPS, key, was.file));
+    fresh = was && !was.names[name] && Date.now() - was.t < 3600e3 && fs.existsSync(path.join(BACKUPS, key, was.file));
     if (next.Id !== c.Image && !fresh) try { file = await runBackup(Object.assign(j, { copied: 0, stop: new AbortController(), body: { ...j.body, key } })); }
       catch (e) { throw httpError(e.status || 502, `Not updated, because it could not be backed up first: ${e.message}\nTo update without a backup, turn that off in Settings, under Updates.`); }
   }
   if (j.id) { j.step = null; j.stop = undefined; }
-  try { await recreate(id); } catch (e) { if (file) fs.rmSync(path.join(BACKUPS, key, file), { force: true }); throw e; }
+  const page = self ? null : await pageOf(c), undo = file || fresh && !j.id && was.file; // what was done since an earlier backup by hand is not given up for this
+  try { await recreate(id, undefined, { page, sure: !!undo, began: () => { j.step = 'check'; } }); } catch (e) {
+    if (!e.ran) { if (file) fs.rmSync(path.join(BACKUPS, key, file), { force: true }); throw e; }
+    // It ran, so it may have changed its files: they go back too. This version is not tried again by itself.
+    const names = { [name]: await digests() }, tag = ref.match(/^(.*):([^:/]+)$/), now = JSON.parse(await docker('GET', `/images/${ref}/json`)).Id;
+    writeJson(STAY, { ...readObj(STAY, {}), ...names });
+    if (tag && now !== c.Image && !JSON.parse(await docker('GET', '/containers/json?all=1')).some(x => x.ImageID === now)) await docker('POST', `/images/${c.Image}/tag?repo=${encodeURIComponent(tag[1])}&tag=${encodeURIComponent(tag[2])}`);
+    let said = e.message;
+    if (undo) {
+      j.step = 'back';
+      const back = { upload: path.join(BACKUPS, key, undo), copied: 0, body: { key, file: undo } };
+      try {
+        await runRestore(back);
+        said = said.replace('runs again.', 'runs again, with its files from before the update.') + (back.note ? '\n' + back.note : '');
+        if (file) fs.rmSync(path.join(BACKUPS, key, file), { force: true });
+      } catch (x) {
+        if (file) writeJson(BEFORE, { ...readObj(BEFORE, {}), [key]: { file, t: Date.now(), names } });
+        said += `\nIts files are as the new version left them: ${x.message}\nThe backup from before the update is kept, under Backups.`;
+      }
+    } else said += ' Its files are as the new version left them.';
+    throw Object.assign(httpError(502, said), { ran: true });
+  }
   if (lastCheck) lastCheck.images[c.Config.Image] = false; // or a page opened later would still offer this update
   const { [name]: _, ...stay } = readObj(STAY, {});
-  if (_) writeJson(STAY, stay);
+  if (_ && !self) writeJson(STAY, stay);
   if (!next || next.Id === c.Image) return;
   if (file) { if (was) fs.rmSync(path.join(BACKUPS, key, was.file), { force: true }); was = { file, t: Date.now(), names: {} }; }
   was.names[name] = next.RepoDigests || [];
@@ -768,6 +930,36 @@ const stop = async id => { const own = (await inspect(id)).Config.StopTimeout ||
 function keeps(c) {
   if (c.HostConfig.AutoRemove) throw httpError(400, `${(c.Name || '').slice(1)} was started with --rm: Docker deletes it, with the data it keeps in it, as soon as it stops. Install it without --rm first.`);
 }
+
+// What a container may use of the server, in the install form's words: cpus (0 = no limit), memory in MB, its devices,
+// and whether it has the NVIDIA cards. h is a HostConfig.
+const DEVICE = /^(\/dev\/[^:\s]+)(?::(\/[^:\s]+))?(?::([rwm]{1,3}))?$/, isGpu = d => (d.Capabilities || []).some(a => a.includes('gpu'));
+const limitsOf = h => ({ cpus: +((h.NanoCpus / 1e9 || (h.CpuQuota > 0 ? h.CpuQuota / (h.CpuPeriod || 1e5) : 0)).toFixed(2)), memory: Math.round((h.Memory || 0) / 1024 ** 2),
+  devices: (h.Devices || []).map(d => d.PathOnHost + ':' + d.PathInContainer + (['rwm', '', undefined].includes(d.CgroupPermissions) ? '' : ':' + d.CgroupPermissions)), gpu: (h.DeviceRequests || []).some(isGpu) });
+// The part of a HostConfig that b changes in h; what b leaves out, or has as it is, stays as it was set, by whatever means.
+function limits(b, h = {}) {
+  if (b.devices !== undefined && !lines(b.devices)) throw httpError(400, 'Invalid request');
+  const is = limitsOf(h), out = {}, devices = b.devices && b.devices.filter(Boolean);
+  if (b.cpus !== undefined && !(typeof b.cpus === 'number' && b.cpus >= 0 && b.cpus <= 1024)) throw httpError(400, 'Invalid number of processors');
+  if (b.memory !== undefined && !(Number.isInteger(b.memory) && (b.memory === 0 || b.memory >= 6 && b.memory < 1e8))) throw httpError(400, 'Invalid memory limit: it is in MB, 6 at least');
+  const wrong = devices && devices.find(d => !DEVICE.test(d));
+  if (wrong) throw httpError(400, `Invalid device "${wrong}". Use /dev/ttyUSB0:/dev/ttyUSB0`);
+  if (b.cpus !== undefined && b.cpus !== is.cpus) Object.assign(out, { NanoCpus: Math.round(b.cpus * 1e9), CpuQuota: 0, CpuPeriod: 0 });
+  if (b.memory !== undefined && b.memory !== is.memory) Object.assign(out, { Memory: b.memory * 1024 ** 2, MemorySwap: 0 });
+  if (devices && devices.join() !== is.devices.join()) out.Devices = devices.map(d => { const [, at, into, may] = d.match(DEVICE); return { PathOnHost: at, PathInContainer: into || at, CgroupPermissions: may || 'rwm' }; });
+  if (b.gpu !== undefined && !!b.gpu !== is.gpu) out.DeviceRequests = [...(h.DeviceRequests || []).filter(d => !isGpu(d)), ...(b.gpu ? [{ Driver: 'nvidia', Count: -1, Capabilities: [['gpu']] }] : [])];
+  return out;
+}
+// The devices of the server an app can be given: what is plugged in, by the name that stays the same after it is unplugged.
+function listDevices(root) {
+  const fs = require('node:fs'), ls = d => { try { return fs.readdirSync(root + d); } catch { return []; } }, all = ls(''), list = [], seen = [];
+  for (const name of ls('/serial/by-id')) if (!name.includes(':')) try { const to = fs.readlinkSync(root + '/serial/by-id/' + name).split('/').pop(); seen.push(to); list.push({ name, at: '/dev/serial/by-id/' + name, to: '/dev/' + to }); } catch {}
+  for (const n of all) if (/^(ttyUSB|ttyACM|video)\d+$/.test(n) && !seen.includes(n)) list.push({ name: n, at: '/dev/' + n, to: '/dev/' + n });
+  if (all.includes('dri')) list.push({ kind: 'gpu', at: '/dev/dri', to: '/dev/dri' });
+  if (ls('/bus').includes('usb')) list.push({ kind: 'usb', at: '/dev/bus/usb', to: '/dev/bus/usb' });
+  return { list, nvidia: all.includes('nvidia0') };
+}
+const devices = async () => { const out = await onHost(['node', '-e', `console.log(JSON.stringify((${listDevices})('/homeport-dev')))`], ['/dev:/homeport-dev:ro']); return out === null ? listDevices('/dev') : JSON.parse(out); };
 
 // [address:]host:container[/udp]; the address (IPv4, or IPv6 in brackets) limits where the port is published.
 const PORT_MAP = /^(?:(\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:]+\]):)?(\d{1,5}):(\d{1,5})(?:\/(tcp|udp))?$/;
@@ -801,7 +993,7 @@ function installSpec(b) {
     name: b.name, network, ip: b.ip,
     body: {
       Env: b.env, ExposedPorts: exposed,
-      HostConfig: { PortBindings: bindings, Binds: b.volumes, RestartPolicy: { Name: restart }, NetworkMode: network },
+      HostConfig: { PortBindings: bindings, Binds: b.volumes, RestartPolicy: { Name: restart }, NetworkMode: network, ...limits(b) },
       NetworkingConfig: { EndpointsConfig: { [network]: b.ip ? { IPAMConfig: { IPv4Address: b.ip } } : {} } },
     },
   };
@@ -822,10 +1014,12 @@ function lanFromRoutes(text) {
 
 // The dashboard's own container only sees Docker's network, so the host's /proc/net files are read by a short-lived
 // helper on the host network.
-async function hostRead(file, binds) {
+const hostRead = async (file, binds) => await onHost(['cat', file], binds) ?? fs.readFileSync(file, 'utf8');
+// What a command says on the server, or null when Homeport itself runs there and can look on its own.
+async function onHost(cmd, Binds) {
   const self = await docker('GET', `/containers/${SELF}/json`).then(JSON.parse).catch(() => null);
-  if (!self) return fs.readFileSync(file, 'utf8'); // not in a container: this is the host
-  const made = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: ['cat', file], Cmd: [], HostConfig: { NetworkMode: 'host', Binds: binds } }));
+  if (!self) return null;
+  const made = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: cmd, Cmd: [], HostConfig: { NetworkMode: 'host', Binds } }));
   try {
     await docker('POST', `/containers/${made.Id}/start`);
     await docker('POST', `/containers/${made.Id}/wait`);
@@ -922,7 +1116,7 @@ async function settings(id) {
   return {
     name: c.Name.replace(/^\//, ''), image: c.Config.Image, ports, volumes: hostOf(c).Binds,
     env: (c.Config.Env || []).filter(e => !(old.Env || []).includes(e)),
-    network: netOf(c), ip: ipOf(c) || '', restart: c.HostConfig.RestartPolicy.Name || 'no',
+    network: netOf(c), ip: ipOf(c) || '', restart: c.HostConfig.RestartPolicy.Name || 'no', ...limitsOf(c.HostConfig),
     stack: (c.Config.Labels || {})['com.docker.compose.project'],
   };
 }
@@ -974,17 +1168,18 @@ async function giveFolders(ids, ours = []) {
 
 // Backups of Homeport 1.0.12 and before: one .tar holding homeport-backup.json (one container's settings) and
 // data/<n>.tar for each of its folders. Still restored; the ones made now are runBackup's.
-function tarEntry(name, buf) {
+const tarEntry = (name, buf) => [tarHead(name, buf.length), buf, Buffer.alloc((512 - buf.length % 512) % 512)];
+function tarHead(name, size) {
   const h = Buffer.alloc(512);
   h.write(name, 0, 100);
   h.write('0000644\0', 100); h.write('0000000\0', 108); h.write('0000000\0', 116);
-  h.write(buf.length.toString(8).padStart(11, '0') + '\0', 124);
+  h.write(size.toString(8).padStart(11, '0') + '\0', 124);
   h.write(Math.floor(Date.now() / 1000).toString(8).padStart(11, '0') + '\0', 136);
   h.write('        ', 148); h.write('0', 156); h.write('ustar\0', 257); h.write('00', 263);
   let sum = 0;
   for (const b of h) sum += b;
   h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
-  return [h, buf, Buffer.alloc((512 - buf.length % 512) % 512)];
+  return h;
 }
 // A tar of one file, the file given another name: on the server it can have another than inside the app.
 function tarRename(buf, name) {
@@ -1115,12 +1310,12 @@ const STACK = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 function compose(args) {
   // PUID/PGID/TZ/AppID are what CasaOS store files expect to be set.
-  const env = { PUID: '1000', PGID: '1000', TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, AppID: args[1], ...process.env, ...(process.platform === 'win32' ? {} : { DOCKER_HOST: 'unix://' + SOCK }) };
+  const env = { PUID: '1000', PGID: '1000', TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, AppID: args[1], ...process.env, ...(fs.existsSync(REGISTRIES) && { DOCKER_CONFIG: path.dirname(REGISTRIES) }), ...(process.platform === 'win32' ? {} : { DOCKER_HOST: 'unix://' + SOCK }) };
   return new Promise((resolve, reject) => {
     execFile('docker', ['compose', ...args], { env, maxBuffer: 1e7 }, (err, out, errOut) => {
       if (!err) return resolve(out);
       if (err.code === 'ENOENT') return reject(httpError(503, 'The docker compose command is not installed on the server'));
-      reject(httpError(502, errOut.trim().split('\n').slice(-6).join('\n') || err.message));
+      reject(httpError(502, errOut.trim().split('\n').filter(l => !/^\s*(Container|Network|Volume|Image) \S+ +\w+(ing|ed)\s*$/.test(l)).slice(-6).join('\n') || err.message)); // without the steps that went well
     });
   });
 }
@@ -1131,14 +1326,14 @@ const jobs = [];
 let jobSeq = 0, jobsRunning = false;
 function addJob(b, upload) {
   const { kind, body, tile } = b || {};
-  if (!['stack', 'container', 'update', 'move', 'backup', 'restore'].includes(kind) || !body || typeof body !== 'object') throw httpError(400, 'Invalid install');
+  if (!['stack', 'container', 'update', 'move', 'backup', 'restore', 'edit'].includes(kind) || !body || typeof body !== 'object') throw httpError(400, 'Invalid install');
   if (kind === 'container') installSpec(body); // a bad form is refused now, not later in the queue
   if (kind === 'move') { appQuery(body); endpoint(body.from); endpoint(body.to); if (!lines(body.copy)) throw httpError(400, 'Invalid request'); }
   // an update: a container moved to the newer image of its own, in the same queue so the page shows the download
   if (kind === 'update' && !/^[a-f0-9]{12,64}$/.test(body.id)) throw httpError(400, 'Invalid container');
   if (kind === 'backup' && (!APPKEY.test(body.key) || body.copy !== undefined && (!lines(body.copy) || !lines(body.skip)))) throw httpError(400, 'Invalid request');
   if (kind === 'restore' && !upload) upload = backupFile(body.key, body.file);
-  const name = String(kind === 'backup' || kind === 'restore' ? body.name || body.key.slice(2) : kind === 'update' ? body.name || body.id.slice(0, 12) : kind === 'stack' ? body.name : body.name || body.stack || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
+  const name = String(kind === 'backup' || kind === 'restore' ? body.name || body.key.slice(2) : kind === 'update' ? body.name || body.id.slice(0, 12) : kind === 'stack' || kind === 'edit' ? body.name : body.name || body.stack || String(body.image).split('/').pop().split(/[:@]/)[0]).slice(0, 100);
   const job = { id: String(++jobSeq), kind, name, state: 'queued', ...(['move', 'backup'].includes(kind) && { stop: new AbortController() }), copied: 0, upload, body, main: body.main, tile: tile && typeof tile === 'object' ? tile : null };
   jobs.push(job);
   runJobs();
@@ -1150,12 +1345,13 @@ async function runJobs() {
   for (let j; (j = jobs.find(j => j.state === 'queued'));) {
     j.state = 'running';
     try {
-      j.result = j.kind === 'move' ? await runMove(j) : j.kind === 'backup' ? await runBackup(j) : j.kind === 'restore' ? await runRestore(j) : j.kind === 'update' ? await updateApp(j.body.id, j) : j.kind === 'stack' ? await installStack(j.body) : await install(j.body);
+      await clearBenches();
+      j.result = j.kind === 'move' ? await runMove(j) : j.kind === 'backup' ? await runBackup(j) : j.kind === 'restore' ? await runRestore(j) : j.kind === 'update' ? await updateApp(j.body.id, j) : j.kind === 'stack' ? await installStack(j.body) : j.kind === 'edit' ? await editStack(j.body) : await install(j.body);
       await hostWay();
       await resample().catch(() => {}); // the tile's address is read from the container just made
       addTile(j);
       j.state = 'done'; // last, so whoever sees it done also sees its address
-    } catch (e) { j.state = 'failed'; j.error = e.message; if (j.body.auto) { console.error(`backup of ${j.name} failed:`, e.message); if (!j.gone) notify(`${j.name} was not backed up`, e.message); } }
+    } catch (e) { j.state = 'failed'; j.error = e.message; note(null, 'failed', `${j.name}: ${e.message}`); if (j.body.auto) { console.error(`backup of ${j.name} failed:`, e.message); if (!j.gone) notify(`${j.name} was not backed up`, e.message); } }
     if (j.body.auto && j.state === 'done' && j.note) notify(`The backup of ${j.name} needs a look`, j.note);
     if (j.body.auto && (j.state === 'done' && !j.note || j.gone)) jobs.splice(jobs.indexOf(j), 1); // the nightly ones speak only when something is wrong
     if (j.upload && path.dirname(j.upload) === BACKUPS) fs.rmSync(j.upload, { force: true }); // an uploaded one; those kept are in a folder of their app's
@@ -1215,6 +1411,7 @@ function saveTile(t, url, hosts, twin) {
 function jobView(j) {
   const v = { id: j.id, kind: j.kind, name: j.name, state: j.state, error: j.error, url: j.url, moved: !!j.result && Object.keys(j.result.moved || {}).length > 0 };
   if (j.kind === 'backup' || j.kind === 'restore') Object.assign(v, { step: j.step, copied: j.copied, note: j.note, ports: j.moved, moved: false, cancel: j.kind === 'backup' && j.state === 'running' });
+  if (j.kind === 'update' && j.step) v.step = j.step; // 'check' or 'back'
   if (j.kind === 'update' && j.stop) Object.assign(v, { step: 'backup', copied: j.copied, cancel: true });
   if (j.kind === 'move') Object.assign(v, { step: j.step, copied: j.copied, note: j.note, ports: j.moved, moved: false, cancel: j.state === 'running' && !j.sure && j.step !== 'undo' });
   if (j.state === 'running') {
@@ -1248,6 +1445,37 @@ async function startsAnew(files, name) {
   return (await look(at.map(s => ['bind', s]), 'peek')).every(l => l.gone || !l.dir || !l.bad && !l.files && !l.more);
 }
 
+// A stack's Compose file changed in the page. Should the new one fail, the one from before takes its place again; when it
+// works, that one is kept beside it, for a way back.
+const stackFile = (name, file = 'compose.yaml') => path.join(DATA, 'stacks', name, file), readText = file => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+async function editStack(b) {
+  if (!STACK.test(b.name)) throw httpError(400, 'Invalid stack name');
+  const file = stackFile(b.name), own = stackFile(b.name, 'renamed.yaml'), was = readText(file), wasOwn = readText(own);
+  if (was === null) throw httpError(404, 'Homeport does not have the Compose file of this stack: it was installed by something else');
+  if (b.was !== was) throw httpError(409, 'The file was changed meanwhile. Open it again');
+  const all = async () => (await Promise.all(JSON.parse(await docker('GET', `/containers/json?all=1&filters=${encodeURIComponent(JSON.stringify({ label: ['com.docker.compose.project=' + b.name] }))}`)).map(c => inspect(c.Id)))).sort((x, y) => x.Id.localeCompare(y.Id));
+  const service = c => c.Config.Labels['com.docker.compose.service'], old = await all();
+  if (old.some(c => isSelf(c.Id))) throw httpError(400, 'Homeport is in this stack, and it would stop in the middle of changing itself');
+  // addresses on the home network given beside the file, which a container made again would lose
+  const listed = Object.values(JSON.parse(await compose(['-p', b.name, '-f', file, 'config', '--format', 'json']).catch(() => '{}')).networks || {}).map(n => n.name);
+  const lan = JSON.parse(await docker('GET', '/networks')).filter(n => LAN_DRIVERS.includes(n.Driver) && !listed.includes(n.Name)).map(n => n.Name);
+  const putBack = async () => { for (const c of await all()) { const o = old.find(o => service(o) === service(c)); for (const [n, e] of Object.entries(o ? o.NetworkSettings.Networks : {})) if (lan.includes(n) && !c.NetworkSettings.Networks[n]) await docker('POST', `/networks/${encodeURIComponent(n)}/connect`, { Container: c.Id, EndpointConfig: { IPAMConfig: e.IPAMConfig } }); } };
+  const release = hold(old.map(c => c.Id));
+  try {
+    const done = await installStack({ name: b.name, compose: b.compose, edit: true });
+    await putBack();
+    writeSafe(stackFile(b.name, 'compose-before.yaml'), was, 0o600);
+    return done;
+  } catch (e) {
+    fs.writeFileSync(file, was);
+    if (wasOwn === null) fs.rmSync(own, { force: true }); else fs.writeFileSync(own, wasOwn);
+    const state = list => list.map(c => c.Id + c.State.Running).join();
+    if (state(await all()) === state(old)) throw httpError(e.status || 502, `Nothing was changed: ${e.message}`);
+    try { await compose(['-p', b.name, '-f', file, ...(wasOwn === null ? [] : ['-f', own]), 'up', '-d', '--quiet-pull', '--remove-orphans']); await putBack(); }
+    catch (x) { throw httpError(502, `${e.message}\nThe file from before is back, but the stack did not start with it: ${x.message}`); }
+    throw httpError(e.status || 502, `${e.message}\nThe stack runs with the file from before again.`);
+  } finally { release(); }
+}
 async function installStack(b) {
   if (!b || typeof b.name !== 'string' || !STACK.test(b.name)) throw httpError(400, 'Invalid stack name. Use lowercase letters, digits, dash, underscore');
   if (typeof b.compose !== 'string' || !b.compose.trim() || b.compose.length > 200000) throw httpError(400, 'Invalid compose file');
@@ -1288,18 +1516,19 @@ async function installStack(b) {
     }
     text = putKeys(text, pairs, keys);
   }
-  const moved = {};
+  const moved = {}, gone = b.edit ? ['--remove-orphans'] : []; // a service taken out of the file
   // ponytail: images written with ${VARIABLES} are left to compose to pull, without progress.
   for (const m of new Set([...text.matchAll(/^[ \t]*image:[ \t]*["']?([^\s"'#]+)/gm)].map(m => m[1]).filter(i => !i.includes('$') && IMAGE.test(i)))) {
+    if (b.edit && await docker('GET', `/images/${withTag(m)}/json`).then(() => true, () => false)) continue; // an edit is not an update
     try { await pull(withTag(m)); } catch (e) { throw plain(e); }
   }
   const mine = encodeURIComponent(JSON.stringify({ label: [`com.docker.compose.project=${b.name}`] }));
   for (let tries = 0; ; tries++) {
     fs.writeFileSync(file, text);
     try {
-      await compose(['-p', b.name, ...withFiles, 'up', '--no-start', '--quiet-pull']);
+      await compose(['-p', b.name, ...withFiles, 'up', '--no-start', '--quiet-pull', ...gone]);
       await giveFolders(JSON.parse(await docker('GET', `/containers/json?all=1&filters=${mine}`)).map(c => c.Id), made);
-      await compose(['-p', b.name, ...withFiles, 'up', '-d', '--quiet-pull']); break;
+      await compose(['-p', b.name, ...withFiles, 'up', '-d', '--quiet-pull', ...gone]); break;
     }
     catch (e) {
       const fix = tries < 10 && fixCompose(text, e.message, taken);
@@ -1470,13 +1699,15 @@ function walk([mode, ...roots]) {
   console.log(JSON.stringify(roots.map(r => { try { return one(r); } catch (e) { if (peek) return { dir: true, bad: e.code || e.message }; throw e; } })));
 }
 const WALK = `${tally.toString().replace(/^/, 'const tally = ')};${count};(${walk})(process.argv.slice(1))`;
+const onServer = async ([type, m]) => { if (type === 'bind') return m; const v = JSON.parse(await docker('GET', `/volumes/${encodeURIComponent(m)}`)); return hostFolder(v) || v.Mountpoint; };
+const ownContainer = () => docker('GET', `/containers/${SELF}/json`).then(JSON.parse).catch(e => { if (e.status === 404) return null; throw e; });
 // What is in folders and volumes ([type, name] each) of this server; `gone: true` for a folder that isn't there.
 async function look(mounts, mode = 'whole') {
   if (!mounts.length) return [];
-  const self = await docker('GET', `/containers/${SELF}/json`).then(JSON.parse).catch(e => { if (e.status === 404) return null; throw e; });
+  const self = await ownContainer();
   const read = text => { try { return JSON.parse(text); } catch { throw httpError(502, `The folders could not be read: ${text.trim().split('\n').find(l => /^Error|EACCES|EIO/.test(l)) || text.trim().slice(-300)}`); } };
   if (!self) { // on the server itself
-    const at = await Promise.all(mounts.map(async ([type, m]) => { if (type === 'bind') return m; const v = JSON.parse(await docker('GET', `/volumes/${encodeURIComponent(m)}`)); return hostFolder(v) || v.Mountpoint; }));
+    const at = await Promise.all(mounts.map(onServer));
     const here = at.map(p => fs.existsSync(p)), found = at.filter((_, i) => here[i]);
     const said = !found.length ? [] : read(await new Promise(done => execFile(process.execPath, ['-e', WALK, mode, ...found], { maxBuffer: 2 ** 26 }, (e, out, err) => done(e ? err || e.message : out))));
     return here.map(yes => yes ? said.shift() : { gone: true });
@@ -1499,21 +1730,21 @@ async function look(mounts, mode = 'whole') {
     } finally { if (id) await docker('DELETE', `/containers/${id}?force=1&v=1`).catch(() => {}); }
   }
 }
+const tarNum = b => b[0] & 0x80 ? Number(BigInt.asIntN(88, BigInt('0x' + b.subarray(1).toString('hex')))) : parseInt(b.toString('latin1').replace(/\0.*$/s, '').trim() || '0', 8);
 // The same tallies from a tar going by: `seen(name)` gives the tally a file belongs to and its name there. What comes out is
 // the tar without its end, so several can follow each other. One that stops before its end is an error, however it stopped.
 async function* tarBody(src, seen) {
-  const num = b => b[0] & 0x80 ? Number(BigInt.asIntN(88, BigInt('0x' + b.subarray(1).toString('hex')))) : parseInt(b.toString('latin1').replace(/\0.*$/s, '').trim() || '0', 8);
   const str = b => { const i = b.indexOf(0); return b.toString('latin1', 0, i < 0 ? b.length : i); };
   let head = Buffer.alloc(0), left = 0, note = null, pax = {}, ended = false;
   const entry = h => {
-    const sum = num(h.subarray(148, 156)), was = h.reduce((a, b, i) => a + (i >= 148 && i < 156 ? 32 : b), 0);
+    const sum = tarNum(h.subarray(148, 156)), was = h.reduce((a, b, i) => a + (i >= 148 && i < 156 ? 32 : b), 0);
     if (sum !== was) throw httpError(502, 'The copy is damaged, or it stopped before its end.');
     const type = String.fromCharCode(h[156] || 48);
-    let size = num(h.subarray(124, 136));
+    let size = tarNum(h.subarray(124, 136));
     if (/[xgLK]/.test(type)) { note = { type, size, got: [] }; left = Math.ceil(size / 512) * 512; return; }
     const ustar = h.toString('latin1', 257, 263) === 'ustar\0', name = pax.path ?? (ustar && h[345] ? str(h.subarray(345, 500)) + '/' : '') + str(h.subarray(0, 100));
     if (pax.size !== undefined) size = +pax.size;
-    const link = pax.linkpath ?? str(h.subarray(157, 257)), mtime = Math.floor(pax.mtime !== undefined ? +pax.mtime : num(h.subarray(136, 148)));
+    const link = pax.linkpath ?? str(h.subarray(157, 257)), mtime = Math.floor(pax.mtime !== undefined ? +pax.mtime : tarNum(h.subarray(136, 148)));
     pax = {};
     left = type === '0' || type === '7' ? Math.ceil(size / 512) * 512 : 0;
     const w = seen(name.replace(/\/+$/, ''));
@@ -2708,9 +2939,256 @@ async function tileStatus(req) {
 async function control(id, what, full) {
   if ([...held].some(h => h.startsWith(id))) hold([...held]);
   if (what === 'stop') { const c = (latest || []).find(c => c.id.startsWith(id)); if (c) meant.add(c.name); }
+  if (!what) await clearBenches(); // or a volume of the app's own would stay behind
   if (what === 'stop' && full) await stop(id); // for a move
   else await docker(what ? 'POST' : 'DELETE', what ? `/containers/${id}/${what}` : `/containers/${id}?force=1`);
   await resample();
+}
+
+/* space */
+// What Docker keeps on this server, how big it is and what it is there for. Nothing in use is deleted: that is looked up
+// again at the time, and Docker is never told to force it.
+async function space() {
+  await clearBenches(); // or an app's volume would be in use by a helper of ours
+  const json = p => docker('GET', p).then(JSON.parse), project = 'com.docker.compose.project';
+  const [cts, images, { Volumes: volumes }, nets, df] = await Promise.all([json('/containers/json?all=1'), json('/images/json'), json('/volumes'), json('/networks'), json('/system/df?type=volume&verbose=1')]);
+  const names = test => cts.filter(test).map(c => (c.Names[0] || c.Id.slice(0, 12)).replace(/^\//, ''));
+  const sizes = new Map((df.Volumes || (df.VolumeUsage || {}).Items || []).map(v => [v.Name, (v.UsageData || {}).Size])); // Docker 29 has them in another place
+  const saved = new Map(); // image -> the apps whose backups were made with it
+  for (const a of listBackups()) for (const b of a.files) {
+    const o = await openBackup(path.join(BACKUPS, a.key, b.file)).catch(() => null); // a damaged one holds nothing back
+    if (!o) continue;
+    o.close();
+    for (const c of (o.meta.spec || {}).containers || []) saved.set(c.imageId, (saved.get(c.imageId) || new Set()).add(a.name));
+  }
+  return {
+    images: images.map(i => {
+      const tags = (i.RepoTags || []).filter(t => t !== '<none>:<none>'), digests = (i.RepoDigests || []).filter(d => !d.startsWith('<none>'));
+      const row = { id: i.Id, name: tags[0] || (digests[0] || '').split('@')[0] || i.Id.replace('sha256:', '').slice(0, 12), old: !tags.length, refs: [...tags, ...digests], size: i.Size, t: i.Created * 1000,
+        used: names(c => c.ImageID === i.Id), saved: [...saved.get(i.Id) || []], kept: tags.some(t => t.startsWith('homeport-kept/')), made: !!tags.length && !digests.length };
+      return { ...row, spare: !row.used.length && !row.saved.length && !row.kept && !row.made }; // what goes in one go: it can be downloaded again
+    }),
+    volumes: (volumes || []).map(v => ({ id: v.Name, name: v.Name, size: sizes.get(v.Name) ?? -1, t: Date.parse(v.CreatedAt) || 0, stack: (v.Labels || {})[project] || '', used: names(c => (c.Mounts || []).some(m => m.Type === 'volume' && m.Name === v.Name)) })),
+    networks: nets.filter(n => !['bridge', 'host', 'none', 'docker_gwbridge'].includes(n.Name) && n.Scope !== 'swarm').map(n => {
+      const used = names(c => Object.entries((c.NetworkSettings || {}).Networks || {}).some(([name, e]) => name === n.Name || e.NetworkID === n.Id));
+      return { id: n.Id, name: n.Name, driver: n.Driver, stack: (n.Labels || {})[project] || '', used, spare: !used.length && !LAN_DRIVERS.includes(n.Driver) }; // one on the home network was made by hand
+    }),
+  };
+}
+// { images, networks } by id, as many as were shown, or one { volume }: that is where the apps' data is.
+async function freeSpace(b) {
+  if (jobsRunning || held.size || moves.size) throw httpError(409, 'An install, an update or a backup is under way. Try again when it is done.');
+  const now = await space(), left = [], what = b || {};
+  const each = async (kind, ids, run) => {
+    for (const id of Array.isArray(ids) ? ids : []) {
+      const x = now[kind].find(o => o.id === id);
+      if (!x) continue; // gone meanwhile
+      if (x.used.length) { left.push(`${x.name} is used by ${x.used.join(', ')}`); continue; }
+      try { await run(x); } catch (e) { left.push(`${x.name}: ${e.message}`); }
+    }
+  };
+  await each('images', what.images, async x => {
+    // by its names: by its id Docker refuses one that has several
+    for (const ref of x.refs.length ? x.refs : [x.id]) await docker('DELETE', `/images/${ref}`).catch(e => { if (e.status !== 404) throw e; });
+  });
+  await each('networks', what.networks, x => docker('DELETE', `/networks/${x.id}`));
+  if (typeof what.volume === 'string') await each('volumes', [what.volume], x => docker('DELETE', `/volumes/${encodeURIComponent(x.id)}`));
+  return { left };
+}
+
+/* terminal */
+// A shell in a container. What it writes is one long answer and what is typed comes in requests of its own, so it goes
+// through another server's Homeport, or any proxy, the way everything else does.
+const shells = new Map(); // token -> { id, exec, sock }
+async function openShell(id, res) {
+  const c = await inspect(id), name = c.Name.slice(1);
+  if (isSelf(c.Id)) throw httpError(400, 'Homeport has no terminal into its own container');
+  if (!c.State.Running) throw httpError(409, `${name} is not running`);
+  // its number inside the container comes first: Docker leaves a shell running when the connection to it ends
+  const exec = JSON.parse(await docker('POST', `/containers/${c.Id}/exec`, { AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: true, Env: ['TERM=xterm-256color'],
+    DetachKeys: 'ctrl-^,ctrl-^,ctrl-^', // Docker's own, Ctrl+P first, would hold back a key shells use
+    Cmd: ['/bin/sh', '-c', 'echo $$; [ -x /bin/bash ] && exec /bin/bash; exec /bin/sh'] })).Id;
+  const none = () => httpError(409, `${name} has no shell in it, so it can't have a terminal. Its image holds only the app itself.`);
+  const sock = await new Promise((resolve, reject) => {
+    const body = JSON.stringify({ Detach: false, Tty: true });
+    const req = http.request({ socketPath: SOCK, method: 'POST', path: `/exec/${exec}/start`, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Connection: 'Upgrade', Upgrade: 'tcp' } });
+    req.on('upgrade', (r, s, head) => { s.setTimeout(0); if (head.length) s.unshift(head); resolve(s); });
+    req.on('response', r => { r.resume(); reject(none()); });
+    req.on('error', () => reject(httpError(503, 'Docker is not reachable.')));
+    req.end(body);
+  });
+  sock.on('error', () => sock.destroy());
+  let got = Buffer.alloc(0);
+  const pid = await new Promise(done => {
+    const more = d => { got = Buffer.concat([got, d]); if (got.includes(10)) { sock.pause(); sock.off('data', more); done(+(got.toString('latin1').match(/^(\d+)\r?\n/) || [])[1]); } };
+    sock.on('data', more); sock.once('close', () => done(0));
+  });
+  if (!pid) { sock.destroy(); throw none(); }
+  const token = crypto.randomBytes(16).toString('hex');
+  let over = false; // it ended by itself: its number may be another program's by now
+  shells.set(token, { id: c.Id, exec, sock });
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Accel-Buffering': 'no' });
+  res.write(token + '\n'); res.write(got.subarray(got.indexOf(10) + 1));
+  const alive = setInterval(() => res.write('\0'), 30e3); // terminals pass over it; proxies cut an answer that stays silent
+  const shut = async () => {
+    if (!shells.delete(token)) return;
+    clearInterval(alive); res.end(); sock.destroy();
+    if (over) return;
+    const { Id } = JSON.parse(await docker('POST', `/containers/${c.Id}/exec`, { Cmd: ['/bin/sh', '-c', `kill -9 ${pid}`] }));
+    await docker('POST', `/exec/${Id}/start`, { Detach: true });
+  };
+  const end = () => shut().catch(() => {}); // the container may be stopped, and the shell with it
+  sock.on('end', () => { over = true; end(); }); sock.on('close', end); res.on('close', end);
+  if (res.destroyed) return end();
+  sock.pipe(res, { end: false });
+}
+const shellOf = (id, token) => { const s = shells.get(token); if (!s || !s.id.startsWith(id)) throw httpError(404, 'This terminal has ended'); return s; };
+
+/* an app's files */
+// Those in the folders and volumes it was given. What else is inside the container goes at its next update, so it isn't
+// offered for changes. Listing and writing are done by a program of ours in a helper that has the same folders, so they work
+// for an app that doesn't start, or has no shell; reading is Docker's own.
+const LISTED = 2000, TEXT_MAX = 1024 ** 2, FILE_MAX = 8 * 1024 ** 3 - 1; // the last is what a tar's header can say
+// roots: [{ at, real, ro }], the folder's path in the app and where it is for this program. Gives what to answer, or { error, status }.
+function fileWork({ roots, path, put, was, size, max }) {
+  const fs = require('node:fs'), no = (status, error) => Object.assign(new Error(error), { status });
+  const row = (name, p, real) => {
+    try {
+      const l = fs.lstatSync(p), s = l.isSymbolicLink() && real ? fs.statSync(real(p)) : l;
+      return { name, dir: s.isDirectory(), file: s.isFile(), size: s.size, t: Math.floor(s.mtimeMs) };
+    } catch { return { name, dir: false, file: false, size: 0, t: 0 }; } // a link to nowhere or out of the folder, or gone meanwhile
+  };
+  const work = () => {
+    if (!path) return { list: roots.map(r => ({ ...row(r.at, r.real), ro: r.ro })) };
+    const r = roots.filter(r => path === r.at || path.startsWith(r.at + '/')).sort((a, b) => b.at.length - a.at.length)[0];
+    if (!r) throw no(404, 'This folder is not one the app was given');
+    // a link in it that leads out of it is not followed: the app may have made it
+    const top = fs.realpathSync(r.real), real = p => { const q = fs.realpathSync(p); if (q !== top && !q.startsWith(top + '/')) throw no(403, 'This is a link to somewhere outside the app\'s folders'); return q; };
+    const p = r.real + path.slice(r.at.length);
+    if (!put) {
+      const names = fs.readdirSync(real(p)).sort();
+      return { list: names.slice(0, max).map(n => row(n, p + '/' + n, real)), more: names.length > max, ro: r.ro };
+    }
+    if (r.ro) throw no(403, 'The app can only read this folder, so it can\'t be changed here either');
+    const i = p.lastIndexOf('/'), dir = p === r.real ? null : real(p.slice(0, i)), there = fs.existsSync(p), at = there ? real(p) : dir + p.slice(i), old = there ? fs.statSync(at) : null;
+    if (!there && !dir) throw no(404, 'It is no longer there');
+    if (old && !old.isFile()) throw no(409, 'A folder already has this name');
+    if (old && was === '') throw no(409, 'A file with this name is already there');
+    if (old && +was && Math.abs(old.mtimeMs - was) > 2) throw no(409, 'The file was changed by something else since you opened it. Copy your changes, then open it again.');
+    const disk = fs.statfsSync(old ? at : dir);
+    if (size - (old ? old.size : 0) > disk.bavail * disk.bsize - 1e6) throw no(507, 'There is not enough free space for this file');
+    // written into the same file, so its owner and permissions stay, and an app that has it open or mounted alone sees the change
+    const from = fs.openSync(put, 'r'), to = fs.openSync(at, old ? 'r+' : 'wx', 0o644), b = Buffer.alloc(2 ** 20);
+    try {
+      for (let n; (n = fs.readSync(from, b, 0, b.length, null));) fs.writeFileSync(to, b.subarray(0, n));
+      fs.ftruncateSync(to, size);
+      if (!old) { const d = fs.statSync(dir); fs.fchownSync(to, d.uid, d.gid); }
+      fs.fsyncSync(to);
+    } catch (e) { if (!old) fs.rmSync(at, { force: true }); throw e; } finally { fs.closeSync(to); fs.closeSync(from); }
+    return { t: Math.floor(fs.statSync(at).mtimeMs) };
+  };
+  try { return work(); } catch (e) { return { status: e.status || { ENOENT: 404, ENOTDIR: 404, ENOSPC: 507 }[e.code] || 502, error: e.status ? e.message : { ENOENT: 'It is no longer there', ENOTDIR: 'It is no longer there', ENOSPC: 'There is not enough free space for this file', EROFS: 'This folder can only be read' }[e.code] || e.message }; }
+}
+const FILEWORK = `const a = JSON.parse(process.argv[1]); console.log(JSON.stringify((${fileWork})(a))); if (a.put) require('node:fs').rmSync(a.put, { force: true })`;
+const filePath = p => { if (typeof p !== 'string' || !p.startsWith('/') || p.length > 4096 || /[\0]/.test(p) || path.posix.normalize(p) !== p || p.endsWith('/')) throw httpError(400, 'Invalid path'); return p; };
+// The helper for an app: kept for two minutes after its last use, as making one takes far longer than what is asked of it.
+const benches = new Map(); // container -> { made, busy, timer }
+async function onBench(c, make, run) {
+  let b = benches.get(c.Id);
+  if (b && !await b.made.then(inspect).then(x => x.State.Running).catch(() => false)) b = null;
+  if (!b) { b = { made: make(), busy: 0 }; benches.set(c.Id, b); }
+  b.busy++; clearTimeout(b.timer);
+  try { return await run(await b.made); }
+  finally { b.busy--; clearTimeout(b.timer); b.timer = setTimeout(() => clearBench(c.Id), 120e3); }
+}
+const clearBenches = () => Promise.all([...benches.keys()].map(clearBench));
+async function clearBench(id) {
+  const b = benches.get(id);
+  if (!b || b.busy) return;
+  benches.delete(id); clearTimeout(b.timer);
+  await b.made.then(h => docker('DELETE', `/containers/${h}?force=1&v=1`)).catch(() => {});
+}
+// Lists a folder of the app's, or writes the file `from` (a stream of `size` bytes) at that path in it.
+async function appFiles(id, what, from) {
+  const c = await inspect(id);
+  if (isSelf(c.Id)) throw httpError(400, 'Homeport\'s own files are not shown here');
+  const given = (c.Mounts || []).filter(m => ['bind', 'volume'].includes(m.Type) && !SYSTEM.test(m.Source || ''));
+  const list = given.map(m => [m.Type, m.Type === 'volume' ? m.Name : m.Source]), roots = given.map(m => ({ at: path.posix.normalize(m.Destination).replace(/(.)\/$/, '$1'), ro: !m.RW }));
+  if (!given.length) return { list: [] };
+  const free = hold([c.Id]), release = from ? free : () => {}; // its files are not changed while they are copied
+  if (!from) free(); // looking keeps nothing else waiting
+  const whole = async function* () { let n = 0; for await (const b of from) { n += b.length; yield b; } if (n !== what.size) throw httpError(400, 'The file did not arrive whole'); };
+  const answer = r => { if (r.error) throw httpError(r.status, r.error); return r; };
+  let tmp;
+  try {
+    const self = await ownContainer();
+    if (!self) { // on the server itself
+      for (const [i, m] of list.entries()) roots[i].real = await onServer(m);
+      if (from) { fs.mkdirSync(DATA, { recursive: true }); await pipeline(whole, fs.createWriteStream(tmp = path.join(DATA, `.upload-${crypto.randomBytes(8).toString('hex')}`), { mode: 0o600 })); }
+      return answer(fileWork({ ...what, roots, put: tmp }));
+    }
+    for (const r of roots) r.real = '/files' + r.at;
+    const make = async () => {
+      const { Id } = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: ['sleep', '3600'], Cmd: [], User: '0', Labels: { 'homeport.backup': '1' },
+        HostConfig: { AutoRemove: true, NetworkMode: 'none', SecurityOpt: ['label=disable'], Mounts: list.map(([Type, Source], i) => ({ Type, Source, Target: roots[i].real, ReadOnly: roots[i].ro })) } }));
+      await docker('POST', `/containers/${Id}/start`).catch(async e => { await docker('DELETE', `/containers/${Id}?force=1&v=1`).catch(() => {}); throw e; });
+      return Id;
+    };
+    return await onBench(c, make, async helper => {
+      const name = `homeport-${crypto.randomBytes(8).toString('hex')}`;
+      // ponytail: an upload takes its size on Docker's disk too until it is in place; straight into the folder if that ever matters
+      if (from) await putTar(helper, '/', (async function* () { yield tarHead(name, what.size); yield* whole(); yield Buffer.alloc((512 - what.size % 512) % 512); yield TAR_END; })());
+      const { Id } = JSON.parse(await docker('POST', `/containers/${helper}/exec`, { AttachStdout: true, AttachStderr: true, Cmd: ['node', '-e', FILEWORK, JSON.stringify({ ...what, roots, put: from && '/' + name })] }));
+      const text = demux(await docker('POST', `/exec/${Id}/start`, { Detach: false, Tty: false }, true));
+      let r; try { r = JSON.parse(text); } catch { throw httpError(502, `The folder could not be read: ${text.trim().slice(-300)}`); }
+      return answer(r);
+    });
+  } finally {
+    release();
+    if (tmp) fs.rmSync(tmp, { force: true });
+  }
+}
+// The bytes of the only file in a tar.
+async function* fileIn(src) {
+  let buf = Buffer.alloc(0), left = -1, big;
+  for await (const c of src) {
+    buf = left < 0 ? Buffer.concat([buf, c]) : c;
+    while (left < 0 && buf.length >= 512) {
+      const size = tarNum(buf.subarray(124, 136)), end = 512 + Math.ceil(size / 512) * 512;
+      if (!/[xgLK]/.test(String.fromCharCode(buf[156]))) { left = big ?? size; buf = buf.subarray(512); }
+      else if (buf.length >= end) { big = +(buf.toString('latin1', 512, end).match(/(?:^|\n)\d+ size=(\d+)\n/) || [])[1] || big; buf = buf.subarray(end); }
+      else break;
+    }
+    if (left > 0 && buf.length) { yield buf.subarray(0, left); left -= Math.min(left, buf.length); }
+  }
+  if (left) throw httpError(502, 'The copy stopped before its end.');
+}
+const statIn = (id, at) => new Promise((resolve, reject) => {
+  http.request({ socketPath: SOCK, method: 'HEAD', path: `/containers/${id}/archive?path=${encodeURIComponent(at)}` }, r => {
+    r.resume();
+    if (r.statusCode >= 400) return reject(httpError(r.statusCode === 404 ? 404 : 502, r.statusCode === 404 ? 'It is no longer there' : `Docker error ${r.statusCode} reading ${at}`));
+    const s = JSON.parse(Buffer.from(r.headers['x-docker-container-path-stat'], 'base64'));
+    resolve({ dir: s.mode >= 2 ** 31, file: !(s.mode & 0x8f280000), link: s.linkTarget, size: s.size, t: Date.parse(s.mtime) }); // Go's file modes
+  }).on('error', () => reject(httpError(503, 'Docker is not reachable.'))).end();
+});
+// A file as it is, a folder as a .tar; or, to be changed in the page, a text and when it was last changed.
+async function fileOut(id, at, text, res) {
+  if (isSelf((await inspect(id)).Id)) throw httpError(400, 'Homeport\'s own files are not shown here');
+  let s = await statIn(id, at);
+  if (s.link) s = await statIn(id, at = s.link);
+  if (!s.dir && !s.file) throw httpError(400, 'This is not a file that can be opened');
+  if (text && (s.dir || s.size > TEXT_MAX)) throw httpError(413, 'This file is too big to change here (over 1 MB). Save a copy of it instead.');
+  const src = await archive(id, at), out = s.dir ? src : fileIn(src);
+  if (text) {
+    const got = [];
+    for await (const b of out) got.push(b);
+    let t = null;
+    try { t = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(got)); } catch {}
+    if (t === null || t.includes('\0')) throw httpError(415, 'This is not a text file, so it can\'t be changed here. Save a copy of it instead.');
+    return { text: t, t: s.t };
+  }
+  res.writeHead(200, { 'Content-Type': s.dir ? 'application/x-tar' : 'application/octet-stream', 'Content-Disposition': 'attachment', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  await pipeline(out, res).catch(() => res.destroy()); // cut short, so the browser doesn't take it for whole
 }
 
 /* AI apps, over MCP */
@@ -2797,8 +3275,9 @@ async function mcp(req, send) {
   const say = (text, isError) => reply({ result: { content: [{ type: 'text', text }], ...(isError && { isError }) } });
   const missing = (t.need || []).find(k => a[k] === undefined);
   if (missing) return say(`${missing} is missing`, true);
+  if (t.write) req.ai = key.name;
   if (t.write) console.log(`AI access: ${key.name}: ${p.name} ${a.app || a.name || ''} ${Object.keys(a.set || {}).join(' ')}`.trim().replace(/[\r\n]/g, ' '));
-  try { const r = await t.run(a, req); return say(typeof r === 'string' ? r : JSON.stringify(r, null, 1)); }
+  try { const r = await t.run(a, req); if (t.write) note(req, 'ai', `${p.name} ${a.app || a.name || ''}`.trim()); return say(typeof r === 'string' ? r : JSON.stringify(r, null, 1)); }
   catch (e) { return say(e.message, true); }
 }
 
@@ -2811,18 +3290,30 @@ async function handle(req, res) {
   const get = req.method === 'GET';
 
   if (APP) requireAdmin(req);
+  else if (!OPEN.test(url) && readSignIn().look) requireLook(req);
+  if (req.method === 'POST' && url === '/api/sign-in') return signIn(req, res, send);
+  const did = (what, name) => note(req, what, name);
+  if (req.method === 'DELETE' && url === '/api/sign-in') {
+    const mine = [typed(req), lookToken(req)].map(tokenHash);
+    saveSignIn({ tokens: readSignIn().tokens.filter(t => t.name || !mine.includes(t.hash)) });
+    res.setHeader('Set-Cookie', `${LOOKER}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+    return send(200, { ok: true });
+  }
+  if (get && url === '/api/sign-in/out') return send(200, { locked: !!readSignIn().look }); // whether there is anything to sign out of
   const on = req.url.match(FORWARD);
   if (on) return forward(req, res, on[1], on[2]);
   if (url === '/mcp') return mcp(req, send);
   if (get && url === '/api/servers') return send(200, shownServers());
   if (req.method === 'POST' && url === '/api/servers') {
     requireAdmin(req);
-    await addServer(await readJson(req));
+    const b = await readJson(req);
+    await addServer(b); did('server', b.url);
     return send(200, shownServers());
   }
   const sv = url.match(/^\/api\/servers\/([a-f0-9]{8})$/);
   if (sv && req.method === 'DELETE') {
     requireAdmin(req);
+    did('server-gone', (readServers().find(s => s.id === sv[1]) || {}).name);
     writeServers(readServers().filter(s => s.id !== sv[1]));
     return send(200, shownServers());
   }
@@ -2834,9 +3325,10 @@ async function handle(req, res) {
       if (!name || name.length > 60 || /[\r\n]/.test(name)) throw httpError(400, 'Invalid name');
       if (readAi().some(k => k.name === name)) throw httpError(409, 'A key with this name exists. Remove it first, or use another name');
       writeJson(AI, [...readAi(), { name, write: b.write === true, hash: hash(key), t: Date.now() }], 0o600);
+      did('key', name);
       return send(200, { key });
     }
-    if (req.method === 'DELETE') writeJson(AI, readAi().filter(k => k.name !== query().name), 0o600);
+    if (req.method === 'DELETE') { did('key-gone', query().name); writeJson(AI, readAi().filter(k => k.name !== query().name), 0o600); }
     return send(200, readAi().map(({ name, write, t }) => ({ name, write, t })));
   }
   if (get && url === '/api/move') { requireAdmin(req); const q = query(); return send(200, await movePlan(q.from, q)); }
@@ -2871,7 +3363,9 @@ async function handle(req, res) {
   if (get && url === '/api/jobs') return send(200, jobs.map(jobView));
   if (req.method === 'POST' && url === '/api/jobs') {
     requireAdmin(req);
-    return send(200, jobView(addJob(await readJson(req))));
+    const j = addJob(await readJson(req));
+    did(j.kind, j.name);
+    return send(200, jobView(j));
   }
   const jb = url.match(/^\/api\/jobs(?:\/(\d+))?$/);
   if (jb && req.method === 'DELETE') {
@@ -2894,7 +3388,7 @@ async function handle(req, res) {
   }
   if (req.method === 'POST' && url === '/api/networks/lan') {
     requireAdmin(req);
-    await createLan(await readJson(req));
+    await createLan(await readJson(req)); did('lan');
     return send(200, { ok: true });
   }
   const sg = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/settings$/);
@@ -2904,7 +3398,8 @@ async function handle(req, res) {
   }
   if (sg && req.method === 'PUT') {
     requireAdmin(req);
-    await recreate(sg[1], await readJson(req));
+    const name = ctName(sg[1]);
+    await recreate(sg[1], await readJson(req)); did('settings', name);
     await resample();
     return send(200, { ok: true });
   }
@@ -2913,14 +3408,14 @@ async function handle(req, res) {
     requireAdmin(req);
     const b = await readJson(req), sch = b && { check: b.check, time: b.time, auto: b.auto, backup: b.backup ?? true };
     if (!validSched(sch)) return send(400, { error: 'Invalid update schedule' });
-    writeJson(SCHED, sch);
+    writeJson(SCHED, sch); did('schedule');
     return send(200, sch);
   }
   if (get && url === '/api/names') return send(200, await httpsView());
   if (url === '/api/https') {
     requireAdmin(req);
-    if (req.method === 'PUT') await setHttps(await readJson(req));
-    if (req.method === 'DELETE') { closeFront(); fs.rmSync(HTTPS, { force: true }); httpsNow.error = null; }
+    if (req.method === 'PUT') { await setHttps(await readJson(req)); did('https'); }
+    if (req.method === 'DELETE') { did('https-off'); closeFront(); fs.rmSync(HTTPS, { force: true }); httpsNow.error = null; }
     return send(200, await httpsView(true));
   }
   if (req.method === 'POST' && url === '/api/https/port') { requireAdmin(req); return send(200, { port: await publishHttps() }); }
@@ -2930,18 +3425,18 @@ async function handle(req, res) {
     const to = String((await readJson(req) || {}).url || '').trim();
     if (to && (!isUrl(to) || to.length > 1000)) return send(400, { error: 'Invalid address' });
     if (to) await sendLetter(to, 'Homeport', 'Messages from Homeport will come here.'); // only one that works is kept
-    writeJson(NOTIFY, { url: to }, 0o600);
+    writeJson(NOTIFY, { url: to }, 0o600); did('messages');
     return send(200, { url: to });
   }
-  if (req.method === 'POST' && url === '/api/restore') { requireAdmin(req); return send(200, jobView(await restoreUpload(req))); }
+  if (req.method === 'POST' && url === '/api/restore') { requireAdmin(req); const j = await restoreUpload(req); did('restore', j.name); return send(200, jobView(j)); }
   if (get && url === '/api/backups') {
     const admin = requireReader(req);
     return send(200, { apps: listBackups(), now: clock(new Date()), ...(admin && { keys: readKeys().map(k => ({ name: k.name, t: k.t })) }) });
   }
-  if (req.method === 'POST' && url === '/api/backups/key') { requireAdmin(req); return send(200, { key: addKey((await readJson(req) || {}).name) }); }
+  if (req.method === 'POST' && url === '/api/backups/key') { requireAdmin(req); const { name } = await readJson(req) || {}, key = addKey(name); did('key', name); return send(200, { key }); }
   if (req.method === 'DELETE' && url === '/api/backups/key') {
     requireAdmin(req);
-    writeJson(KEYS, readKeys().filter(k => k.name !== query().name), 0o600);
+    writeJson(KEYS, readKeys().filter(k => k.name !== query().name), 0o600); did('key-gone', query().name);
     return send(200, { ok: true });
   }
   const pl = url.match(/^\/api\/backups\/([^/]+)\/plan$/);
@@ -2949,7 +3444,7 @@ async function handle(req, res) {
     requireAdmin(req);
     const b = await readJson(req), plan = b && { on: b.on, time: b.time, keep: b.keep, copy: b.copy, skip: b.skip };
     if (!APPKEY.test(pl[1]) || !validPlan(plan)) return send(400, { error: 'Invalid backup settings' });
-    writeJson(PLANS, { ...readPlans(), [pl[1]]: plan });
+    writeJson(PLANS, { ...readPlans(), [pl[1]]: plan }); did('plan', pl[1].slice(2));
     return send(200, plan);
   }
   const cp = url.match(/^\/api\/copies\/([a-f0-9]{8})?\/([^/]+)$/);
@@ -2971,7 +3466,7 @@ async function handle(req, res) {
   if (bf && (get || req.method === 'DELETE')) {
     if (get) requireReader(req); else requireAdmin(req);
     const file = backupFile(bf[1], bf[2]);
-    if (!get) { fs.unlinkSync(file); return send(200, { ok: true }); }
+    if (!get) { fs.unlinkSync(file); did('backup-gone', `${bf[1].slice(2)} ${bf[2]}`); return send(200, { ok: true }); }
     res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': fs.statSync(file).size, 'Cache-Control': 'no-store' });
     return pipeline(fs.createReadStream(file), res).catch(() => res.destroy());
   }
@@ -2990,20 +3485,91 @@ async function handle(req, res) {
     requireAdmin(req); // logs can contain secrets
     return send(200, { text: demux(await docker('GET', `/containers/${lg[1]}/logs?stdout=1&stderr=1&timestamps=1&tail=500`, null, true)) });
   }
+  if (url === '/api/space' && (get || req.method === 'POST')) { requireAdmin(req); if (get) return send(200, await space()); const r = await freeSpace(await readJson(req)); did('space'); return send(200, r); }
+  const sh = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/shell(?:\/([a-f0-9]{32}))?$/);
+  if (sh && (req.method === 'POST' || sh[2] && req.method === 'PUT')) {
+    requireAdmin(req);
+    if (!sh[2]) { did('shell', ctName(sh[1])); return openShell(sh[1], res); }
+    const s = shellOf(sh[1], sh[2]), q = query();
+    if (req.method === 'POST') s.sock.write(await readBytes(req, 1e6, '1 MB'));
+    else {
+      const [w, h] = [+q.cols, +q.rows];
+      if (![w, h].every(n => Number.isInteger(n) && n > 0 && n <= 1000)) throw httpError(400, 'Invalid size');
+      await docker('POST', `/exec/${s.exec}/resize?h=${h}&w=${w}`);
+    }
+    return send(200, { ok: true });
+  }
+  const fl = url.match(/^\/api\/containers\/([a-f0-9]{12,64})\/(files|file)$/);
+  if (fl && (get || fl[2] === 'file' && req.method === 'PUT')) {
+    requireAdmin(req);
+    const q = query(), at = fl[2] === 'files' && !q.path ? '' : filePath(q.path);
+    if (fl[2] === 'files') return send(200, await appFiles(fl[1], { path: at, max: LISTED }));
+    if (get) { const r = await fileOut(fl[1], at, q.text, res); return r && send(200, r); }
+    const size = +req.headers['content-length'];
+    if (!(size >= 0)) throw httpError(411, 'The size of the file is missing');
+    if (size > FILE_MAX) throw httpError(413, 'This file is too big (over 8 GB).');
+    const r = await appFiles(fl[1], { path: at, was: q.was || '', size }, req);
+    did('file', `${ctName(fl[1])}: ${at}`);
+    return send(200, r);
+  }
   const st = url.match(/^\/api\/stacks\/([^/]+)$/);
   if (req.method === 'DELETE' && st) {
     requireAdmin(req);
     if (!STACK.test(st[1])) throw httpError(400, 'Invalid stack name');
     if (JSON.parse(await docker('GET', '/containers/json?all=1')).some(c => held.has(c.Id) && (c.Labels || {})['com.docker.compose.project'] === st[1])) hold([...held]);
     // Removes the stack's containers and networks; volumes and the saved compose file stay.
-    await compose(['-p', st[1], 'down']);
+    await compose(['-p', st[1], 'down']); did('uninstall', st[1]);
     await resample();
     return send(200, { ok: true });
+  }
+  if (get && st) { // passwords can be written in it
+    requireAdmin(req);
+    const text = STACK.test(st[1]) ? readText(stackFile(st[1])) : null;
+    if (text === null) throw httpError(404, 'Homeport does not have the Compose file of this stack: it was installed by something else');
+    return send(200, { compose: text, before: readText(stackFile(st[1], 'compose-before.yaml')) });
+  }
+  if (get && url === '/api/events') { requireAdmin(req); return send(200, readEvents().slice(-500).reverse()); }
+  if (get && url === '/api/sign-in') { requireAdmin(req); return send(200, signInView()); }
+  if (url === '/api/sign-in/two') {
+    requireAdmin(req);
+    if (req.method === 'POST') { twoNew = crypto.randomBytes(20).toString('hex'); return send(200, { secret: base32(twoNew) }); }
+    if (req.method === 'PUT') {
+      const code = String((await readJson(req) || {}).code || '').replace(/\s/g, ''), step = twoNew && codeStep(twoNew, code);
+      if (!step) throw httpError(400, 'This code is not the one expected now. Is the clock of the phone, or of the server, wrong?');
+      saveSignIn({ two: twoNew, last: step }); twoNew = null; did('two');
+      return send(200, { ...signInView(), token: newToken(true) }); // the password alone no longer does for this page
+    }
+    if (req.method === 'DELETE') { saveSignIn({ two: undefined, last: undefined }); did('two-off'); }
+    return send(200, signInView());
+  }
+  if (req.method === 'PUT' && url === '/api/sign-in/look') {
+    requireAdmin(req);
+    const { password } = await readJson(req) || {}, salt = crypto.randomBytes(16).toString('hex');
+    if (password && (typeof password !== 'string' || password.length < 6 || password.length > 200)) throw httpError(400, 'Use at least 6 characters');
+    if (password && equal(password, PASSWORD)) throw httpError(400, 'This is the admin password. Use another one');
+    saveSignIn({ look: password ? { salt, hash: slow(password, salt) } : undefined, tokens: readSignIn().tokens.filter(t => t.admin) }); // who looked signs in again
+    if (password) res.setHeader('Set-Cookie', `${LOOKER}=${newToken(false)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${LOOKING / 1000}`);
+    did(password ? 'look' : 'look-off');
+    return send(200, signInView());
+  }
+  if (req.method === 'DELETE' && url === '/api/sign-in/server') {
+    requireAdmin(req);
+    const { id } = query(), all = readSignIn().tokens, gone = all.find(t => t.name && t.hash.slice(0, 12) === id);
+    if (gone) { saveSignIn({ tokens: all.filter(t => t !== gone) }); did('key-gone', gone.name); }
+    return send(200, signInView());
+  }
+  if (get && url === '/api/devices') { requireAdmin(req); return send(200, await devices()); }
+  if (url === '/api/registries') {
+    requireAdmin(req);
+    if (req.method === 'POST') did('registry', await addRegistry(await readJson(req)));
+    if (req.method === 'DELETE') { did('registry-gone', query().at); const { [registryOf(query().at + '/x')]: _, ...auths } = readRegistries(); if (Object.keys(auths).length) writeJson(REGISTRIES, { auths }, 0o600); else fs.rmSync(REGISTRIES, { force: true }); }
+    return send(200, shownRegistries());
   }
   const ct = url.match(/^\/api\/containers\/([a-f0-9]{12,64})(?:\/(start|stop|restart))?$/);
   if (ct && (req.method === 'POST' && ct[2] || req.method === 'DELETE' && !ct[2])) {
     requireAdmin(req);
-    await control(ct[1], ct[2], query().full);
+    const name = ctName(ct[1]);
+    await control(ct[1], ct[2], query().full); did(ct[2] || 'uninstall', name);
     return send(200, { ok: true });
   }
 
@@ -3013,7 +3579,7 @@ async function handle(req, res) {
     const file = path.join(path.dirname(INDEX), 'lang', lang[1] + '.json');
     return fs.existsSync(file) ? send(200, fs.readFileSync(file), 'application/json; charset=utf-8') : send(404, { error: 'Not found' });
   }
-  const file = get && { '/manifest.webmanifest': 'application/manifest+json', '/icon.png': 'image/png' }[url];
+  const file = get && { '/manifest.webmanifest': 'application/manifest+json', '/icon.png': 'image/png', '/xterm/xterm.mjs': 'text/javascript', '/xterm/addon-fit.mjs': 'text/javascript', '/xterm/xterm.css': 'text/css' }[url];
   if (file) return send(200, fs.readFileSync(path.join(path.dirname(INDEX), url)), file);
   if (get && url === '/api/config') { await containers().catch(() => {}); return send(200, readConfig(pageHost(req))); }
   if (get && url === '/api/found') return send(200, foundTiles(await containers(), pageHost(req), readConfig(pageHost(req)).apps)); // apps that run here and have no tile yet
@@ -3040,7 +3606,7 @@ async function handle(req, res) {
     if (PASSWORD) requireAdmin(req); // with no password set there are no container actions to protect, and tiles stay editable
     const cfg = await readJson(req);
     if (!valid(cfg)) return send(400, { error: 'Invalid config' });
-    writeConfig(cfg);
+    writeConfig(cfg); did('tiles');
     return send(200, cfg);
   }
   send(404, { error: 'Not found' });
@@ -3048,7 +3614,7 @@ async function handle(req, res) {
 
 const answer = (req, res) => handle(req, res).catch(e => {
   if (!res.headersSent) res.writeHead(e.status || 500, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ error: e.message }));
+  res.end(JSON.stringify({ error: e.message, ...(e.two && { two: true }) }));
 });
 if (require.main === module && helper) {
   recreate(process.argv[3], JSON.parse(process.argv[4]) || undefined).then(() => process.exit(0), e => { console.error(e.message); process.exit(1); });
@@ -3069,4 +3635,4 @@ if (require.main === module && helper) {
   ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { toVolumes, userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };
+module.exports = { totp, codeStep, base32, limits, limitsOf, listDevices, registryOf, LOOKS, OPEN, fileWork, fileIn, filePath, toVolumes, userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, tarEntry, untar };

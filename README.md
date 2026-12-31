@@ -9,8 +9,16 @@ Your home servers on one page: a tile for every app, Docker containers installed
 ## What it does
 
 - **Several servers, one page.** Homeport runs on each server; one of them shows them all. Drag an app onto another server and it moves there with its settings and files. The copy is compared with the original, and the old one is removed only once the new one runs.
-- **Updates you can take back.** An app is backed up before its update. If the new version is no good, "Go back to before the update" returns the old one, with the data it had.
+- **Updates you can take back.** An app is backed up before its update. If the new version is no good, "Go back to before the update" returns the old one, with the data it had. A version that keeps crashing is taken back by itself, and that same version is not installed again on its own.
 - **Backups.** Every night or on demand, the app and its database together, read back whole before they count. A copy can go to another of your servers by itself, and be restored there.
+- **A terminal** in any container that has a shell, in the browser, without SSH.
+- **The files of each app.** Browse the folders it was given, change a settings file, upload and download. It works for an app that doesn't start, too.
+- **Space.** The images, volumes and networks on a server, how big they are and what uses them. Unused images can all be deleted at once; volumes hold the apps' data, so they are deleted one at a time.
+- **The Compose file of an app** can be edited in the page. The changes are shown line by line before they are made, and if the new file fails, the one from before runs again.
+- **Limits and devices.** How much processor and memory a container may use, and the USB sticks and graphics chips it works with.
+- **Private registries.** Sign in to ghcr.io, Docker Hub or your own for images that aren't public.
+- **Two-step sign-in**, with a code from an authenticator app, and a second password for people who may only look.
+- **Activity.** What was installed, changed or removed, when, and by whom.
 - **HTTPS and names.** `https://vaultwarden.myhome.duckdns.org` in place of `192.168.1.10:8222`, with a certificate browsers accept. Works with a free DuckDNS name or your own domain at Cloudflare. No port is opened on the router.
 - **Messages on your phone** when an app goes down, a backup or an update fails, or the disk is almost full: ntfy, Discord or Telegram.
 - **Help from Claude, or another AI app.** Homeport is an MCP server too, so an assistant can read the logs and find out why an app doesn't open. Only if you say so can it change anything.
@@ -47,7 +55,7 @@ If a Linux server doesn't have Homeport yet, the app can put it there. Give it t
 2. installs Docker from the system's own packages, if it is missing (apt, dnf, pacman, zypper or apk);
 3. starts Homeport in a container and adds the server to the app.
 
-The sign-in details are used once and not kept. The list of servers, with their Homeport passwords, is encrypted with a key from Windows' data protection or the Linux keyring; on a Linux without a keyring, the key is in a file only you can read. HTTPS and names, messages and AI access are set on each server's own page, in a browser.
+The sign-in details are used once and not kept. The list of servers, with their Homeport passwords, is encrypted with a key from Windows' data protection or the Linux keyring; on a Linux without a keyring, the key is in a file only you can read. HTTPS and names, messages, sign-in and AI access are set on each server's own page, in a browser.
 
 Red Hat, CentOS, Rocky and Alma don't have Docker in their own packages: [install it](https://docs.docker.com/engine/install/) first. A move from one server to another runs through the app, and so do copies of backups between servers, so keep it open meanwhile.
 
@@ -78,13 +86,16 @@ In Settings, under **AI access**, make a key. The page gives the command that ad
 
 - Homeport uses the Docker socket, which is the same as root on the server. Keep it on your own network.
 - Looking is open to your network. Everything that changes something, and logs and settings, asks for `ADMIN_PASSWORD`. Without one, containers can't be touched, but anyone on your network can edit the tiles.
-- The passwords of the other servers, the DNS token and the certificate's key are kept in the data folder, readable only by root. Backups hold the apps' settings, passwords included.
+- In Settings, under Sign-in, you can ask for a code from an authenticator app beside the admin password. If you lose the phone, delete `sign-in.json` from Homeport's data folder on the server. Other Homeports and desktop apps that manage the server have to be removed there and added again with a code; Backup Labs takes the code typed right after the password.
+- With a password for looking set there too, the page shows nothing until one of the two passwords is given. A Homeport that manages this server also shows its apps, so lock that one as well.
+- Whoever has the admin password can run commands in every container and change its files, except Homeport's own.
+- The passwords of the other servers, the DNS token, the certificate's key and the sign-ins to registries are kept in the data folder, readable only by root. Backups hold the apps' settings, passwords included.
 
 Found a security problem? Please report it [privately](https://github.com/limburatorul/homeport/security/advisories/new).
 
 ## How it is made
 
-One file of Node.js without dependencies (`server.js`) and one page (`public/index.html`). To run it from the sources:
+One file of Node.js without dependencies (`server.js`) and one page (`public/index.html`). The terminal is [xterm.js](https://xtermjs.org) (MIT), unchanged, in `public/xterm`. To run it from the sources:
 
 ```sh
 node server.js        # http://localhost:3000, needs Node 18.15 or newer
@@ -107,7 +118,7 @@ Translations are in `public/lang`, one file a language, with the English text as
 
 ## What it doesn't do
 
-One password, no users and roles. No Kubernetes, no Swarm. Access lists (ACLs) of files are not copied when an app is moved. ARM images are built, but have not been tried on a device yet.
+One admin password and one for looking, no separate users. A new version that stays up but doesn't answer is kept, with a message about it, unless there is a backup to go back to. No Kubernetes, no Swarm. Access lists (ACLs) of files are not copied when an app is moved. ARM images are built, but have not been tried on a device yet.
 
 ## License
 
