@@ -3208,12 +3208,21 @@ async function runMove(j) {
   if (newHost) {
     const cfg = readConfig(page), next = { ...cfg, apps: retarget(cfg.apps, hosts, used, newHost, prep.ports) };
     if (valid(next)) writeConfig(next);
+    for (const s of readServers()) try { // the other servers have tiles of their own
+      const c = await must(s, 'GET', '/api/config'), apps = retarget(c.apps, hosts, used, newHost, prep.ports);
+      if (!c.found && JSON.stringify(apps) !== JSON.stringify(c.apps)) await must(s, 'PUT', '/api/config', { ...c, apps, was: c.apps });
+    } catch (e) { console.error(`the tiles on ${s.name}:`, e.message); }
   }
   j.moved = Object.entries(prep.ports).map(([a, z]) => `${a} → ${z}`);
 }
+// Tiles with f's change; one that gets the address another tile has already is not needed twice.
+function retile(apps, f) {
+  const next = apps.map(f);
+  return next.filter((a, i) => a === apps[i] || !next.some((o, k) => o.url === a.url && (o === apps[k] || k < i && o.name === a.name)));
+}
 // The tiles of a moved app, at its new server and ports.
 function retarget(apps, hosts, used, host, ports) {
-  return apps.map(a => {
+  return retile(apps, a => {
     let u;
     try { u = new URL(a.url); } catch { return a; }
     const port = +(u.port || (u.protocol === 'https:' ? 443 : 80));
@@ -4133,7 +4142,6 @@ let elsewhere = []; // the other servers' containers: [{ s, list }]
 const LINKED = path.join(DATA, 'linked.json'), readLinked = () => readObj(LINKED, []), lookedAt = new Map(); // address: the status it answered with, 0 for none
 const others = () => { const mine = readServers(); return [...mine, ...readLinked().filter(l => !mine.some(s => s.url === l.url))]; };
 async function lookElsewhere() {
-  if (!readHttps().cert) return;
   const all = others(), put = (s, list) => { elsewhere = all.flatMap(o => o.id === s.id ? [{ s, list }] : elsewhere.filter(x => x.s.id === o.id)); };
   elsewhere = elsewhere.filter(x => all.some(o => o.id === x.s.id));
   await Promise.all(all.map(async s => { // each counts as soon as it answers; one that is off for a while keeps its names
@@ -4141,6 +4149,46 @@ async function lookElsewhere() {
     lookedAt.set(s.url, r ? r.status : 0);
     if (r && r.status === 200 && Array.isArray(r.json)) put(s, r.json);
   }));
+}
+// An app moved by hand, outside Homeport: its tile follows it. PLACES says which container each tile opened when it was last
+// seen; once that one is gone from a server that answers, and the same name and image runs on one other server, the tile goes
+// there. Not at once: an update takes a container away for a moment too. One only stopped keeps its tile.
+// seen: { 'host:port': { at, name, image, inside, gone } }; now: the servers that answered, [{ at, hosts, list }], '' for this one.
+const PLACES = path.join(DATA, 'places.json'), AWAY = 90e3;
+function followed(apps, seen, now, t) {
+  const places = {}, repo = c => c.image.split('@')[0].replace(/:[^/:]+$/, '');
+  const next = retile(apps, a => {
+    let u;
+    try { u = new URL(a.url); } catch { return a; }
+    const port = +u.port || (u.protocol === 'https:' ? 443 : 80), key = `${u.hostname}:${port}`;
+    for (const v of now) for (const c of v.list) {
+      const w = c.web || {};
+      if (c.self || !(w.ip ? u.hostname === w.ip : [w.addr, ...v.hosts].includes(u.hostname)) || w.port !== port && !(c.ports || []).includes(port)) continue;
+      places[key] = { at: v.at, name: c.name, image: repo(c), inside: (c.inside || {})[port] };
+      return a;
+    }
+    const was = seen[key], v = was && now.find(v => v.at === was.at);
+    if (!was) return a;
+    const { gone = t, ...p } = was;
+    if (!v || v.list.some(c => c.name === p.name)) { places[key] = p; return a; }
+    places[key] = { ...p, gone };
+    const to = t - gone < AWAY ? [] : now.filter(o => o !== v).flatMap(o => o.list.filter(c => !c.self && c.state === 'running' && c.web && c.name === p.name && repo(c) === p.image).map(c => ({ c, o })));
+    const [{ c, o } = {}] = to, host = c && (c.web.ip || c.web.addr || o.hosts[0]);
+    if (to.length !== 1 || !host) return a; // a server may not know its own address: then the others see to it
+    const same = !c.web.ip && Object.keys(c.inside || {}).find(k => p.inside && c.inside[k] === p.inside), slash = a.url.endsWith('/');
+    if (!same) u.protocol = c.web.https ? 'https:' : 'http:';
+    u.hostname = host; u.port = same || c.web.port;
+    return { ...a, url: slash ? u.href : u.href.replace(/\/$/, '') };
+  });
+  return { apps: next, places };
+}
+function followTiles() {
+  if (!others().length || !fs.existsSync(CONFIG)) return;
+  const now = [...(latest ? [{ at: '', hosts: [way.host, ...(way.addrs || [])].filter(Boolean), list: latest }] : []),
+    ...elsewhere.filter(x => lookedAt.get(x.s.url) === 200).map(({ s, list }) => ({ at: s.url, hosts: [new URL(s.url).hostname], list }))];
+  const cfg = readConfig(), seen = readObj(PLACES, {}), { apps, places } = followed(cfg.apps, seen, now, Date.now());
+  if (JSON.stringify(places) !== JSON.stringify(seen)) writeJson(PLACES, places);
+  if (JSON.stringify(apps) !== JSON.stringify(cfg.apps) && valid({ ...cfg, apps })) writeConfig({ ...cfg, apps });
 }
 // An app just installed on another server, or moved there, is looked for when its name is first asked for.
 let looking = null, looked = 0;
@@ -4252,7 +4300,7 @@ async function syncServers() {
 let stepping = null, stepNext = false;
 function inStep() {
   if (stepping) { stepNext = true; return stepping; }
-  return stepping = (async () => { do { stepNext = false; if (readSync().on) await syncServers(); await linkServers(); } while (stepNext); })().catch(e => console.error('in step:', e.message)).finally(() => { stepping = null; });
+  return stepping = (async () => { do { stepNext = false; await lookElsewhere(); followTiles(); if (readSync().on) await syncServers(); await linkServers(); } while (stepNext); })().catch(e => console.error('in step:', e.message)).finally(() => { stepping = null; });
 }
 function appSites(own, others, w) {
   const out = new Map(), seen = new Set(), kept = new Set(['homeport']);
@@ -5599,10 +5647,10 @@ if (require.main === module && helper) {
   if (APP) { setTimeout(inStep, 5e3); setInterval(inStep, 60e3); }
   else { // each server looks after its own containers
     setInterval(autoTick, 60e3); setInterval(backupTick, 60e3); setInterval(() => lateTick().catch(e => console.error('late backups:', e.message)), 600e3); setInterval(() => cleanTick().catch(e => console.error('clean-up failed:', e.message)), 60e3); setInterval(() => watchTick().catch(e => console.error('watch failed:', e.message)), 60e3);
-    hostWay().then(openFront).catch(e => console.error('HTTPS:', e.message)); setInterval(() => lookElsewhere().then(checkDoor).catch(e => console.error('names:', e.message)), 60e3); setTimeout(() => renew(), 60e3); setInterval(() => renew(), 3600e3);
+    hostWay().then(openFront).catch(e => console.error('HTTPS:', e.message)); setInterval(() => lookElsewhere().then(followTiles).then(checkDoor).catch(e => console.error('names:', e.message)), 60e3); setTimeout(() => renew(), 60e3); setInterval(() => renew(), 3600e3);
   }
   jobsRunning = true; // nothing from the queue until what was cut off is put back
   ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { mergeTiles, tagsOf, registry, fetchTags, builtAt, noStrays, halfMade, ownHelp, totp, codeStep, base32, limits, limitsOf, listDevices, registryOf, LOOKS, OPEN, fileWork, fileIn, filePath, toVolumes, userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, stackPlan, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, envLines, validEnv, maskEnv, unmaskEnv, usedVars, varUses, envFor, imagesOf, movedFiles, MASK_WAS, tarEntry, untar, adoptPlans, findPlans, managerMounts, adoptDiff, unsetVars, sharedOf, withShared, composeOf, yamlOf, hostPath, tagStays, fixedTag, ranOnce, refParts, version, newerOf, tokenUrl, nextPage, retag, autoStep, validPolicy, shownVersions, tagLists, sourceOf, notesLink, notesOf, msgKinds, waiting, weekly, behind, heal, signInTake, drillSpec, drillLeaks, drillVerdict, drillDue, drillRoom, tarPath, backupRoots, backupList, listRows, listIn, backupRow, tarPick, backupOut, putTarget, putBackNow, SELF_JSON, SELFKEY, SFILE, selfKey, selfSeal, selfRead, selfOpen, selfCheck, validSelf, selfKeep, stopTime, overdue, watchRule, lostBackups, logSince, validAlerts, alertChecks, downLetter, justUp, restarted, validClean, cleanDue, oldSpare, logLines, logStamp };
+module.exports = { mergeTiles, followed, tagsOf, registry, fetchTags, builtAt, noStrays, halfMade, ownHelp, totp, codeStep, base32, limits, limitsOf, listDevices, registryOf, LOOKS, OPEN, fileWork, fileIn, filePath, toVolumes, userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, stackPlan, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, envLines, validEnv, maskEnv, unmaskEnv, usedVars, varUses, envFor, imagesOf, movedFiles, MASK_WAS, tarEntry, untar, adoptPlans, findPlans, managerMounts, adoptDiff, unsetVars, sharedOf, withShared, composeOf, yamlOf, hostPath, tagStays, fixedTag, ranOnce, refParts, version, newerOf, tokenUrl, nextPage, retag, autoStep, validPolicy, shownVersions, tagLists, sourceOf, notesLink, notesOf, msgKinds, waiting, weekly, behind, heal, signInTake, drillSpec, drillLeaks, drillVerdict, drillDue, drillRoom, tarPath, backupRoots, backupList, listRows, listIn, backupRow, tarPick, backupOut, putTarget, putBackNow, SELF_JSON, SELFKEY, SFILE, selfKey, selfSeal, selfRead, selfOpen, selfCheck, validSelf, selfKeep, stopTime, overdue, watchRule, lostBackups, logSince, validAlerts, alertChecks, downLetter, justUp, restarted, validClean, cleanDue, oldSpare, logLines, logStamp };

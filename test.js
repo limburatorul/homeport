@@ -1184,3 +1184,20 @@ volumes:
   assert.equal(names(t('a', 'b'), t('b', 'a'), t('a', 'b')), 'b,a'); // the order too
   assert.equal(names([...t('a'), ...t('a')], t('a'), t('a')), 'a,a'); // two of one address
 }
+{
+  const { followed } = require('./server.js'), c = (name, port, o) => ({ name, image: `x/${name}:1`, state: 'running', web: { port }, ports: [port], inside: { [port]: 80 }, ...o });
+  const A = list => ({ at: 'a', hosts: ['10.0.0.1'], list }), B = list => ({ at: 'b', hosts: ['10.0.0.2'], list }), tile = (name, url) => ({ name, url });
+  const apps = [tile('W', 'http://10.0.0.1:8080/ui'), tile('Other', 'http://10.0.0.9:1')], run = (apps, seen, now, t) => { const r = followed(apps, seen, now, t); return [r.apps.map(a => a.url), r.places, r.apps]; };
+  const first = run(apps, {}, [A([c('w', 8080)]), B([])], 0), gone = [A([]), B([c('w', 9090)])], urls = apps.map(a => a.url);
+  assert.deepEqual(first[0], urls);
+  const soon = run(apps, first[1], gone, 1e3);
+  assert.deepEqual(soon[0], urls); // an update takes it away for a moment too
+  assert.deepEqual(run(apps, soon[1], [A([c('w', 8080)]), gone[1]], 2e3)[1]['10.0.0.1:8080'].gone, undefined); // it was one
+  assert.deepEqual(run(apps, soon[1], gone, 200e3)[0], ['http://10.0.0.2:9090/ui', urls[1]]);
+  assert.deepEqual(run(apps, soon[1], [gone[0], { ...gone[1], hosts: [] }], 200e3)[0], urls); // the new server's address isn't known here
+  assert.deepEqual(run(apps, soon[1], [gone[1]], 200e3)[0], urls); // its server doesn't answer
+  assert.deepEqual(run(apps, soon[1], [A([c('w', 8080, { state: 'exited', ports: [], web: undefined, inside: {} })]), gone[1]], 200e3)[0], urls); // only stopped
+  assert.deepEqual(run(apps, soon[1], [A([]), B([c('w', 9090, { image: 'y/w:1' })])], 200e3)[0], urls); // another app of that name
+  assert.deepEqual(run([...apps, tile('W2', 'http://10.0.0.2:9090/ui')], soon[1], gone, 200e3)[0], [urls[1], 'http://10.0.0.2:9090/ui']); // it has a tile there already
+  assert.deepEqual(run(apps, soon[1], [A([]), B([c('w', 443, { web: { ip: '10.0.0.7', port: 443, https: true } })])], 200e3)[0][0], 'https://10.0.0.7/ui');
+}

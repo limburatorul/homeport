@@ -53,6 +53,8 @@ A Compose file, an address of its own on your network, a QNAP, and packages for 
 
 **Keep my servers in step**, in the app's list of servers, makes every server know the rest: each gets the list of the others and the same tiles, and a server or a tile added on one of them reaches the app and, through it, the others. No password is passed on; each server gets a sign-in of its own on the others, listed there under Sign-in. It is off until you tick it, because whoever gets into one Homeport can then manage them all. It works while the app is open. To take a server off every list, remove it in the app.
 
+An app that moves to another server takes its tile along. Moved from Homeport, its tile changes on every server of the list at once. Moved by hand, the tile follows a minute or two after the old container is gone, if one other server runs a container with the same name and image. An app that is only stopped keeps its tile.
+
 If a Linux server doesn't have Homeport yet, the app can put it there. Give it the server's address and a user that is root or may use sudo, with a password or a key file. It then:
 
 1. shows the server's SSH key and asks if it is the right one, the first time;
