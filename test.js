@@ -1174,3 +1174,13 @@ volumes:
   })();
   console.log('ok');
 }
+{
+  const { mergeTiles } = require('./server.js'), t = (...l) => l.map(x => ({ name: x, url: 'http://h/' + x[0] })), names = (...a) => mergeTiles(...a).map(x => x.name).join();
+  assert.equal(names(t('a', 'b'), t('b', 'c'), []), 'a,b,c'); // met for the first time: nothing is lost
+  assert.equal(names(t('a', 'b', 'c'), t('a', 'b2'), t('a', 'b')), 'a,b2,c'); // added here, changed there
+  assert.equal(names(t('a'), t('a', 'b', 'd'), t('a', 'b')), 'a,d'); // taken off here, added there
+  assert.equal(names(t('a', 'b2'), t('a'), t('a', 'b')), 'a,b2'); // changed here, taken off there
+  assert.equal(names(t('a', 'b2'), t('a', 'b3'), t('a', 'b')), 'a,b2');
+  assert.equal(names(t('a', 'b'), t('b', 'a'), t('a', 'b')), 'b,a'); // the order too
+  assert.equal(names([...t('a'), ...t('a')], t('a'), t('a')), 'a,a'); // two of one address
+}

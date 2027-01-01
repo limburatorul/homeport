@@ -46,7 +46,7 @@ function valid(c) {
       && (a.color === undefined || /^#[0-9a-f]{6}$/i.test(a.color)));
 }
 
-function writeConfig(c) {
+function writeConfig({ found, ...c }) {
   writeSafe(CONFIG, JSON.stringify(c, null, 2));
 }
 // Whole or not at all, a power cut included: on the disk first, then under its name.
@@ -154,7 +154,7 @@ function autoTick() {
 // Until someone changes the page, its tiles are the apps found running, at `host`: the address the page was opened at.
 function readConfig(host) {
   if (fs.existsSync(CONFIG)) return JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
-  return { title: 'Homeport', wallpaper: '', apps: foundTiles(latest || [], host || way.host || 'localhost') };
+  return { title: 'Homeport', wallpaper: '', found: true, apps: foundTiles(latest || [], host || way.host || 'localhost') };
 }
 // The host name or address a request came to; the server's own address when it came by one of the HTTPS names.
 function pageHost(req) {
@@ -291,7 +291,8 @@ async function readJson(req) {
 const GUESSES = 10, WINDOW = 15 * 60e3, guesses = new Map();
 // What Settings adds to the admin password: { two, last, look, tokens }. two is the secret of the authenticator app, and last the
 // code used last, which is not taken twice; look is the password that only looks (its hash), and once there is one, nothing is
-// shown to who has not signed in; tokens are the sign-ins: { hash, admin, t, name }, name being that of another Homeport.
+// shown to who has not signed in; tokens are the sign-ins: { hash, admin, t, name }, name being that of another Homeport. One with a
+// name that isn't admin belongs to the server that gives this one's apps their names (linkServers).
 // Two-step sign-in is turned off without the phone by deleting this file on the server.
 const SIGNIN = path.join(DATA, 'sign-in.json'), readSignIn = () => ({ tokens: [], ...readObj(SIGNIN, {}) }), saveSignIn = v => writeJson(SIGNIN, { ...readSignIn(), ...v }, 0o600);
 const HALFDAY = 12 * 3600e3, LOOKING = 30 * 864e5, alive = t => t.name || Date.now() - t.t < (t.admin ? HALFDAY : LOOKING);
@@ -320,6 +321,7 @@ function whoIs(req, look) {
   if (!PASSWORD) throw httpError(403, 'Set ADMIN_PASSWORD on the server to manage containers');
   const got = typed(req), t = tokenOf(got, true), s = readSignIn();
   if (t) { req.by = t.name || ''; return 'admin'; }
+  if (look && tokenOf(got, false)) return 'look';
   const who = req.socket.remoteAddress, now = Date.now(), g = (guesses.get(who) || []).filter(t => now - t < WINDOW);
   if (g.length >= GUESSES) throw httpError(429, `Too many wrong passwords. Try again in ${Math.ceil((g[0] + WINDOW - now) / 60e3)} minutes.`);
   const no = text => Object.assign(httpError(401, text), { two: !!s.two });
@@ -4126,12 +4128,131 @@ async function reachApps() {
 // The names: this server's apps first; one that is taken gets its server's name, then a number.
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-$/, '');
 let elsewhere = []; // the other servers' containers: [{ s, list }]
+// Servers whose apps get names here though they are not managed from here: { id, name, url, password }, the password being a key
+// that only looks. The desktop app knows every server and tells the one with the names about the others (linkServers).
+const LINKED = path.join(DATA, 'linked.json'), readLinked = () => readObj(LINKED, []), lookedAt = new Map(); // address: the status it answered with, 0 for none
+const others = () => { const mine = readServers(); return [...mine, ...readLinked().filter(l => !mine.some(s => s.url === l.url))]; };
 async function lookElsewhere() {
   if (!readHttps().cert) return;
-  elsewhere = (await Promise.all(readServers().map(async s => {
+  const all = others(), put = (s, list) => { elsewhere = all.flatMap(o => o.id === s.id ? [{ s, list }] : elsewhere.filter(x => x.s.id === o.id)); };
+  elsewhere = elsewhere.filter(x => all.some(o => o.id === x.s.id));
+  await Promise.all(all.map(async s => { // each counts as soon as it answers; one that is off for a while keeps its names
     const r = await askServer(s, 'GET', '/api/containers', null, 10e3).catch(() => null);
-    return r && r.status === 200 && Array.isArray(r.json) ? { s, list: r.json } : elsewhere.find(o => o.s.id === s.id); // one that is off for a while keeps its names
-  }))).filter(Boolean);
+    lookedAt.set(s.url, r ? r.status : 0);
+    if (r && r.status === 200 && Array.isArray(r.json)) put(s, r.json);
+  }));
+}
+// An app just installed on another server, or moved there, is looked for when its name is first asked for.
+let looking = null, looked = 0;
+const lookAgain = () => looking || Date.now() - looked < 5e3 ? looking : looking = lookElsewhere().catch(() => {}).finally(() => { looking = null; looked = Date.now(); });
+async function linkServer(b) {
+  const url = serverUrl(b && b.url), name = String(b && b.name || '').trim().slice(0, 60), password = b && b.key;
+  if (!url || !name || password !== '' && !/^hps_[a-f0-9]{64}$/.test(password)) throw httpError(400, 'Invalid server');
+  const list = readLinked(), was = list.find(s => s.url === url);
+  writeJson(LINKED, [...list.filter(s => s !== was), { id: was ? was.id : crypto.randomBytes(4).toString('hex'), name, url, password }], 0o600);
+  await lookElsewhere();
+}
+async function unlinkServer(url) {
+  const list = readLinked(), s = list.find(s => s.url === url);
+  if (!s) return;
+  writeJson(LINKED, list.filter(x => x !== s), 0o600);
+  if (s.password) askServer(s, 'DELETE', '/api/sign-in').catch(() => {}); // its key is of no more use
+  await lookElsewhere();
+}
+// In the desktop app: each server with names is told of the others it doesn't know, or can no longer look at.
+async function linkServers() {
+  const all = readServers();
+  if (all.length < 2) return;
+  const webs = await Promise.all(all.map(s => askServer(s, 'GET', '/api/https', null, 10e3).catch(() => ({}))));
+  for (const [i, h] of all.entries()) {
+    const w = webs[i].status === 200 && webs[i].json;
+    if (!w || !w.on || !Array.isArray(w.others)) continue; // no names there, or an older Homeport
+    for (const s of all) {
+      const is = w.others.find(o => o.url === s.url);
+      if (s === h || is && !is.refused) continue;
+      try {
+        const k = await askServer(s, 'POST', '/api/sign-in/look-key', JSON.stringify({ name: 'HTTPS, ' + new URL(h.url).host }));
+        if (k.status !== 200 && k.status !== 404) continue; // 404: an older one, which may still show its apps to anyone
+        await askServer(h, 'POST', '/api/https/others', JSON.stringify({ name: s.name, url: s.url, key: k.status === 200 && k.json.key || '' }));
+      } catch (e) { console.error('names:', e.message); }
+    }
+  }
+}
+
+// The desktop app keeps its servers in step, when its user ticks it: what one knows, the others get. Each server gets the list
+// of the others, each with a sign-in of its own there (so a password is never passed on), and the same tiles; a server or a
+// tile added on one of them comes back to the app, and from there to the rest. A server is taken off the list in the app:
+// one that only lost its list gets it again.
+// sync.json: { on, gone: addresses taken off, twin: { address: the one the app knows that server by }, base: { address: the tiles last agreed on } }
+const SYNC = path.join(DATA, 'sync.json'), readSync = () => ({ gone: [], twin: {}, base: {}, ...readObj(SYNC, {}) }), saveSync = v => writeJson(SYNC, { ...readSync(), ...v });
+const tileKeys = list => { const n = {}; return new Map(list.map(a => [`${a.url} ${n[a.url] = (n[a.url] || 0) + 1}`, a])); };
+// Three lists of tiles made one: what either side changed since `was` counts, and where both did, what `mine` says; a tile
+// changed on one side and taken off on the other stays.
+function mergeTiles(mine, theirs, was) {
+  const [a, b, w] = [mine, theirs, was].map(tileKeys), eq = (x, y) => JSON.stringify(x && Object.entries(x).sort()) === JSON.stringify(y && Object.entries(y).sort()), out = [];
+  const order = [...a.keys()].join('\n') === [...w.keys()].join('\n') ? [...b.keys(), ...a.keys()] : [...a.keys(), ...b.keys()];
+  for (const k of new Set(order)) {
+    const [x, y, z] = [a.get(k), b.get(k), w.get(k)], t = eq(x, z) ? y : eq(y, z) ? x : x || y;
+    if (t) out.push(t);
+  }
+  return out;
+}
+const triedAt = new Map(), again = k => { const ok = !(Date.now() - triedAt.get(k) < 3600e3); if (ok) triedAt.set(k, Date.now()); return ok; }; // what did not work is tried again in an hour
+const drop = s => askServer(s, 'DELETE', '/api/sign-in').catch(() => {}); // a sign-in of no more use
+const got = async (s, method, path, body) => { const r = await askServer(s, method, path, body && JSON.stringify(body)); if (r.status !== 200) throw new Error(`${s.name}: ${(r.json || {}).error || r.status}`); return r.json; };
+// Which Homeport answers at an address: the id of its own container.
+const whoAt = async s => ((await got(s, 'GET', '/api/containers')).find(c => c.self) || {}).id;
+async function syncServers() {
+  const lists = new Map(); // the servers that answer, and the lists they have
+  for (const h of readServers()) try { lists.set(h.id, await got(h, 'GET', '/api/servers')); } catch {}
+  // from the servers: those the app doesn't know
+  for (const h of readServers()) for (const x of lists.get(h.id) || []) {
+    const { gone, twin } = readSync();
+    if (gone.includes(x.url) || gone.includes(twin[x.url])) { await got(h, 'DELETE', '/api/servers/' + x.id).catch(() => {}); continue; }
+    if (readServers().some(s => s.url === x.url || s.url === twin[x.url]) || !again('from ' + x.url)) continue;
+    try {
+      await askServer({ ...x, password: '' }, 'GET', '/api/names', null, 10e3); // from here too, or there is no use in a sign-in
+      const { token } = await got(h, 'POST', `/api/servers/${x.id}/sign-in`, { name: `${os.hostname()} (app)` }), s = { ...x, password: token };
+      const id = await whoAt(s).catch(() => null);
+      let same;
+      for (const o of readServers()) if (id && await whoAt(o).catch(() => null) === id) same = o;
+      if (same) { saveSync({ twin: { ...twin, [x.url]: same.url } }); await drop(s); } // one of those known, by another address
+      else { await addServer({ ...x, password: token }); lists.set(readServers().find(o => o.url === s.url).id, await got(s, 'GET', '/api/servers')); }
+    } catch (e) { console.error('in step:', e.message); }
+  }
+  // to the servers: those they don't know
+  for (const h of readServers()) for (const s of readServers()) {
+    const list = lists.get(h.id), { twin } = readSync();
+    if (s.id === h.id || !list || list.some(x => x.url === s.url || twin[x.url] === s.url) || !lists.has(s.id) || !again(`${h.url} ${s.url}`)) continue;
+    try {
+      const { token } = await got(s, 'POST', '/api/sign-in', { name: h.name });
+      try { await got(h, 'POST', '/api/servers', { name: s.name, url: s.url, password: token }); }
+      catch (e) { await drop({ ...s, password: token }); throw e; } // it can't reach it
+    } catch (e) { console.error('in step:', e.message); }
+  }
+  // the tiles: first what each server changed, then the whole to all
+  const have = new Map();
+  for (const h of readServers()) {
+    if (!lists.has(h.id)) continue;
+    try {
+      const cfg = await got(h, 'GET', '/api/config'), base = readSync().base[h.url] || [];
+      if (!valid(cfg)) continue;
+      have.set(h, cfg);
+      // one with no list of its own (found) or an empty one was started anew: nothing is taken off because of it
+      const now = readConfig(), apps = mergeTiles(now.apps, cfg.apps, cfg.found || !cfg.apps.length ? [] : base);
+      if (JSON.stringify(apps) !== JSON.stringify(now.apps) && valid({ ...now, apps })) writeConfig({ ...now, apps });
+    } catch (e) { console.error('in step:', e.message); }
+  }
+  for (const [h, cfg] of have) try {
+    const { apps } = readConfig();
+    if (JSON.stringify(apps) !== JSON.stringify(cfg.apps)) await got(h, 'PUT', '/api/config', { ...cfg, apps, was: cfg.apps });
+    saveSync({ base: { ...readSync().base, [h.url]: apps } });
+  } catch (e) { console.error('in step:', e.message); }
+}
+let stepping = null, stepNext = false;
+function inStep() {
+  if (stepping) { stepNext = true; return stepping; }
+  return stepping = (async () => { do { stepNext = false; if (readSync().on) await syncServers(); await linkServers(); } while (stepNext); })().catch(e => console.error('in step:', e.message)).finally(() => { stepping = null; });
 }
 function appSites(own, others, w) {
   const out = new Map(), seen = new Set(), kept = new Set(['homeport']);
@@ -4232,9 +4353,11 @@ function relay(t, req, up) {
   if (t.near && door) { const k = door.connect(t); o.createConnection = () => t.https ? tls.connect({ socket: k, rejectUnauthorized: false, servername: req.headers.host.replace(/:\d+$/, '') }) : k; } else o.agent = false;
   return (t.https ? https : http).request(o);
 }
-function pass(req, res) {
-  const t = siteOf(req);
+async function pass(req, res) {
+  let t = siteOf(req);
   if (!t) return answer(req, res);
+  if (t.none) { await lookAgain(); t = siteOf(req) || t; }
+  if (res.destroyed) return;
   const say = (code, text) => { if (res.headersSent) return res.destroy(); res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(text); };
   if (t.none) return say(404, `No running app is called ${t.none} here. The names are in Homeport, under Settings.`);
   const out = relay(t, req);
@@ -4304,7 +4427,8 @@ async function httpsView(full) {
     names[t.id] = `https://${name}.${domain}${port === 443 ? '' : ':' + port}`;
     for (const h of t.at) if (h) at[`${h}:${t.port}`] ||= names[t.id];
   }
-  return { domain: domain || '', here: way.host || ip || '', on: !!cert && !!front, names, at, home: front && port ? `https://homeport.${domain}${port === 443 ? '' : ':' + port}` : '', ...(full && { provider: provider || 'duckdns', ip: ip || way.self || '', until, port, saved: !!token, ...httpsNow, tried: undefined }) };
+  return { domain: domain || '', here: way.host || ip || '', on: !!cert && !!front, names, at, home: front && port ? `https://homeport.${domain}${port === 443 ? '' : ':' + port}` : '', ...(full && { provider: provider || 'duckdns', ip: ip || way.self || '', until, port, saved: !!token, ...httpsNow, tried: undefined,
+    others: others().map(s => ({ name: s.name, url: s.url, off: ![200, undefined].includes(lookedAt.get(s.url)), refused: lookedAt.get(s.url) === 401 && readLinked().some(l => l.id === s.id) })) }) };
 }
 
 // Which tiles answer.
@@ -4985,7 +5109,7 @@ async function handle(req, res) {
   const did = (what, name) => note(req, what, name);
   if (req.method === 'DELETE' && url === '/api/sign-in') {
     const mine = [typed(req), lookToken(req)].map(tokenHash);
-    saveSignIn({ tokens: readSignIn().tokens.filter(t => t.name || !mine.includes(t.hash)) });
+    saveSignIn({ tokens: readSignIn().tokens.filter(t => !mine.includes(t.hash)) });
     res.setHeader('Set-Cookie', `${LOOKER}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
     return send(200, { ok: true });
   }
@@ -4998,14 +5122,41 @@ async function handle(req, res) {
     requireAdmin(req);
     const b = await readJson(req);
     await addServer(b); did('server', b.url);
+    unlinkServer(serverUrl(b.url)).catch(() => {}); // managed from here now: the key that only looks is not needed
+    if (APP) { saveSync({ gone: readSync().gone.filter(u => u !== serverUrl(b.url)) }); inStep(); }
     return send(200, shownServers());
   }
   const sv = url.match(/^\/api\/servers\/([a-f0-9]{8})$/);
   if (sv && req.method === 'DELETE') {
     requireAdmin(req);
-    did('server-gone', (readServers().find(s => s.id === sv[1]) || {}).name);
+    const gone = readServers().find(s => s.id === sv[1]) || {};
+    did('server-gone', gone.name);
     writeServers(readServers().filter(s => s.id !== sv[1]));
+    if (APP && gone.url) {
+      for (const s of readServers()) askServer(s, 'DELETE', '/api/https/others?' + new URLSearchParams({ url: gone.url })).catch(() => {});
+      const y = readSync(), { [gone.url]: _, ...base } = y.base;
+      saveSync({ base, ...(y.on && { gone: [...y.gone, gone.url] }) });
+      if (y.on) { // it no longer manages the others either
+        const rest = readServers().map(s => s.url);
+        await got(gone, 'GET', '/api/servers').then(l => Promise.all(l.filter(x => rest.includes(x.url)).map(x => got(gone, 'DELETE', '/api/servers/' + x.id)))).catch(() => {});
+      }
+      inStep();
+    }
+    if (/^hps_/.test(gone.password)) drop(gone);
     return send(200, shownServers());
+  }
+  // for the desktop app, which takes over the servers added here: a sign-in of its own on one of them
+  const si = url.match(/^\/api\/servers\/([a-f0-9]{8})\/sign-in$/);
+  if (si && req.method === 'POST') {
+    requireAdmin(req);
+    const s = readServers().find(s => s.id === si[1]), name = String((await readJson(req) || {}).name || '').trim().slice(0, 60);
+    if (!s || !name) throw httpError(404, 'This server is no longer in the list');
+    did('server', s.name);
+    return send(200, { token: (await got(s, 'POST', '/api/sign-in', { name })).token });
+  }
+  if (APP && url === '/api/sync') {
+    if (req.method === 'PUT') { saveSync({ on: (await readJson(req) || {}).on === true }); inStep(); }
+    return send(200, { on: !!readSync().on });
   }
   const query = () => Object.fromEntries(new URL(req.url, 'http://x').searchParams);
   if (url === '/api/ai') {
@@ -5120,6 +5271,12 @@ async function handle(req, res) {
     requireAdmin(req);
     if (req.method === 'PUT') { await setHttps(await readJson(req)); did('https'); }
     if (req.method === 'DELETE') { did('https-off'); closeFront(); fs.rmSync(HTTPS, { force: true }); httpsNow.error = null; }
+    return send(200, await httpsView(true));
+  }
+  if (url === '/api/https/others') {
+    requireAdmin(req);
+    if (req.method === 'POST') await linkServer(await readJson(req));
+    if (req.method === 'DELETE') await unlinkServer(query().url);
     return send(200, await httpsView(true));
   }
   if (req.method === 'POST' && url === '/api/https/port') { requireAdmin(req); return send(200, { port: await publishHttps() }); }
@@ -5352,6 +5509,14 @@ async function handle(req, res) {
     did(password ? 'look' : 'look-off');
     return send(200, signInView());
   }
+  if (req.method === 'POST' && url === '/api/sign-in/look-key') {
+    requireAdmin(req);
+    const name = String((await readJson(req) || {}).name || '').trim().slice(0, 60);
+    if (!name) throw httpError(400, 'Invalid name');
+    saveSignIn({ tokens: readSignIn().tokens.filter(t => t.admin || t.name !== name) }); // in place of the one it had
+    did('signin', name);
+    return send(200, { key: newToken(false, name) });
+  }
   if (req.method === 'DELETE' && url === '/api/sign-in/server') {
     requireAdmin(req);
     const { id } = query(), all = readSignIn().tokens, gone = all.find(t => t.name && t.hash.slice(0, 12) === id);
@@ -5404,9 +5569,13 @@ async function handle(req, res) {
   }
   if (req.method === 'PUT' && url === '/api/config') {
     if (PASSWORD) requireAdmin(req); // with no password set there are no container actions to protect, and tiles stay editable
-    const cfg = await readJson(req);
+    const { was, ...cfg } = await readJson(req) || {};
+    if (!valid(cfg)) return send(400, { error: 'Invalid config' });
+    // what was saved elsewhere since this page read the tiles (was) is kept
+    if (valid({ title: '', wallpaper: '', apps: was }) && fs.existsSync(CONFIG)) cfg.apps = mergeTiles(cfg.apps, readConfig().apps, was);
     if (!valid(cfg)) return send(400, { error: 'Invalid config' });
     writeConfig(cfg); did('tiles');
+    if (APP) inStep();
     return send(200, cfg);
   }
   send(404, { error: 'Not found' });
@@ -5427,7 +5596,8 @@ if (require.main === module && helper) {
   const tick = () => sample().catch(e => console.error('sample failed:', e.message));
   tick(); setInterval(tick, EVERY);
   setInterval(copyTick, 600e3);
-  if (!APP) { // each server looks after its own containers
+  if (APP) { setTimeout(inStep, 5e3); setInterval(inStep, 60e3); }
+  else { // each server looks after its own containers
     setInterval(autoTick, 60e3); setInterval(backupTick, 60e3); setInterval(() => lateTick().catch(e => console.error('late backups:', e.message)), 600e3); setInterval(() => cleanTick().catch(e => console.error('clean-up failed:', e.message)), 60e3); setInterval(() => watchTick().catch(e => console.error('watch failed:', e.message)), 60e3);
     hostWay().then(openFront).catch(e => console.error('HTTPS:', e.message)); setInterval(() => lookElsewhere().then(checkDoor).catch(e => console.error('names:', e.message)), 60e3); setTimeout(() => renew(), 60e3); setInterval(() => renew(), 3600e3);
   }
@@ -5435,4 +5605,4 @@ if (require.main === module && helper) {
   ready = afterCut().catch(e => console.error('after a restart:', e.message)); undone = ready.then(afterCutMove); ready.finally(() => { jobsRunning = false; runJobs(); });
 }
 
-module.exports = { tagsOf, registry, fetchTags, builtAt, noStrays, halfMade, ownHelp, totp, codeStep, base32, limits, limitsOf, listDevices, registryOf, LOOKS, OPEN, fileWork, fileIn, filePath, toVolumes, userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, stackPlan, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, envLines, validEnv, maskEnv, unmaskEnv, usedVars, varUses, envFor, imagesOf, movedFiles, MASK_WAS, tarEntry, untar, adoptPlans, findPlans, managerMounts, adoptDiff, unsetVars, sharedOf, withShared, composeOf, yamlOf, hostPath, tagStays, fixedTag, ranOnce, refParts, version, newerOf, tokenUrl, nextPage, retag, autoStep, validPolicy, shownVersions, tagLists, sourceOf, notesLink, notesOf, msgKinds, waiting, weekly, behind, heal, signInTake, drillSpec, drillLeaks, drillVerdict, drillDue, drillRoom, tarPath, backupRoots, backupList, listRows, listIn, backupRow, tarPick, backupOut, putTarget, putBackNow, SELF_JSON, SELFKEY, SFILE, selfKey, selfSeal, selfRead, selfOpen, selfCheck, validSelf, selfKeep, stopTime, overdue, watchRule, lostBackups, logSince, validAlerts, alertChecks, downLetter, justUp, restarted, validClean, cleanDue, oldSpare, logLines, logStamp };
+module.exports = { mergeTiles, tagsOf, registry, fetchTags, builtAt, noStrays, halfMade, ownHelp, totp, codeStep, base32, limits, limitsOf, listDevices, registryOf, LOOKS, OPEN, fileWork, fileIn, filePath, toVolumes, userIds, storeKeys, likeKey, putKeys, seal, unseal, appSites, masked, fillRandom, newEnv, doorman, foundTiles, letter, watch, certRequest, prune, tally, tarBody, inRoots, readBackup, hostFolder, toWarn, same, fits, firstName, tarRename, validPlan, due, openBackup, APPKEY, BFILE, inOrder, stackPlan, tarNames, retarget, ownFolder, serverUrl, FORWARD, hostOf, dataRoot, moveData, localAddrs, sameNet, movedTiles, byContainer, realWeb, placeTile, pictureType, valid, validSched, installSpec, demux, lanFromRoutes, webOf, fixCompose, plain, envLines, validEnv, maskEnv, unmaskEnv, usedVars, varUses, envFor, imagesOf, movedFiles, MASK_WAS, tarEntry, untar, adoptPlans, findPlans, managerMounts, adoptDiff, unsetVars, sharedOf, withShared, composeOf, yamlOf, hostPath, tagStays, fixedTag, ranOnce, refParts, version, newerOf, tokenUrl, nextPage, retag, autoStep, validPolicy, shownVersions, tagLists, sourceOf, notesLink, notesOf, msgKinds, waiting, weekly, behind, heal, signInTake, drillSpec, drillLeaks, drillVerdict, drillDue, drillRoom, tarPath, backupRoots, backupList, listRows, listIn, backupRow, tarPick, backupOut, putTarget, putBackNow, SELF_JSON, SELFKEY, SFILE, selfKey, selfSeal, selfRead, selfOpen, selfCheck, validSelf, selfKeep, stopTime, overdue, watchRule, lostBackups, logSince, validAlerts, alertChecks, downLetter, justUp, restarted, validClean, cleanDue, oldSpare, logLines, logStamp };

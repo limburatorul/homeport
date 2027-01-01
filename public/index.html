@@ -1130,6 +1130,10 @@ dialog footer .spacer { flex: 1; }
     <h2 id="srvDlgT">Servers</h2>
     <p class="hint" style="margin:0 0 14px" data-inapp="Add the servers that have Homeport, or install it on a new one. You can then see, manage and install their containers here, and move apps from one server to another.">Install Homeport on each of your servers, then add them here. You can then see, manage and install their containers from this page, and move apps from one server to another.</p>
     <ul id="srvList"></ul>
+    <div class="apponly" style="margin-bottom:14px">
+      <label class="check"><input type="checkbox" id="srvSync">Keep my servers in step</label>
+      <small class="hint">Each server gets the list of the others, with a sign-in of its own there, and the same tiles. Servers and tiles added on one of them come here too. Whoever gets into one Homeport can then manage them all.</small>
+    </div>
     <p class="err" id="srvErr" role="alert" hidden></p>
     <div class="row">
       <label>Name<input name="name" maxlength="60" placeholder="Optional" autocomplete="off"></label>
@@ -1399,6 +1403,7 @@ dialog footer .spacer { flex: 1; }
     <p class="err" id="webErr" role="alert" hidden></p>
     <button type="button" class="btn" id="webPort" style="margin-bottom:12px" hidden>Open the HTTPS port</button>
     <ul id="webList"></ul>
+    <p class="hint" id="webOthers" hidden></p>
     <small class="hint">The certificate comes from Let's Encrypt and is renewed by itself. By turning this on you accept their terms: <a href="https://letsencrypt.org/repository/" target="_blank" rel="noopener">letsencrypt.org/repository</a></small>
     <footer>
       <button type="button" class="btn danger" id="webOff" hidden>Turn off</button>
@@ -1467,7 +1472,7 @@ function since(s) {
 const groupsEl = $('#groups');
 const ICONS = 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png';
 const PALETTE = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6'];
-let cfg = { title: '', wallpaper: '', apps: [] }, status = {}, editing = false, dragI = null;
+let cfg = { title: '', wallpaper: '', apps: [] }, status = {}, editing = false, dragI = null, cfgWas = '[]'; // cfgWas: the tiles as the server had them
 
 const slug = s => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const colorFor = a => a.color || PALETTE[Math.abs([...a.name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)) % PALETTE.length];
@@ -1554,11 +1559,21 @@ async function load() {
   const [r, n] = await Promise.all([fetch('api/config'), fetch('api/names').then(r => r.ok ? r.json() : null).catch(() => null)]);
   if (n) web = n;
   if (!r.ok) return toast(T('Could not load config: {error}', { error: (await r.json()).error }));
-  cfg = await r.json(); render();
+  cfg = await r.json(); cfgWas = JSON.stringify(cfg.apps); render();
 }
+// Tiles and servers change elsewhere too: in another browser, or on another server.
+async function refresh() {
+  if (document.hidden || editing || $('dialog[open]')) return;
+  const [c, s] = await Promise.all(['config', 'servers'].map(u => fetch('api/' + u).then(r => r.ok ? r.json() : null).catch(() => null)));
+  if (editing || $('dialog[open]')) return;
+  if (c && JSON.stringify(c.apps) !== cfgWas) { cfg = c; cfgWas = JSON.stringify(c.apps); render(); pollStatus(); }
+  if (Array.isArray(s) && JSON.stringify(s) !== JSON.stringify(servers)) showServers(s);
+}
+addEventListener('focus', refresh);
+setInterval(refresh, 60e3);
 
 async function save() {
-  try { await dockerApi('PUT', 'api/config', cfg); }
+  try { cfg = await dockerApi('PUT', 'api/config', { ...cfg, was: JSON.parse(cfgWas) }); cfgWas = JSON.stringify(cfg.apps); }
   catch (err) { toast(err.message === 'Cancelled' ? T('Not saved') : T('Not saved: {error}', { error: err.message })); return load(); }
   render(); pollStatus();
 }
@@ -4576,6 +4591,9 @@ function showWeb(w, fill) {
   webSay(w.error);
   const links = w.home ? [w.home, ...Object.values(w.names).sort()] : [];
   $('#webList').replaceChildren(...links.map(u => { const li = document.createElement('li'), d = document.createElement('div'); d.append(outLink(u, u, 'link')); li.append(d); return li; }));
+  const all = w.on && w.others || [], off = all.filter(o => o.off).map(o => T('{server} does not answer.', { server: o.name })); // none from an older Homeport
+  $('#webOthers').hidden = !all.length;
+  $('#webOthers').textContent = [T('The apps on these servers have names here too: {servers}.', { servers: all.map(o => o.name).join(', ') }), ...off].join(' ');
   clearTimeout(webTimer);
   if (w.step) webTimer = setTimeout(readWeb, 3000);
   // the browser itself says whether the name leads here from this network
@@ -4640,7 +4658,14 @@ function setServer(id) {
   if (view === 'store') refreshHave();
 }
 $('#srvSel').onchange = e => setServer(e.target.value);
-$('#srvBtn').onclick = () => { $('#srvForm').reset(); askCode(false); $('#srvErr').hidden = true; $('#srvDlg').showModal(); };
+$('#srvBtn').onclick = async () => {
+  $('#srvForm').reset(); askCode(false); $('#srvErr').hidden = true; $('#srvDlg').showModal();
+  if (APP) try { $('#srvSync').checked = (await dockerApi('GET', 'api/sync')).on; } catch {}
+};
+$('#srvSync').onchange = async e => {
+  const x = e.target;
+  try { x.checked = (await dockerApi('PUT', 'api/sync', { on: x.checked })).on; } catch (err) { x.checked = !x.checked; if (err.message !== 'Cancelled') toast(err.message); }
+};
 $('#srvForm').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target.elements, go = $('#srvAdd'), err = $('#srvErr');

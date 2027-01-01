@@ -1,7 +1,7 @@
 {
   "name": "homeport-desktop",
   "productName": "Homeport",
-  "version": "1.0.27",
+  "version": "1.0.28",
   "description": "All your Homeport servers in one window, and Homeport installed on a new one over SSH",
   "homepage": "https://protagonistlabs.app/homeport/",
   "author": {

@@ -51,6 +51,8 @@ A Compose file, an address of its own on your network, a QNAP, and packages for 
 
 [Download it](https://protagonistlabs.app/homeport/#desktop) for Windows, Debian, Ubuntu, Fedora or Arch. The app has the same pages as the web version, but no containers of its own: you add your servers to it, each with its Homeport's address and admin password. The tiles of a server come along when you add it. On Windows the app downloads its own new versions and asks before it installs one; on Linux you install the new package over the old one.
 
+**Keep my servers in step**, in the app's list of servers, makes every server know the rest: each gets the list of the others and the same tiles, and a server or a tile added on one of them reaches the app and, through it, the others. No password is passed on; each server gets a sign-in of its own on the others, listed there under Sign-in. It is off until you tick it, because whoever gets into one Homeport can then manage them all. It works while the app is open. To take a server off every list, remove it in the app.
+
 If a Linux server doesn't have Homeport yet, the app can put it there. Give it the server's address and a user that is root or may use sudo, with a password or a key file. It then:
 
 1. shows the server's SSH key and asks if it is the right one, the first time;
@@ -69,6 +71,8 @@ In Settings, under HTTPS and names:
 2. Paste the name and the token, check the server's address, press Turn on.
 
 Homeport points `*.your-name` at the server's address at home and gets one Let's Encrypt certificate for all the names, by answering in DNS. The certificate names only `*.your-name`, so your apps don't appear in the public certificate logs.
+
+With several servers, turn this on at one of them, the one that is always on. It gives names to the apps on the others too, so an app you move to another server keeps its address, and a new one gets a name wherever you install it. The server has to know the others: add them on its page, or have them all in the desktop app, which tells it about them by itself. From the app it gets a key to each server that can only look, listed there under Sign-in, where you can remove it. Everything opened by name passes through that server, so the names stop when it is off.
 
 If the names don't open, the router is probably hiding names that lead to an address at home (DNS rebind protection). Allow your name there, or use another DNS server on the device. Some apps answer only to names they know: Nextcloud wants the name in `trusted_domains`, Homepage in `HOMEPAGE_ALLOWED_HOSTS`.
 
