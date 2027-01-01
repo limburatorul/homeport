@@ -105,8 +105,8 @@ function autoStep(p, v, same, digest, now) {
   return now - since < p.delay * 86400e3 ? { seen } : { seen, ...(to ? { to } : { same: true }) };
 }
 // Whether the daily check leaves an app's tag as it is: Homeport itself; a stack whose Compose file Homeport cannot write
-// the tag in (fixed); and a stack with something stopped in it, because writing the tag brings the whole stack up, and
-// what was stopped on purpose would run in the morning. list: the containers as sampled.
+// the tag in (fixed); and a stack with something stopped in it: someone may be at work on it, or it is broken already.
+// list: the containers as sampled.
 const tagStays = (c, list) => !!(c.self || c.stack && (c.fixed || list.some(x => x.stack === c.stack && x.state !== 'running' && !x.done)));
 async function autoUpdate() {
   const s = readSched(), names = readAuto(), pol = readPolicies(), seen = {};
@@ -120,7 +120,7 @@ async function autoUpdate() {
     const back = new Set(), moved = new Set(); // stacks put back whole, or moved to another tag: their containers are other ones now
     for (const was of (await containers()).sort((a, b) => isSelf(a.id) - isSelf(b.id))) {
       if (back.has(was.stack)) continue;
-      // compose made anew every service that names the image: they are found by name, as they are now
+      // every service with that image was made anew: they are found by name, as they are now
       const list = moved.has(was.stack) ? await resample().then(containers) : null, c = list ? list.find(x => x.name === was.name) : was;
       if (!c) continue;
       const same = (s.auto === 'all' || names.includes(c.name)) && up[c.image] === true
@@ -1239,7 +1239,7 @@ async function updateApp(id, j = {}) {
   const page = self ? null : await pageOf(c), undo = file || fresh && !j.id && was.file; // what was done since an earlier backup by hand is not given up for this
   const check = { page, sure: !!undo, began: () => { j.step = 'check'; } };
   try {
-    const said = await (to && stack ? moveStack(c, stack, yaml, retag(yaml, c.Config.Image, ref), check) : recreate(id, undefined, to ? { ...check, ref } : check));
+    const said = await (to && stack ? moveStack(c, stack, ref, check) : recreate(id, undefined, to ? { ...check, ref } : check));
     if (Array.isArray(said) && said.length) j.note = said.join(' · ');
   } catch (e) {
     if (!e.ran) { if (file) fs.rmSync(path.join(BACKUPS, key, file), { force: true }); throw e; }
@@ -1288,27 +1288,29 @@ function retag(text, from, to) {
   const out = text.replace(line, (_, a, q, z) => a + to + z);
   return out === text ? null : out;
 }
-// A stack's container to another version: the tag is changed in the stack's Compose file, the way an edit in the page is,
-// so the file and what runs stay the same. Then the app is watched as after any update, and the file goes back if it fails.
-async function moveStack(c, stack, was, text, check) {
-  const name = c.Name.slice(1), before = stackFile(stack, 'compose-before.yaml'), kept = readText(before);
-  await editStack({ name: stack, was, compose: text });
+// A stack's container to another version. It is made again as any update makes it, and not by compose: options, ports and
+// folders given to it in the page are not in the Compose file, and compose would drop them (an app that lost its key that
+// way did not start again). The services that run the same image go with it. The new tag is written in the file at the end,
+// so a move that fails leaves the file as it was.
+async function moveStack(c, stack, ref, check) {
+  const from = c.Config.Image, filters = encodeURIComponent(JSON.stringify({ label: ['com.docker.compose.project=' + stack] }));
+  const others = (await Promise.all(JSON.parse(await docker('GET', `/containers/json?all=1&filters=${filters}`)).map(x => inspect(x.Id)))).filter(x => x.Id !== c.Id && x.Config.Image === from);
+  const said = [], done = [];
   try {
-    const now = await inspect(name);
-    if (!c.State.Running) return;
-    const release = hold([now.Id]);
-    check.began();
-    try {
-      const odd = await works(now.Id, { ...check, health: (c.State.Health || {}).Status === 'healthy' });
-      if (odd) notify(`${name} may need a look`, `Since its update, ${odd}. It was not put back, because there is no backup from before the update.`);
-    } finally { release(); }
+    for (const x of [c, ...others]) {
+      said.push(...await recreate(x.Id, undefined, { ...check, ref, page: x === c ? check.page : await pageOf(x) }) || []);
+      done.push(x.Name.slice(1));
+    }
+    const file = stackFile(stack), was = readText(file), text = was && retag(was, from, ref);
+    if (!text) throw httpError(409, 'The Compose file was changed meanwhile');
+    writeSafe(stackFile(stack, 'compose-before.yaml'), was, 0o600);
+    writeSafe(file, text, 0o600);
   } catch (e) {
-    let said = `The new version did not work: ${e.message}. `;
-    try { await editStack({ name: stack, was: readText(stackFile(stack)), compose: was }); said += 'The version from before runs again.'; }
-    catch (x) { said += `And the version from before could not be put back: ${x.message}`; }
-    if (kept === null) fs.rmSync(before, { force: true }); else writeSafe(before, kept, 0o600); // the way back kept there is the one from before this
-    throw Object.assign(httpError(502, said), { ran: true });
+    let why = e.message;
+    for (const name of done) try { await recreate((await inspect(name)).Id, undefined, { ref: from }); } catch (x) { why += `\n${name} could not be put back on ${from}: ${x.message}`; }
+    throw Object.assign(httpError(e.status || 502, why), { ran: e.ran || done.length > 0 });
   }
+  return said;
 }
 
 // Containers being worked on: started, stopped or removed meanwhile, their files would be copied half written.
@@ -1431,7 +1433,7 @@ const hostRead = async (file, binds) => await onHost(['cat', file], binds) ?? fs
 async function onHost(cmd, Binds) {
   const self = await docker('GET', `/containers/${SELF}/json`).then(JSON.parse).catch(() => null);
   if (!self) return null;
-  const made = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: cmd, Cmd: [], HostConfig: { NetworkMode: 'host', Binds } }));
+  const made = JSON.parse(await docker('POST', '/containers/create', { Image: self.Image, Entrypoint: cmd, Cmd: [], Labels: { 'homeport.backup': '1' }, HostConfig: { NetworkMode: 'host', Binds } }));
   try {
     await docker('POST', `/containers/${made.Id}/start`);
     await docker('POST', `/containers/${made.Id}/wait`);
