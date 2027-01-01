@@ -1827,7 +1827,7 @@ function byName(url) {
   try { const u = new URL(url), to = web.at[`${u.hostname}:${u.port || (u.protocol === 'https:' ? 443 : 80)}`]; return to ? to + u.pathname + u.search + u.hash : url; } catch { return url; }
 }
 const srvHost = (id = srv) => id ? new URL(srvOf(id).url).hostname : myHost();
-const at = (path, id = srv) => id && !/^api\/(on|servers|config|status|wallpaper|sign-in)\b/.test(path) ? path.replace(/^api/, `api/on/${id}/api`) : path;
+const at = (path, id = srv) => id && !/^api\/(on|servers|config|status|wallpaper|sign-in|sync)\b/.test(path) ? path.replace(/^api/, `api/on/${id}/api`) : path;
 // Without an id it asks the server of the open window; an answer that arrives after another was picked there is dropped.
 async function api(path, opts, id) {
   const was = srv, r = await fetch(at(path, id), opts), b = await r.blob();
